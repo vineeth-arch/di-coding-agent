@@ -95,6 +95,11 @@ func protectedResourceMetadataURLs(resource *url.URL, origin url.URL, challenge 
 	if root := origin.String(); root != identifier {
 		candidates = append(candidates, prmCandidate{url: metadata.String(), resource: root})
 	}
+	// An empty path and "/" name the same resource (RFC 3986 §6.2.3); servers such
+	// as mcp.vercel.com publish the slash form while configs omit it.
+	if resource.Path == "" {
+		candidates = append(candidates, prmCandidate{url: metadata.String(), resource: identifier + "/"})
+	}
 	return candidates
 }
 

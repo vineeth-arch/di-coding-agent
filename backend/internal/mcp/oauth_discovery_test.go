@@ -239,3 +239,14 @@ func startCatalogAuthorization(t *testing.T, ctx context.Context, manager *Manag
 	}
 	return query.Get("state")
 }
+
+func TestProtectedResourceMetadataURLsAcceptsSlashFormOfRootResource(t *testing.T) {
+	resource, _ := url.Parse("https://mcp.vercel.com")
+	origin := url.URL{Scheme: resource.Scheme, Host: resource.Host}
+	for _, c := range protectedResourceMetadataURLs(resource, origin, nil) {
+		if c.resource == "https://mcp.vercel.com/" && c.url == "https://mcp.vercel.com/.well-known/oauth-protected-resource" {
+			return
+		}
+	}
+	t.Fatal("expected a candidate matching the slash form published by mcp.vercel.com")
+}
