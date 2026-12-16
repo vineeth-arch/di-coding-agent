@@ -63,7 +63,8 @@
 ## DI Coding Fork Conventions
 
 - Keep DI Coding modifications modular (`internal/quota`, `internal/failover`, `internal/registry`, `internal/devstudio`, and matching `internal/httpapi/*` + `frontend/src/renderer` studio routes) so upstream `gluonfield/jaz` merges remain low-conflict via `scripts/upstream-sync.sh`.
-- Strictly isolate DI Coding runtime state (`~/.dicoding`, `~/Library/Application Support/Design Insaeit Agent`, Keychain service `com.designinsaeit.dicoding.master-key`, default loopback port `127.0.0.1:5399`) from any existing `Jaz.app` (`~/.jaz`, port `5299`) installation.
+- Strictly isolate Design Insaeit Agent runtime state (`~/.dicoding`, `~/Library/Application Support/Design Insaeit Agent`, Keychain service `com.designinsaeit.dicoding.master-key`, default loopback port `127.0.0.1:5399`) from any existing `Jaz.app` (`~/.jaz`, port `5299`) installation.
+- **Immutable Upgrade Identity & Incremental Versioning**: Never rename `productName` (`Design Insaeit Agent`), `appId` (`com.designinsaeit.dicoding`), `~/.dicoding`, or `~/Library/Application Support/Design Insaeit Agent`. Every new build via `./scripts/build-macos.sh` automatically increments the patch version (`frontend/package.json` `version`, e.g. `0.1.0` -> `0.1.1`) so macOS updates replace `/Applications/Design Insaeit Agent.app` in place without losing settings or data.
 - Paid API endpoints must remain strictly opt-in (`paid_api_enabled: false` by default) and must never auto-activate during automatic failover.
 - Continuously update `BUILD_STATUS.md` and `HANDOFF.md` at each milestone so another coding agent can resume immediately if a session hits a context or usage limit.
 

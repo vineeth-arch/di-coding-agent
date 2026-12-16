@@ -18,7 +18,8 @@ Open:
 ```bash
 open "frontend/dist/mac-arm64/Design Insaeit Agent.app"
 ```
-Or install from the DMG at `frontend/dist/Design Insaeit Agent-0.1.0-arm64.dmg`.
+Or install/update from the latest versioned DMG at `frontend/dist/Design Insaeit Agent-<version>-arm64.dmg`.
+Every build via `./scripts/build-macos.sh` automatically increments the patch version (`0.1.0` → `0.1.1` → `0.1.2`…) while keeping the app name (`Design Insaeit Agent.app`), bundle ID (`com.designinsaeit.dicoding`), and data directories (`~/.dicoding`, `~/Library/Application Support/Design Insaeit Agent`) constant so macOS replaces the app in place without resetting settings or history.
 
 ### Run in Development Mode
 ```bash

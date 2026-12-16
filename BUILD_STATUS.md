@@ -3,7 +3,7 @@
 - **Repository**: `/Users/vineethnair/Vibe Code/di-coding-agent`
 - **Upstream Foundation**: `gluonfield/jaz` tag `v0.0.323` (`bc26db013`)
 - **Packaged App**: `frontend/dist/mac-arm64/Design Insaeit Agent.app` (`com.designinsaeit.dicoding`)
-- **Packaged DMG**: `frontend/dist/Design Insaeit Agent-0.1.0-arm64.dmg`
+- **Packaged DMG**: `frontend/dist/Design Insaeit Agent-<version>-arm64.dmg` (auto-incremented per `./scripts/build-macos.sh` build)
 - **Data Root**: `~/.dicoding` | **Loopback**: `127.0.0.1:5399`
 
 ## Phase Progress

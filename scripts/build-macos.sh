@@ -4,7 +4,26 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}/frontend"
 
-echo "==> Building Design Insaeit Agent Go backend binary"
+# Automatically increment the patch version on every release build so macOS upgrades
+# replace /Applications/Design Insaeit Agent.app in place and preserve all settings.
+# Pass --no-bump (or DICODING_NO_BUMP=1) to keep the current version, or set DICODING_VERSION=x.y.z.
+BUMP=1
+for arg in "$@"; do
+  if [[ "$arg" == "--no-bump" ]]; then
+    BUMP=0
+  fi
+done
+
+if [[ -n "${DICODING_VERSION:-}" ]]; then
+  NEW_VERSION="${DICODING_VERSION}"
+  node -e 'const fs=require("fs"),p="package.json",pkg=JSON.parse(fs.readFileSync(p,"utf8"));pkg.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(pkg,null,2)+"\n")' "${NEW_VERSION}"
+elif [[ "${DICODING_NO_BUMP:-0}" != "1" && "${BUMP}" == "1" ]]; then
+  NEW_VERSION=$(node -e 'const fs=require("fs"),p="package.json",pkg=JSON.parse(fs.readFileSync(p,"utf8")),parts=String(pkg.version||"0.1.0").split(".").map(Number);while(parts.length<3)parts.push(0);parts[2]=(parts[2]||0)+1;pkg.version=parts.slice(0,3).join(".");fs.writeFileSync(p,JSON.stringify(pkg,null,2)+"\n");console.log(pkg.version)')
+else
+  NEW_VERSION=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("package.json","utf8")).version)')
+fi
+
+echo "==> Building Design Insaeit Agent Go backend binary (v${NEW_VERSION})"
 bun run build:backend
 
 echo "==> Building native macOS Swift helpers + Electron bundle"
@@ -13,12 +32,13 @@ bun run build:bundle
 echo "==> Building responsive mobile web bundle"
 bun run build:web
 
-echo "==> Packaging Design Insaeit Agent.app & DMG (darwin-arm64)"
+echo "==> Packaging Design Insaeit Agent.app v${NEW_VERSION} & DMG (darwin-arm64)"
 if [[ -z "${CSC_NAME:-}" ]] && ! security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
   echo "INFO: No Apple Developer ID Application certificate found; packaging with local ad-hoc signing."
   export CSC_IDENTITY_AUTO_DISCOVERY=false
 fi
 
+rm -f "${ROOT_DIR}/frontend/dist/"*.dmg*
 bunx electron-builder --mac --arm64
 
 echo "==> Packaged artifacts:"
