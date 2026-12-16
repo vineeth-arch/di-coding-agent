@@ -152,7 +152,7 @@ func (s *Service) ForkCheckpoint(sourceSessionID, newSessionID string) (TaskChec
 
 func (s *Service) ExportHandoffMarkdown(cp TaskCheckpoint) string {
 	var b strings.Builder
-	b.WriteString("# DI Coding Handoff Packet\n\n")
+	b.WriteString("# Design Insaeit Agent Handoff Packet\n\n")
 	fmt.Fprintf(&b, "- **Session**: `%s`\n", cp.SessionID)
 	fmt.Fprintf(&b, "- **Checkpoint**: `%s`\n", cp.CheckpointID)
 	fmt.Fprintf(&b, "- **Provider / Model**: `%s` (`%s`)\n", cp.CurrentProvider, cp.CurrentModel)

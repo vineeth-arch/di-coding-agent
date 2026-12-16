@@ -53,7 +53,7 @@ import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 // the renderer mounts so a dark launch doesn't flash white behind the content.
 const DARK_BG = '#141517'
 
-const APP_NAME = app.isPackaged ? 'DI Coding' : 'DI Coding Dev'
+const APP_NAME = app.isPackaged ? 'Design Insaeit Agent' : 'Design Insaeit Agent Dev'
 
 app.setName(APP_NAME)
 app.setPath('userData', join(app.getPath('appData'), APP_NAME))
@@ -300,7 +300,7 @@ function openBoardWindow(boardId: string): void {
   }
   const saved = loadBoardBounds()[boardId]
   const win = new BrowserWindow({
-    title: 'Board — Jaz',
+    title: 'Board — Design Insaeit Agent',
     width: saved?.width ?? 960,
     height: saved?.height ?? 640,
     ...(saved ? { x: saved.x, y: saved.y } : {}),

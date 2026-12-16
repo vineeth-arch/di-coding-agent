@@ -8,7 +8,7 @@ type InstallUpdateResult = {
 }
 
 const DISABLED_MESSAGE =
-  'Automatic upstream Jaz updates are disabled in DI Coding. Use scripts/upstream-sync.sh to review upstream releases safely.'
+  'Automatic upstream Jaz updates are disabled in Design Insaeit Agent. Use scripts/upstream-sync.sh to review upstream releases safely.'
 
 export function createUpdateController(getMainWindow: () => BrowserWindow | null) {
   let status: UpdateStatus = { state: 'idle' }
@@ -49,7 +49,7 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
     },
 
     start(): void {
-      // Upstream auto-updater intentionally disabled to prevent overwriting DI Coding with Jaz releases.
+      // Upstream auto-updater intentionally disabled to prevent overwriting Design Insaeit Agent with Jaz releases.
     },
   }
 }

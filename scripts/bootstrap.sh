@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-echo "==> Bootstrapping DI Coding in: ${ROOT_DIR}"
+echo "==> Bootstrapping Design Insaeit Agent in: ${ROOT_DIR}"
 
 for cmd in git go bun node; do
   if ! command -v "$cmd" >/dev/null 2>&1; then

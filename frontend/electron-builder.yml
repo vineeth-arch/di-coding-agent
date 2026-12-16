@@ -1,5 +1,5 @@
 appId: com.designinsaeit.dicoding
-productName: DI Coding
+productName: Design Insaeit Agent
 directories:
   output: dist
 files:
@@ -28,10 +28,10 @@ mac:
     - from: resources/macos/jaz-keychain
       to: MacOS/jaz-keychain
   extendInfo:
-    CFBundleDisplayName: DI Coding
-    NSScreenCaptureUsageDescription: DI Coding uses screen capture to let your agents see and control desktop apps.
-    NSMicrophoneUsageDescription: DI Coding uses the microphone for voice input.
-    NSFocusStatusUsageDescription: DI Coding checks whether a Focus is on before showing a completion beside the notch.
+    CFBundleDisplayName: Design Insaeit Agent
+    NSScreenCaptureUsageDescription: Design Insaeit Agent uses screen capture to let your agents see and control desktop apps.
+    NSMicrophoneUsageDescription: Design Insaeit Agent uses the microphone for voice input.
+    NSFocusStatusUsageDescription: Design Insaeit Agent checks whether a Focus is on before showing a completion beside the notch.
 win:
   icon: src/assets/jaz.ico
   target:

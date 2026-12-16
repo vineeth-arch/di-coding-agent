@@ -46,7 +46,7 @@ export function Sidebar({
             <span className="grid size-[18px] shrink-0 place-items-center">
               <Wrench size={18} className="text-ink-2" />
             </span>
-            <span className="flex-1 text-left">DI Coding Studio</span>
+            <span className="flex-1 text-left">Design Insaeit Studio</span>
           </Link>
           <button
             type="button"

@@ -69,9 +69,9 @@ function StudioPage() {
     <div className="flex h-full flex-col overflow-hidden bg-bg text-ink">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
         <div>
-          <h1 className="text-[16px] font-semibold tracking-tight">DI Coding Studio</h1>
+          <h1 className="text-[16px] font-semibold tracking-tight">Design Insaeit Agent Studio</h1>
           <p className="text-[12px] text-ink-2">
-            Design Insaeit Agent — unified providers, live quotas, safe failover, skills & self-improvement
+            Unified providers, live quotas, safe cross-agent failover, skills & self-improvement
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -505,7 +505,7 @@ function DevStudioPanel({ onNotice }: { onNotice: (msg: string) => void }) {
       <section className="rounded-xl border border-border bg-panel p-4">
         <div className="mb-3 flex items-center gap-2">
           <Sparkles size={16} className="text-primary" />
-          <h2 className="text-[14px] font-semibold">Improve DI Coding (Isolated Worktree)</h2>
+          <h2 className="text-[14px] font-semibold">Improve Design Insaeit Agent (Isolated Worktree)</h2>
         </div>
         <p className="mb-3 text-[12px] text-ink-2">
           Runs changes in an isolated Git worktree, verifies tests, preserves a rollback commit, and blocks autonomous edits to authentication, keychain, or security-policy files.
@@ -515,7 +515,7 @@ function DevStudioPanel({ onNotice }: { onNotice: (msg: string) => void }) {
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe an improvement to DI Coding…"
+            placeholder="Describe an improvement to Design Insaeit Agent…"
             className="flex-1 rounded-lg border border-border bg-bg px-3 py-2 text-[13px] text-ink"
           />
           <select

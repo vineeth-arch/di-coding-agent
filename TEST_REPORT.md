@@ -1,4 +1,4 @@
-# Test Report — DI Coding (`0.1.0`)
+# Test Report — Design Insaeit Agent (`0.1.0`)
 
 Date: 2026-12-16
 Host: MacBook Air M4 (`arm64`), 24 GB RAM, macOS `27.0.1` (`26A434`)
@@ -23,12 +23,12 @@ All packages passed (`exit 0`):
 ## 2. Frontend TypeScript, Build & Packaging
 
 - `cd frontend && bun run typecheck` (`tsconfig.web.json` & `tsconfig.node.json`): **Passed** (0 errors).
-- `./scripts/build-macos.sh`: **Passed** — built Go backend binary, native macOS Swift helpers (`jaz-dictation`, `jaz-notch`, `jaz-keychain`), `electron-vite` main/preload/renderer bundles, responsive web bundle (`frontend/dist-web/`), `DI Coding.app` (`arm64`), and `DI Coding-0.1.0-arm64.dmg`.
+- `./scripts/build-macos.sh`: **Passed** — built Go backend binary, native macOS Swift helpers (`jaz-dictation`, `jaz-notch`, `jaz-keychain`), `electron-vite` main/preload/renderer bundles, responsive web bundle (`frontend/dist-web/`), `Design Insaeit Agent.app` (`arm64`), and `Design Insaeit Agent-0.1.0-arm64.dmg`.
 - Note on upstream baseline `bun test`: 650/698 passed on upstream baseline (`v0.0.323`); 48 upstream fixture failures were caused by URL-encoded space (`Vibe%20Code`) in upstream esbuild test fixtures and pre-existing `electron` mock resolution, not regressions from DI Coding changes.
 
 ## 3. Live Packaged Verification
 
-- **Packaged Backend Binary (`DI Coding.app/Contents/Resources/bin/jaz`)**:
+- **Packaged Backend Binary (`Design Insaeit Agent.app/Contents/Resources/bin/jaz`)**:
   - Verified `/health` on `127.0.0.1:5399` against isolated scratch root.
   - `/v1/di/providers` returned all 14 providers (`codex` ready with 9 models; `ollama` ready with 3 live local models; `openai` & `openrouter` disabled with `paid_api_enabled: false`; `lmstudio` & `mlx` offline).
   - `/v1/di/quota` returned live CodexBar `0.87.0` data (`claude` 100% session / 74% weekly remaining; `codex` 0% session / 69% weekly remaining; `antigravity` offline/unknown without fabricated values).
@@ -36,7 +36,7 @@ All packages passed (`exit 0`):
   - `/v1/di/devstudio` returned 11 role presets and 12 CLI/tool integration checks.
 - **Real Subscription CLI Check**:
   - Observed `claude -p "Reply with exactly: OK"` initially hit session limit (until 5:40 PM IST), then succeeded with `OK` immediately after reset.
-- **Packaged Electron App (`DI Coding.app`)**:
-  - Verified window boot, backend spawn on `127.0.0.1:5399`, isolated PID file in `~/Library/Application Support/DI Coding/`, and rendered Studio tabs (`Providers & Models`, `Quota & Failover`, `Skills & MCP Registry`, `Developer Studio`) via Playwright Electron at `1280×800`.
+- **Packaged Electron App (`Design Insaeit Agent.app`)**:
+  - Verified window boot, backend spawn on `127.0.0.1:5399`, isolated PID file in `~/Library/Application Support/Design Insaeit Agent/`, and rendered Studio tabs (`Providers & Models`, `Quota & Failover`, `Skills & MCP Registry`, `Developer Studio`) via Playwright Electron at `1280×800`.
 - **Signing Limitation**:
-  - No Apple Developer ID Application certificate is present in Keychain (`0 valid identities found`), so `DI Coding.app` is locally ad-hoc signed and not notarized.
+  - No Apple Developer ID Application certificate is present in Keychain (`0 valid identities found`), so `Design Insaeit Agent.app` is locally ad-hoc signed and not notarized.

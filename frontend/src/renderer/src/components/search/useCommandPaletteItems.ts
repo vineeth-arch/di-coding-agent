@@ -67,7 +67,7 @@ export function useCommandPaletteItems({
       {
         id: 'studio',
         kind: 'command',
-        title: 'Developer Studio (Improve DI Coding)',
+        title: 'Developer Studio (Improve Design Insaeit Agent)',
         icon: Wrench,
         run: () => {
           onOpenChange(false)

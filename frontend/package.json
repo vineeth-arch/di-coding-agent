@@ -1,9 +1,9 @@
 {
   "name": "di-coding-desktop",
-  "productName": "DI Coding",
+  "productName": "Design Insaeit Agent",
   "version": "0.1.0",
   "private": true,
-  "description": "DI Coding — Design Insaeit Agent",
+  "description": "Design Insaeit Agent",
   "author": "Augustinas Malinauskas",
   "main": "out/main/index.js",
   "scripts": {
