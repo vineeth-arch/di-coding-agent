@@ -395,7 +395,7 @@ function ProviderKeyEditorModal({
       {draft ? (
         <ProviderField
           label="API key"
-          hint={remote ? 'API keys can only be added from the machine running jaz.' : undefined}
+          hint={remote ? 'API keys can only be added from the machine running Design Insaeit Agentic OS.' : undefined}
         >
           <Input
             type="password"
@@ -503,7 +503,7 @@ function ProviderEditorModal({
           {needsKey ? (
             <ProviderField
               label="API key"
-              hint={remote ? 'API keys can only be added from the machine running jaz.' : undefined}
+              hint={remote ? 'API keys can only be added from the machine running Design Insaeit Agentic OS.' : undefined}
             >
               <Input
                 type="password"

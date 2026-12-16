@@ -73,7 +73,7 @@ export function createIsland(open: (path: string) => void) {
   function ensureWindow(): BrowserWindow {
     if (window && !window.isDestroyed()) return window
     const win = new BrowserWindow({
-      title: 'Jaz',
+      title: 'Design Insaeit Agentic OS',
       show: false,
       frame: false,
       transparent: true,

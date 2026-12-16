@@ -40,14 +40,14 @@ export function PermissionGuide() {
               className={`absolute inset-0 ${APP_ICON} ${side ? '[--ghost-x:-92px] [--ghost-y:0px]' : '[--ghost-x:0px] [--ghost-y:-66px]'} opacity-0 group-hover:invisible motion-safe:animate-[permission-ghost_2.6s_ease-in-out_infinite]`}
             />
           </span>
-          <span className="flex-1 text-[13px] text-ink">Jaz</span>
+          <span className="flex-1 text-[13px] text-ink">Design Insaeit Agent</span>
           <span aria-hidden className="flex h-[18px] w-9 items-center justify-end rounded-full bg-[#0a84ff] p-0.5">
             <span className="h-[14px] w-5 rounded-full bg-white shadow-sm" />
           </span>
         </div>
         <div className="flex items-center gap-2 pt-2 pl-1.5">
           <p className="flex-1 text-[12.5px] leading-snug">
-            <span className="block font-medium text-ink">Drag Jaz into the list</span>
+            <span className="block font-medium text-ink">Drag Design Insaeit Agent into the list</span>
             <span className="block text-ink-2">to allow {SYSTEM_PERMISSION_TITLES[permission]}</span>
           </p>
           <IconButton size="xs" aria-label="Close" onClick={guide.close}><X className="size-3.5" /></IconButton>

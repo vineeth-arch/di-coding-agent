@@ -1,13 +1,14 @@
 import { type ReactNode, useState } from 'react'
+import { DesignInsaeitLogo } from '@/components/home/DesignInsaeitLogo'
 import { PixelWordmark } from '@/components/home/PixelWordmark'
 import { SceneryArt } from '@/components/home/scenery/SceneryArt'
 import { useAppearance } from '@/lib/appearance'
-import { DEFAULT_HOME_WORDMARK, effectiveHomeWordmark, isHomeLogoUrl } from '@/lib/homeWordmark'
+import { DEFAULT_HOME_WORDMARK, effectiveHomeWordmark, isHomeLogoUrl, normalizeHomeWordmark } from '@/lib/homeWordmark'
 
 function LogoImage({ url }: { url: string }) {
   const { settings } = useAppearance()
   const [failed, setFailed] = useState(false)
-  if (failed) return <PixelWordmark text={DEFAULT_HOME_WORDMARK} />
+  if (failed) return <DesignInsaeitLogo showAgenticOS />
   return (
     <img
       src={url}
@@ -21,8 +22,10 @@ function LogoImage({ url }: { url: string }) {
 
 function HomeLogo() {
   const { settings } = useAppearance()
+  const custom = normalizeHomeWordmark(settings.homeWordmark)
+  if (!custom) return <DesignInsaeitLogo showAgenticOS />
   const wordmark = effectiveHomeWordmark(settings.homeWordmark)
-  return isHomeLogoUrl(wordmark) ? <LogoImage key={wordmark} url={wordmark} /> : <PixelWordmark text={wordmark} />
+  return isHomeLogoUrl(wordmark) ? <LogoImage key={wordmark} url={wordmark} /> : <PixelWordmark text={wordmark || DEFAULT_HOME_WORDMARK} />
 }
 
 export function HomeStage({ children }: { children: ReactNode }) {

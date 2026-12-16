@@ -142,14 +142,14 @@ export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}
 
   const checkingCopy =
     connectionPreference()?.mode === 'remote' || cloudOnly
-      ? 'Connecting to Jaz Cloud…'
+      ? 'Connecting to Cloud…'
       : connectionPreference()?.mode === 'local' && canStartLocal
-        ? `Starting jaz on ${deviceLabel}…`
+        ? `Starting Design Insaeit Agentic OS on ${deviceLabel}…`
         : 'Connecting to backend…'
 
   const reconnectHint = canStartLocal
-    ? 'Start one here or connect to Jaz Cloud.'
-    : 'Sign in to connect to your Jaz Cloud workspace.'
+    ? 'Start one here or connect to Cloud.'
+    : 'Sign in to connect to your Cloud workspace.'
 
   const ssoPromptNeeded = cloudOnly && currentAuth === 'oidc' && error === 'Sign in to connect to this server'
   const visibleError = ssoPromptNeeded ? null : error
@@ -157,14 +157,14 @@ export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}
   const heading = manual
     ? canStartLocal
       ? 'Switch workspace'
-      : 'Connect to Jaz Cloud'
+      : 'Connect to Cloud'
     : visibleError
       ? cloudOnly
-        ? 'Sign in to Jaz Cloud'
-        : 'Reconnect to jaz'
+        ? 'Sign in to Cloud'
+        : 'Reconnect to Design Insaeit Agentic OS'
       : cloudOnly
-        ? 'Welcome to Jaz Cloud'
-        : 'Welcome to jaz'
+        ? 'Welcome to Cloud'
+        : 'Welcome to Design Insaeit Agentic OS'
 
   const discoveredSso: SsoTarget | null =
     !manual && currentAuth === 'oidc' && currentUrl && status === 'disconnected'
@@ -228,7 +228,7 @@ export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}
                 ) : manual ? (
                   <>
                     Currently on <span className="text-ink">{current.title}</span>.{' '}
-                    {canStartLocal ? 'Run jaz locally or switch to a cloud workspace.' : 'Switch to another cloud server.'}
+                    {canStartLocal ? 'Run Design Insaeit Agentic OS locally or switch to a cloud workspace.' : 'Switch to another cloud server.'}
                   </>
                 ) : visibleError ? (
                   <>

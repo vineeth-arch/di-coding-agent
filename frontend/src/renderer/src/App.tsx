@@ -47,7 +47,7 @@ export function App({ router }: { router: RegisteredRouter }) {
                   <OnboardingGate>
                     {workspace
                       ? <WorkspaceRouter key={JSON.stringify([workspace.owner, apiRequestRevision()])} router={router} scope={workspace} />
-                      : <HorizonStatus>Opening jaz…</HorizonStatus>}
+                      : <HorizonStatus>Opening Design Insaeit Agentic OS…</HorizonStatus>}
                   </OnboardingGate>
                 ) : <RouterProvider router={router} />}
                 <ReconnectingBanner show={status === 'reconnecting'} />
@@ -68,5 +68,5 @@ function WorkspaceRouter({ router, scope: { owner, storageKey } }: { router: Reg
     () => mountWorkspaceRoutes(router, { owner, storageKey }, localStorage, () => setReady(true)),
     [router, owner, storageKey],
   )
-  return ready ? <RouterProvider router={router} /> : <HorizonStatus>Opening jaz…</HorizonStatus>
+  return ready ? <RouterProvider router={router} /> : <HorizonStatus>Opening Design Insaeit Agentic OS…</HorizonStatus>
 }

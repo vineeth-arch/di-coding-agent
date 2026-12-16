@@ -16,12 +16,12 @@ const WAKE_MODES: { value: AssistantWakeMode; label: string; description: string
   {
     value: 'voice',
     label: 'Open live voice with primary bot',
-    description: 'Brings Jaz forward and starts a live voice conversation with your primary bot.',
+    description: 'Brings Design Insaeit Agentic OS forward and starts a live voice conversation with your primary bot.',
   },
 ]
 
 const AUTOMATION_LINKS = [
-  { label: 'Default ("Hey Jaz")', url: ASSISTANT_URLS.default },
+  { label: 'Default ("Hey Design Insaeit")', url: ASSISTANT_URLS.default },
   { label: 'Mode A — Live voice', url: ASSISTANT_URLS.voice },
   { label: 'Mode B — Quick dictate', url: ASSISTANT_URLS.dictate },
   { label: 'Mode B — Send dictated text', url: `${ASSISTANT_URLS.sendExample}Hello` },
@@ -43,9 +43,9 @@ export function HeyJazSettings() {
 
   return (
     <div className="mt-6">
-      <h2 className="text-sm font-semibold text-ink">“Hey Jaz” & Mac Shortcuts</h2>
+      <h2 className="text-sm font-semibold text-ink">“Hey Design Insaeit” & Mac Shortcuts</h2>
       <p className="mt-0.5 text-[12px] text-ink-2">
-        Trigger Jaz from Apple Vocal Shortcuts, Shortcuts, or macOS automations using <code className="font-mono text-ink">jaz://assistant</code>.
+        Trigger Design Insaeit Agentic OS from Apple Vocal Shortcuts, Shortcuts, or macOS automations using <code className="font-mono text-ink">jaz://assistant</code>.
       </p>
       <SettingsCard className="mt-3 divide-y divide-border px-4">
         <div className="flex min-h-16 items-center justify-between gap-4 py-3">
@@ -56,7 +56,7 @@ export function HeyJazSettings() {
             </p>
           </div>
           <Select
-            aria-label="Hey Jaz default behavior"
+            aria-label="Voice assistant default behavior"
             value={wakeMode}
             options={WAKE_MODES}
             onChange={(value) => setWakeMode(value as AssistantWakeMode)}
@@ -107,7 +107,7 @@ export function HeyJazSettings() {
               <code className="font-mono text-ink">open -g "jaz://assistant?text=$1"</code>.
             </li>
             <li>
-              Open <strong>System Settings → Accessibility → Speech → Vocal Shortcuts → Add Action</strong>, choose your shortcut, and train <strong>“Hey Jaz”</strong>.
+              Open <strong>System Settings → Accessibility → Speech → Vocal Shortcuts → Add Action</strong>, choose your shortcut, and train <strong>“Hey Design Insaeit”</strong>.
             </li>
           </ol>
         </div>

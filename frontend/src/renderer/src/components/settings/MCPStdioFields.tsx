@@ -12,7 +12,7 @@ export function MCPStdioFields({ draft, onChange }: { draft: Draft; onChange: (d
           value={draft.command ?? ''}
           onChange={(event) => onChange({ ...draft, command: event.target.value })}
         />
-        <span className="mt-1 block text-[12px] text-ink-3">Runs on the machine hosting the Jaz server. Use an executable path or a command on its PATH.</span>
+        <span className="mt-1 block text-[12px] text-ink-3">Runs on the machine hosting the Design Insaeit Agentic OS server. Use an executable path or a command on its PATH.</span>
       </label>
       <label className="block">
         <span className="mb-1 block text-[12px] font-medium text-ink-2">Arguments (JSON array)</span>

@@ -35,7 +35,7 @@ export function CloudSessionExpiredCard({
         toast(err, 'danger')
       }
     } catch (caught) {
-      toast(caught instanceof Error ? caught.message : 'Could not start Jaz Cloud sign-in', 'danger')
+      toast(caught instanceof Error ? caught.message : 'Could not start Cloud sign-in', 'danger')
     } finally {
       setSigningIn(false)
     }
@@ -45,7 +45,7 @@ export function CloudSessionExpiredCard({
     <SettingsCard className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[14px] font-semibold text-ink">Sign in to Jaz Cloud</h3>
+          <h3 className="text-[14px] font-semibold text-ink">Sign in to Cloud</h3>
           <p className="mt-0.5 text-[12.5px] text-ink-3">
             Your session for {workspaceDisplayName(workspace)} has expired. {description}
           </p>

@@ -37,7 +37,7 @@ export function ComputerSettings() {
           aria-label="Enable computer tools"
         />
       </SettingsHeader>
-      {!host ? <p className="mt-4 text-sm text-ink-2">Open Jaz desktop to use computer control.</p> : (
+      {!host ? <p className="mt-4 text-sm text-ink-2">Open Design Insaeit Agent desktop to use computer control.</p> : (
         <SettingsCard className="mt-4 divide-y divide-border">
           {status.data?.permissions ? (
             <SystemPermissionRows permissions={['accessibility', 'screenRecording']} />

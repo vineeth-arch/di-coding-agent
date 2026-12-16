@@ -34,7 +34,7 @@ export function SettingsNav({
         className="mb-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1 text-left text-[13px] text-ink-2 transition-colors duration-150 hover:bg-list-hover hover:text-ink max-sm:gap-2.5 max-sm:px-3 max-sm:py-2.5 max-sm:text-[15px]"
       >
         <ArrowLeft size={15} className="text-ink-3 max-sm:size-[18px]" />
-        <span className="flex-1">Back to jaz</span>
+        <span className="flex-1">Back to Design Insaeit Agentic OS</span>
       </button>
 
       <SidebarWorkspaceSwitcher className="shrink-0 pb-0.5 sm:hidden" showWithoutCloud />

@@ -1,4 +1,4 @@
-export const DEFAULT_HOME_WORDMARK = 'jaz'
+export const DEFAULT_HOME_WORDMARK = 'Design Insaeit Agentic OS'
 export const HOME_WORDMARK_MAX_LENGTH = 64
 
 export function isHomeLogoUrl(value: string): boolean {

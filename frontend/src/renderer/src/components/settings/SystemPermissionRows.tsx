@@ -5,15 +5,15 @@ import { useSystemPermissions } from '@/lib/systemPermissions'
 
 const ROWS: Record<SystemPermission, { detail: string; icon: LucideIcon; action: string }> = {
   accessibility: { detail: 'So agents can click and type in your apps for you', icon: MousePointerClick, action: 'Open Settings' },
-  screenRecording: { detail: 'So agents can see the app they work in. Reopen Jaz if asked.', icon: ScreenShare, action: 'Open Settings' },
-  microphone: { detail: 'So you can talk to Jaz and dictate', icon: Mic, action: 'Allow' },
+  screenRecording: { detail: 'So agents can see the app they work in. Reopen Design Insaeit Agent if asked.', icon: ScreenShare, action: 'Open Settings' },
+  microphone: { detail: 'So you can talk to Design Insaeit Agentic OS and dictate', icon: Mic, action: 'Allow' },
   notifications: { detail: 'So you know when a thread is done', icon: Bell, action: 'Send test' },
 }
 
 const DETAIL: Partial<Record<PermissionState, string>> = {
   granted: 'Allowed',
   off: 'Turned off in System Settings',
-  unavailable: 'Needs a signed Jaz build',
+  unavailable: 'Needs a signed Design Insaeit Agent build',
 }
 
 const NOTIFICATION_DETAIL: Partial<Record<PermissionState, string>> = {

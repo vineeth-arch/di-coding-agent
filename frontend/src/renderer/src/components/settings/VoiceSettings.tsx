@@ -20,7 +20,7 @@ export function VoiceSettings() {
 
   return (
     <section>
-      <SettingsHeader title="Voice" description="Talk with Jaz while your thread’s selected agent works in the background." />
+      <SettingsHeader title="Voice" description="Talk with Design Insaeit Agentic OS while your thread’s selected agent works in the background." />
 
       {query.isPending ? (
         <Skeleton className="mt-4 h-48" />

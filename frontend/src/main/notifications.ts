@@ -87,7 +87,7 @@ export async function sendTestNotification(attempts: number): Promise<boolean> {
 
 function showTestNotification(): Promise<boolean> {
   return new Promise((resolve) => {
-    const notification = new Notification({ title: 'Jaz', body: 'Notifications are on.', sound: 'Blow' })
+    const notification = new Notification({ title: 'Design Insaeit Agentic OS', body: 'Notifications are on.', sound: 'Blow' })
     const finish = (shown: boolean) => {
       clearTimeout(timeout)
       notification.removeAllListeners()

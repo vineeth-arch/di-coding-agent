@@ -53,7 +53,7 @@ function MCPToolRow({ tool }: { tool: MCPTool }) {
       </p>
       {tool.remote_name && tool.remote_name !== tool.name ? (
         <p className="mt-1 truncate text-[12px] text-ink-3" title={tool.name}>
-          Jaz <span className="font-mono text-ink-2">{tool.name}</span>
+          Design Insaeit Agentic OS <span className="font-mono text-ink-2">{tool.name}</span>
         </p>
       ) : null}
       {tool.description ? (

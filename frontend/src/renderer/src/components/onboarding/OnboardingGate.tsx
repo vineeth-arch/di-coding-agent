@@ -69,7 +69,7 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   return (
     <OnboardingShell onDisconnect={disconnectBackend}>
       {(!preview && state.isPending) || onboarding.isPending ? (
-        <HorizonStatus>Opening jaz…</HorizonStatus>
+        <HorizonStatus>Opening Design Insaeit Agentic OS…</HorizonStatus>
       ) : onboarding.isError ? (
         <HorizonBelow>
           <StatusBlock

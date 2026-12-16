@@ -290,7 +290,7 @@ export function PluginsSettings({
   return (
     <section className="pb-10">
       <div ref={header} className="flex flex-wrap items-center justify-between gap-4 pb-4">
-        <SettingsHeader title="Plugins" description="Connect plugins to let Jaz work across your tools." />
+        <SettingsHeader title="Plugins" description="Connect plugins to let Design Insaeit Agentic OS work across your tools." />
         <div className="flex min-w-0 items-center gap-2">
           <SearchField
             value={query}

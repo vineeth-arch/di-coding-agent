@@ -22,7 +22,7 @@ export function attachVoiceOverlay(owner: BrowserWindow): void {
       const size = { width: 380, height: 78 }
       top = workArea.y + workArea.height - size.height - 20
       overlay = new BrowserWindow({
-        title: 'Jaz Voice',
+        title: 'Design Insaeit Agentic OS Voice',
         ...size,
         x: workArea.x + workArea.width - size.width - 20,
         y: top,

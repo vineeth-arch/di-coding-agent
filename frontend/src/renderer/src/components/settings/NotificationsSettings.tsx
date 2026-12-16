@@ -20,9 +20,9 @@ const MODES: { value: NotificationMode; label: string; description: string }[] =
 const NOTCH: Record<NotchAccess, string> = {
   ready: 'Shown beside the notch only while no Focus is on; otherwise Notification Center.',
   notifications: 'Allow notifications above to use the notch.',
-  ask: 'Share your Focus status so Jaz uses the notch only while no Focus is on.',
-  denied: 'Focus status isn’t shared, so Jaz uses Notification Center. Allow Jaz in System Settings → Privacy & Security → Focus.',
-  unavailable: 'Jaz can’t read your Focus status, so it uses Notification Center.',
+  ask: 'Share your Focus status so Design Insaeit Agentic OS uses the notch only while no Focus is on.',
+  denied: 'Focus status isn’t shared, so Design Insaeit Agentic OS uses Notification Center. Allow Design Insaeit Agent in System Settings → Privacy & Security → Focus.',
+  unavailable: 'Design Insaeit Agentic OS can’t read your Focus status, so it uses Notification Center.',
 }
 
 export function NotificationsSettings() {
@@ -41,21 +41,21 @@ export function NotificationsSettings() {
   }
   return (
     <section>
-      <SettingsHeader title="Notifications" description="Choose when Jaz can get your attention." />
-      {!window.jaz ? <p className="mt-4 text-sm text-ink-2">Open Jaz desktop to get notifications.</p> : (
+      <SettingsHeader title="Notifications" description="Choose when Design Insaeit Agentic OS can get your attention." />
+      {!window.jaz ? <p className="mt-4 text-sm text-ink-2">Open Design Insaeit Agent desktop to get notifications.</p> : (
         <SettingsCard className="mt-4 divide-y divide-border">
           {hasSystemPermissions && <SystemPermissionRows permissions={['notifications']} />}
           <div className="flex min-h-[60px] items-center gap-2.5 px-3 py-2.5">
             <MessageSquareCheck size={16} className="mx-1 shrink-0 text-ink-2" />
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium text-ink">Done, replies and questions</p>
-              <p className="text-[12px] text-ink-3">{notch ? NOTCH[access.data ?? 'ready'] : "When Jaz isn't focused."}</p>
+              <p className="text-[12px] text-ink-3">{notch ? NOTCH[access.data ?? 'ready'] : "When Design Insaeit Agentic OS isn't focused."}</p>
             </div>
             {notch && access.data === 'ask' && (
               <Button disabled={share.isPending} onClick={() => share.mutate()}>Share Focus</Button>
             )}
             <Select
-              aria-label="How Jaz notifies"
+              aria-label="How Design Insaeit Agentic OS notifies"
               value={mode}
               options={hasSystemPermissions ? MODES : MODES.slice(0, 2)}
               onChange={choose}

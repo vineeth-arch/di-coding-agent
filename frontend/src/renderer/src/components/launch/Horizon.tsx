@@ -1,4 +1,5 @@
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { DesignInsaeitLogo } from '@/components/home/DesignInsaeitLogo'
 import { between, timing } from '@/components/launch/afterglow/motion'
 import { createAfterglow } from '@/components/launch/afterglow/renderer'
 import { HORIZON } from '@/components/launch/afterglow/sky'
@@ -150,14 +151,18 @@ export function Horizon({ entrance = false, children }: { entrance?: boolean; ch
           }}
           className={`fixed inset-0 select-none ${opening ? 'pointer-events-none' : ''} ${booting.current ? '' : 'transition-opacity duration-200 starting:opacity-0'}`}
         >
-          {still ? (
-            <div
-              className="absolute inset-x-0 border-b border-[#ffc48d] text-center text-[clamp(64px,12vh,128px)] font-semibold leading-tight tracking-[-0.04em] text-[#fff7ea]"
-              style={{ bottom: `${(1 - HORIZON) * 100}%`, background: 'linear-gradient(transparent, #6654de22 65%, #ff903733)' }}
-            >
-              jaz
-            </div>
-          ) : <canvas ref={canvas} className="size-full" />}
+          {still ? null : <canvas ref={canvas} className="size-full" />}
+          <div
+            className={`pointer-events-none absolute inset-x-0 flex justify-center border-b pb-5 ${
+              still ? 'border-[#ffc48d]' : 'border-transparent'
+            } ${opening ? 'opacity-0 transition-opacity duration-500' : ''}`}
+            style={{
+              bottom: `${(1 - HORIZON) * 100}%`,
+              ...(still ? { background: 'linear-gradient(transparent, #6654de22 65%, #ff903733)' } : {}),
+            }}
+          >
+            <DesignInsaeitLogo variant="dark" showAgenticOS />
+          </div>
         </div>
       ) : null}
       {children}

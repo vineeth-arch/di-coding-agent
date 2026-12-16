@@ -92,7 +92,7 @@ export function createAssistant(
   function ensurePill(): BrowserWindow {
     if (pill && !pill.isDestroyed()) return pill
     const win = new BrowserWindow({
-      title: 'Jaz',
+      title: 'Design Insaeit Agentic OS',
       show: false,
       frame: false,
       transparent: true,

@@ -30,9 +30,8 @@ export function createAfterglow(canvas: HTMLCanvasElement, scene: Scene) {
 }
 
 function prepare(gl: WebGLRenderingContext, canvas: HTMLCanvasElement, scene: Scene, cleanup: (() => void)[]) {
-  const name = scene.kind === 'launch' ? 'jaz' : scene.kind === 'bot' ? null : scene.name
+  const name = scene.kind === 'launch' || scene.kind === 'connect' || scene.kind === 'bot' ? null : scene.name
   const title = name ? lettering(name) : null
-  const logo = scene.kind === 'connect' ? lettering('jaz') : null
   const accent = scene.kind === 'bot' ? rgb(scene.tone) : null
 
   function program(vertex: string, fragment: string, attributes: string[]) {
@@ -92,7 +91,7 @@ function prepare(gl: WebGLRenderingContext, canvas: HTMLCanvasElement, scene: Sc
   const sand = upload(dots)
   const trails = upload(lines)
   const letters = title && upload(title.points)
-  const prior = logo && upload(logo.points)
+  const prior = null
 
   function texture(unit: number, wrap: number) {
     const tex = gl.createTexture()!
@@ -183,7 +182,7 @@ function prepare(gl: WebGLRenderingContext, canvas: HTMLCanvasElement, scene: Sc
       clock: start + ms / 1000,
       head: sweep * width / level,
       level, density, wordScale, pull,
-      logoScale: logo ? brand : 0,
+      logoScale: 0,
     }
     function use(pass: typeof field) {
       pass.use(values)
