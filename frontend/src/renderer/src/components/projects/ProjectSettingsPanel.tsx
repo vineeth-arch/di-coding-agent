@@ -38,7 +38,9 @@ export function ProjectSettingsPanel({ project, save, onDeleted }: {
         value={repos}
         canEdit={canEdit}
         includePersonal={!cloudProject || visibility === 'private'}
+        folders={cloudProject ? undefined : folders}
         onChange={(next) => save({ repos: next })}
+        onFolders={(local_folders) => save({ local_folders })}
       />
       {canEdit || folders.length ? <ProjectFoldersSection folders={folders} onChange={(local_folders) => save({ local_folders })} /> : null}
       {cloudProject ? (

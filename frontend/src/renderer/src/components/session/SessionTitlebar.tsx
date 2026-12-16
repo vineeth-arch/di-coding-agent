@@ -8,14 +8,14 @@ import { SidePanelTabs } from '@/components/session/SidePanelTabs'
 import { TokenStats } from '@/components/session/TokenStats'
 import { CloudThreadControls } from '@/components/session/CloudThreadControls'
 import { ThreadShareButton } from '@/components/share/ThreadShareButton'
-import { RuntimeBadge } from '@/components/sidebar/RuntimeBadge'
+import { ThreadModelPicker } from '@/components/session/ThreadModelPicker'
 import type { PluginView, Session } from '@/lib/api/types'
 import { useTitlebarActions, useTitlebarSlot } from '@/lib/titlebar'
 
 // An owner's titlebar identity, given whether the Overview panel is open and how to toggle it.
 export type TitlebarHeader = (details: { open: boolean; onToggle: () => void }) => ReactNode
 
-export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, header, overviewLabel, pluginViews, swarmAvailable }: {
+export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, header, overviewLabel, pluginViews, swarmAvailable, running }: {
   session: Session
   isMobile: boolean
   panel: ReturnType<typeof useSidePanelState>
@@ -24,6 +24,7 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
   overviewLabel?: string
   pluginViews?: PluginView[]
   swarmAvailable?: boolean
+  running?: boolean
 }) {
   const { open, mode, tabs, activeTab, selectTab, reorderTabs, closeTab, addTab, openDiff, openView, duplicateTab, toggleMode } = panel
   const activeId = activeTab?.id
@@ -35,10 +36,10 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
     [mode, open, toggleMode],
   )
   const slot = useMemo(() => header ? header({ open: open && mode === 'overview', onToggle: () => toggleMode('overview') }) : <>
-    <RuntimeBadge session={session} truncate />
+    <ThreadModelPicker session={session} running={Boolean(running)} />
     <TokenStats session={session} />
     <CloudThreadControls session={session} onOpenDiff={openDiff} onOpenOverview={openOverview} />
-  </>, [header, open, mode, toggleMode, openDiff, openOverview, session])
+  </>, [header, open, mode, toggleMode, openDiff, openOverview, session, running])
   useTitlebarSlot(slot)
   // On desktop the open panel's own header carries its tabs and controls.
   const actions = useMemo(() => {

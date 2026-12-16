@@ -90,6 +90,7 @@ func normalizeRemoteMCP(root, data string, raw json.RawMessage, configValues map
 		return mcpconfig.Server{}, fmt.Errorf("unknown transport %q", config.Type)
 	}
 	input.URL = expandedURL
+	input.BearerTokenEnvVar = config.BearerTokenEnvVar
 	parsedURL, err := url.Parse(expandedURL)
 	if err != nil {
 		return mcpconfig.Server{}, fmt.Errorf("invalid MCP endpoint")

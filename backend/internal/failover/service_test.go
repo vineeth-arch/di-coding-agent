@@ -55,8 +55,9 @@ func (f *fakeRuntime) PauseAndQuiesce(_ context.Context, id string) error {
 	f.paused = append(f.paused, id)
 	return nil
 }
-func (f *fakeRuntime) SwitchAgent(_ context.Context, id, providerID, _ string) error {
-	f.switched = append(f.switched, id+"->"+providerID)
+func (f *fakeRuntime) AgentFor(providerID string) (string, bool) { return providerID, true }
+func (f *fakeRuntime) SwitchAgent(_ context.Context, id string, choice ModelChoice) error {
+	f.switched = append(f.switched, id+"->"+choice.Agent)
 	return nil
 }
 
@@ -68,6 +69,41 @@ func TestClassifyFailureSeparatesAuthFromQuota(t *testing.T) {
 	q := ClassifyFailure("weekly limit reached: insufficient_quota", 429, "")
 	if q.Category != FailureQuotaExhausted || !q.EligibleFallback {
 		t.Fatalf("expected quota_exhausted fallback, got %+v", q)
+	}
+}
+
+// The texts are the limit notices the installed Claude Code and Codex CLIs emit.
+func TestClassifyFailureRecognisesRealProviderLimits(t *testing.T) {
+	for _, text := range []string{
+		"You've hit your limit · resets 3pm (Asia/Calcutta)",
+		"You’ve hit your usage limit. Upgrade to Pro or try again later.",
+		"usage_limit_reached",
+		"workspace_owner_credits_depleted",
+		"You're out of extra usage",
+		"Credit balance is too low",
+		"API Error: 403 authentication failed: usage_limit_reached",
+	} {
+		if c := ClassifyFailure(text, 0, ""); c.Category != FailureQuotaExhausted || !c.EligibleFallback {
+			t.Errorf("%q: got %+v, want quota_exhausted fallback", text, c)
+		}
+	}
+	if !IsLimitMessage("You've hit your limit · resets 3pm") {
+		t.Error("short Claude limit notice in a reply must count as a limit")
+	}
+	if !IsLimitMessage("You’ve hit your usage limit. Upgrade to Pro or try again later.") {
+		t.Error("Codex limit notice with a typographic apostrophe must count as a limit")
+	}
+	for _, reply := range []string{
+		"The disk is 100% used, so the build failed.",
+		"I set the session limit to 30 minutes.",
+		"Here is how the usage limit reached banner works in this codebase: " + strings.Repeat("details ", 60),
+	} {
+		if IsLimitMessage(reply) {
+			t.Errorf("%q is an ordinary reply, not a limit notice", reply)
+		}
+	}
+	if c := ClassifyFailure("You've hit your rate limit, retry in 30s", 0, ""); c.Category != FailureRateLimited {
+		t.Errorf("rate limit notice classified as %s, want rate_limited", c.Category)
 	}
 }
 

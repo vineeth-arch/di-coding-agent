@@ -5,6 +5,8 @@ import { Section } from '@/components/environments/EnvironmentParts'
 import { Button } from '@/components/ui/Button'
 import { Select } from '@/components/ui/Select'
 import type { EditedProject, ProjectFolderInput, WorktreeMode } from '@/lib/api/projects'
+import { clientRuntime } from '@/lib/clientRuntime'
+import { isLocalBackendUrl, useConnection } from '@/lib/connection'
 import { useCloudMachinesQuery } from '@/lib/hooks/useCloudCatalogQueries'
 import { useThisDeviceId } from '@/lib/hooks/useThisDevice'
 import { addFolder, defaultFolder, folderName, isOnDevice, makeDefault, removeFolder } from '@/lib/projectFolders'
@@ -34,16 +36,27 @@ export function ProjectFoldersSection({ folders, onChange }: {
 }) {
   const device = useThisDeviceId()
   const [browsing, setBrowsing] = useState(false)
+  const nativePicker = isLocalBackendUrl(useConnection().url) ? clientRuntime.pickDirectory : undefined
   const elsewhere = folders.some((folder) => !isOnDevice(folder, device))
   const machines = useQuery({ ...useCloudMachinesQuery(), enabled: elsewhere })
   const machineName = (id = '') => machines.data?.find((machine) => machine.device_id === id)?.display_name || 'another computer'
   if (!device && !folders.length) return null
 
+  // A local backend sees this computer's paths, so Finder's picker works;
+  // otherwise (or if it fails) the in-app browser lists the backend's folders.
+  const addFromFinder = () => {
+    if (!nativePicker || !device) return setBrowsing(true)
+    nativePicker(defaultFolder(folders, device)?.path).then(
+      (path) => { if (path) onChange(addFolder(folders, device, path)) },
+      () => setBrowsing(true),
+    )
+  }
+
   return (
     <Section
       title="Folders"
       action={device ? (
-        <Button variant="ghost" size="sm" onClick={() => setBrowsing(true)}>
+        <Button variant="ghost" size="sm" onClick={addFromFinder}>
           <Plus size={13} />
           Add folder
         </Button>

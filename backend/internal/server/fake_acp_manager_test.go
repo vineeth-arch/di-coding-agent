@@ -21,6 +21,7 @@ type fakeACPManager struct {
 	compacted      acp.CompactRequest
 	steered        acp.SteerRequest
 	sideChat       acp.SideChatRequest
+	modelChoice    acp.SpawnRequest
 	answered       acp.InteractiveAnswer
 	sendCtxErr     error
 	compactCtxErr  error
@@ -58,6 +59,13 @@ func (f *fakeACPManager) ResumeInterruptedTurn(ctx context.Context, id string) e
 }
 
 func (f *fakeACPManager) RetireFinishedAgent(string) {}
+
+func (f *fakeACPManager) SetIdleThreadModel(_ context.Context, _ string, choice acp.SpawnRequest) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.modelChoice = choice
+	return nil
+}
 
 func (f *fakeACPManager) CreateThread(ctx context.Context, req acp.SpawnRequest, creation storage.ThreadCreation, _ func(string, *storage.QueuedMessage) error) (storage.ThreadCreationResult, error) {
 	if creation.Opening != nil {

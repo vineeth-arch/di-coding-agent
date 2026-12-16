@@ -53,6 +53,7 @@ type ACPManager interface {
 	Interrupt(context.Context, acp.SendRequest) (acp.Job, error)
 	ResumeInterruptedTurn(context.Context, string) error
 	RetireFinishedAgent(string)
+	SetIdleThreadModel(context.Context, string, acp.SpawnRequest) error
 	StartInternalTurn(context.Context, acp.InternalTurnRequest) (acp.Job, error)
 	ContinueGoal(context.Context, string) (acp.Job, error)
 	Compact(context.Context, acp.CompactRequest) (acp.Job, error)
@@ -102,8 +103,10 @@ type CloudBridge interface {
 }
 
 type AutoFailover interface {
-	ShouldAttempt(session storage.Session, errText string) bool
+	ShouldAttempt(session storage.Session, text string, failed bool) bool
 	TryAutoFailover(ctx context.Context, session storage.Session, errText string) (continuationPrompt, switchedTo string, handled bool)
+	Handover(ctx context.Context, session storage.Session, choice acp.SpawnRequest) (continuationPrompt string, err error)
+	TurnSucceeded(sessionID string)
 }
 
 type Server struct {
@@ -368,6 +371,10 @@ func (s *Server) handleSessionAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if action == "agent/model" {
+		s.handleSessionAgentModel(w, r, session)
+		return
+	}
 	if action == "attachments" {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusNotFound, fmt.Errorf("not found"))

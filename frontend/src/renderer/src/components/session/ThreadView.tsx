@@ -582,6 +582,7 @@ export function ThreadView({
             swarmAvailable={supportsSwarm && (swarmAvailable === 'legacy' ? legacySwarm.data : swarmAvailable)}
             header={header}
             overviewLabel={overviewLabel}
+            running={sessionRunning}
           />
           {/* Phone: the open panel covers the chat full-width, so the only
               non-panel area left is the title bar. This catches taps on its empty

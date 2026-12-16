@@ -37,7 +37,7 @@ export interface ClientRuntime {
   startLocalBackend?: () => Promise<{ ok: boolean; url?: string; key?: string; error?: string }>
   beginOidcSignIn?: () => Promise<{ redirectUri?: string } | void>
   onOidcCallback?: (handler: (url: string) => void) => () => void
-  pickDirectory?: () => Promise<string | null>
+  pickDirectory?: (defaultPath?: string) => Promise<string | null>
   configureNotifications?: (config: NotificationConfig) => Promise<boolean>
   notchAccess?: () => Promise<NotchAccess>
   shareFocusStatus?: () => Promise<NotchAccess>

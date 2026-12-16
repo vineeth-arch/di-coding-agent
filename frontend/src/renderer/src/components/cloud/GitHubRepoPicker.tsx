@@ -186,8 +186,8 @@ function RepositoryChoices({ value, includePersonal, once, onPick, onDone }: {
     const connect = repos.data?.connect_required && !isViewer
     return (
       <div className="space-y-2 px-2.5 py-1.5 text-[12.5px] text-ink-2">
-        <p>{status.data?.configured ? 'Connect GitHub to add repositories.' : 'GitHub is not set up in this workspace.'}</p>
-        {connect ? (
+        <p>{status.data?.configured ? 'Connect GitHub to add repositories.' : status.data?.message || 'GitHub is not set up in this workspace.'}</p>
+        {status.data?.message ? null : connect ? (
           <Button variant="primary" size="sm" disabled={oauth.isPending || oauth.polling} onClick={() => oauth.mutate(undefined)}>
             {oauth.polling ? 'Waiting for GitHub…' : 'Connect GitHub'}
           </Button>

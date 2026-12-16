@@ -370,6 +370,9 @@ func ResolvedHeaders(server Server, requireEnv bool) ([]Header, error) {
 	} else if envVar := strings.TrimSpace(server.BearerTokenEnvVar); envVar != "" {
 		value := os.Getenv(envVar)
 		if value == "" {
+			value = cliToken(envVar)
+		}
+		if value == "" {
 			if requireEnv {
 				return nil, fmt.Errorf("environment variable %s is not set", envVar)
 			}

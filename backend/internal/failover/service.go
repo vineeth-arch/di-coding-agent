@@ -28,7 +28,9 @@ var secretPattern = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{10,}|ghp_[a-z0-9]{10,
 
 type AgentRuntime interface {
 	PauseAndQuiesce(ctx context.Context, sessionID string) error
-	SwitchAgent(ctx context.Context, sessionID, providerID, model string) error
+	// AgentFor maps a provider to the agent that runs it, if one can.
+	AgentFor(providerID string) (string, bool)
+	SwitchAgent(ctx context.Context, sessionID string, choice ModelChoice) error
 }
 
 type ProviderDirectory interface {
@@ -122,6 +124,17 @@ func (s *Service) SaveCheckpoint(cp TaskCheckpoint) (TaskCheckpoint, error) {
 		}
 	}
 	return cp, nil
+}
+
+// ResetHandoffs forgets a thread's earlier handoffs once a turn succeeds, so
+// the per-run cap counts only consecutive failures.
+func (s *Service) ResetHandoffs(sessionID string) {
+	cp, err := s.LoadCheckpoint(sessionID)
+	if err != nil || len(cp.HandoffHistory) == 0 {
+		return
+	}
+	cp.HandoffHistory = nil
+	_, _ = s.SaveCheckpoint(cp)
 }
 
 func (s *Service) LoadCheckpoint(sessionID string) (TaskCheckpoint, error) {
@@ -296,7 +309,8 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 
 	// 9. Start or resume native session on target provider.
 	if s.runtime != nil && cp.SessionID != "" {
-		if err := s.runtime.SwitchAgent(ctx, cp.SessionID, target, targetModel); err != nil {
+		choice := ModelChoice{Agent: target, Model: targetModel, ModelProvider: req.TargetModelProvider, ReasoningEffort: req.TargetEffort}
+		if err := s.runtime.SwitchAgent(ctx, cp.SessionID, choice); err != nil {
 			return HandoffResult{Classification: classification, Checkpoint: cp}, err
 		}
 	}
@@ -372,6 +386,12 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 	for _, v := range views {
 		if v.ID == strings.ToLower(cp.CurrentProvider) {
 			continue
+		}
+		if s.runtime != nil {
+			agent, ok := s.runtime.AgentFor(v.ID)
+			if !ok || agent == strings.ToLower(cp.CurrentProvider) {
+				continue
+			}
 		}
 		if !v.Enabled || v.Health != providershub.HealthReady {
 			continue

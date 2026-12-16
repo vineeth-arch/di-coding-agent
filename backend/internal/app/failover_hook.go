@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 
+	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/failover"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
@@ -20,7 +22,8 @@ func newAutoFailoverHook(store storage.Store, fo *failover.Service) *autoFailove
 	return &autoFailoverHook{store: store, failover: fo}
 }
 
-func (h *autoFailoverHook) ShouldAttempt(session storage.Session, errText string) bool {
+// eligible reports whether the policy lets this thread switch provider on its own.
+func (h *autoFailoverHook) eligible(session storage.Session) bool {
 	if h == nil || h.failover == nil {
 		return false
 	}
@@ -31,16 +34,71 @@ func (h *autoFailoverHook) ShouldAttempt(session storage.Session, errText string
 		return false
 	}
 	policy := h.failover.Policy()
-	if policy.Stopped || policy.Mode == failover.ModeManual {
+	return !policy.Stopped && policy.Mode != failover.ModeManual
+}
+
+// ShouldAttempt reports whether a finished turn hit a provider limit: a failed
+// turn's error, or the short limit notice a turn that ended normally replied with.
+func (h *autoFailoverHook) ShouldAttempt(session storage.Session, text string, failed bool) bool {
+	if !h.eligible(session) {
 		return false
 	}
-	return failover.ClassifyFailure(errText, 0, "").EligibleFallback
+	if failed {
+		return failover.ClassifyFailure(text, 0, "").EligibleFallback
+	}
+	return failover.IsLimitMessage(text)
+}
+
+func (h *autoFailoverHook) TurnSucceeded(sessionID string) {
+	if h != nil && h.failover != nil {
+		h.failover.ResetHandoffs(sessionID)
+	}
 }
 
 func (h *autoFailoverHook) TryAutoFailover(ctx context.Context, session storage.Session, errText string) (string, string, bool) {
-	if !h.ShouldAttempt(session, errText) {
+	if !h.eligible(session) {
 		return "", "", false
 	}
+	cp, projectDir := h.checkpoint(session, errText)
+	res, err := h.failover.ExecuteHandoff(ctx, failover.HandoffRequest{
+		SessionID:    session.ID,
+		ProjectDir:   projectDir,
+		TriggerError: errText,
+		Checkpoint:   cp,
+	})
+	if err != nil || !res.OK || res.SuggestedOnly || res.PausedForReconcile || strings.TrimSpace(res.BoundedContextPrompt) == "" {
+		return "", "", false
+	}
+	return res.BoundedContextPrompt, res.SelectedProvider, true
+}
+
+// Handover moves the thread to the agent the user picked and returns the
+// bounded context the new agent continues from.
+func (h *autoFailoverHook) Handover(ctx context.Context, session storage.Session, choice acp.SpawnRequest) (string, error) {
+	if h == nil || h.failover == nil {
+		return "", errors.New("agent handover is unavailable")
+	}
+	cp, projectDir := h.checkpoint(session, "")
+	res, err := h.failover.ExecuteHandoff(ctx, failover.HandoffRequest{
+		SessionID:           session.ID,
+		ProjectDir:          projectDir,
+		TargetProvider:      choice.ACPAgent,
+		TargetModel:         choice.Model,
+		TargetModelProvider: choice.ModelProvider,
+		TargetEffort:        choice.ReasoningEffort,
+		Checkpoint:          cp,
+		ManualOverride:      true,
+	})
+	if err != nil {
+		return "", err
+	}
+	if !res.OK {
+		return "", errors.New(firstNonEmptyString(res.ReconcileReason, res.AllExhaustedAdvice, "could not switch to "+choice.ACPAgent))
+	}
+	return res.BoundedContextPrompt, nil
+}
+
+func (h *autoFailoverHook) checkpoint(session storage.Session, errText string) (failover.TaskCheckpoint, string) {
 	cp, err := h.failover.LoadCheckpoint(session.ID)
 	if err != nil {
 		cp = failover.TaskCheckpoint{SessionID: session.ID}
@@ -87,24 +145,17 @@ func (h *autoFailoverHook) TryAutoFailover(ctx context.Context, session storage.
 			cp.ConversationMessages = conv
 		}
 	}
-	if strings.TrimSpace(errText) != "" {
-		cp.Errors = append(cp.Errors, strings.TrimSpace(errText))
-		if len(cp.Errors) > 5 {
-			cp.Errors = cp.Errors[len(cp.Errors)-5:]
-		}
+	errText = strings.TrimSpace(errText)
+	if errText == "" {
+		cp.NextAction = "Continue the conversation where " + cp.CurrentProvider + " left off."
+		return cp, projectDir
 	}
-	cp.NextAction = "Continue the active task cleanly from where " + cp.CurrentProvider + " stopped after: " + strings.TrimSpace(errText)
-
-	res, err := h.failover.ExecuteHandoff(ctx, failover.HandoffRequest{
-		SessionID:    session.ID,
-		ProjectDir:   projectDir,
-		TriggerError: errText,
-		Checkpoint:   cp,
-	})
-	if err != nil || !res.OK || res.SuggestedOnly || res.PausedForReconcile || strings.TrimSpace(res.BoundedContextPrompt) == "" {
-		return "", "", false
+	cp.Errors = append(cp.Errors, errText)
+	if len(cp.Errors) > 5 {
+		cp.Errors = cp.Errors[len(cp.Errors)-5:]
 	}
-	return res.BoundedContextPrompt, res.SelectedProvider, true
+	cp.NextAction = "Continue the active task cleanly from where " + cp.CurrentProvider + " stopped after: " + errText
+	return cp, projectDir
 }
 
 func firstNonEmptyString(vals ...string) string {

@@ -63,6 +63,8 @@ type remoteConfig struct {
 	URL       string            `json:"url"`
 	ServerURL string            `json:"serverUrl"`
 	Headers   map[string]string `json:"headers"`
+	// BearerTokenEnvVar names the env var holding a manual bearer token.
+	BearerTokenEnvVar string `json:"bearer_token_env_var"`
 }
 
 func readMCPFile(root, path string) (mcpDocument, error) {

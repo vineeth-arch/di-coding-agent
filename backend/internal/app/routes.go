@@ -19,6 +19,7 @@ import (
 	computerapi "github.com/gluonfield/jaz/backend/internal/httpapi/computer"
 	feedapi "github.com/gluonfield/jaz/backend/internal/httpapi/feed"
 	filesystemapi "github.com/gluonfield/jaz/backend/internal/httpapi/filesystem"
+	githubapi "github.com/gluonfield/jaz/backend/internal/httpapi/github"
 	hooksapi "github.com/gluonfield/jaz/backend/internal/httpapi/hooks"
 	"github.com/gluonfield/jaz/backend/internal/httpapi/localevents"
 	m365copilotapi "github.com/gluonfield/jaz/backend/internal/httpapi/m365copilot"
@@ -71,6 +72,7 @@ type routeDeps struct {
 	SessionGoal      *sessionsapi.GoalHandler
 	Canvas           *canvasapi.Handler
 	AgentSession     *agentsessionsapi.Handler
+	GitHub           *githubapi.Handler
 	Voice            *voiceapi.Handler
 	VoiceRelay       *voiceapi.RelayHandler
 	Push             *mobilepush.Service
@@ -104,6 +106,9 @@ func NewRoutes(deps routeDeps) server.Routes {
 		{Pattern: "POST /v1/filesystem/dirs", Handler: http.HandlerFunc(filesystemapi.CreateDirectory)},
 		{Pattern: "GET /v1/threads", Handler: listHandler},
 		{Pattern: "PUT /v1/sessions/{session}/agent/config", Handler: http.HandlerFunc(deps.AgentSession.SetConfig)},
+		{Pattern: "GET /v1/github/status", Handler: http.HandlerFunc(deps.GitHub.Status)},
+		{Pattern: "GET /v1/github/repos", Handler: http.HandlerFunc(deps.GitHub.Repos)},
+		{Pattern: "POST /v1/github/clone", Handler: http.HandlerFunc(deps.GitHub.Clone)},
 		{Pattern: "PUT /v1/sessions/{session}/mcp/discovery", Handler: http.HandlerFunc(deps.AgentSession.SetMCPDiscovery)},
 		{Pattern: "POST /v1/sessions/{session}/agent/tasks/{task}/stop", Handler: http.HandlerFunc(deps.AgentSession.StopTask)},
 		{Pattern: "GET /v1/threads/{id}/messages", WorkspaceAdapter: true, Handler: messagesHandler},

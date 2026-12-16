@@ -7,9 +7,11 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/cloudsync"
 	"github.com/gluonfield/jaz/backend/internal/connections"
 	feedcore "github.com/gluonfield/jaz/backend/internal/feed"
+	githubcore "github.com/gluonfield/jaz/backend/internal/github"
 	agentsessionsapi "github.com/gluonfield/jaz/backend/internal/httpapi/agentsessions"
 	appsapi "github.com/gluonfield/jaz/backend/internal/httpapi/apps"
 	canvasapi "github.com/gluonfield/jaz/backend/internal/httpapi/canvas"
+	githubapi "github.com/gluonfield/jaz/backend/internal/httpapi/github"
 	m365copilotapi "github.com/gluonfield/jaz/backend/internal/httpapi/m365copilot"
 	pluginsapi "github.com/gluonfield/jaz/backend/internal/httpapi/plugins"
 	previewapi "github.com/gluonfield/jaz/backend/internal/httpapi/preview"
@@ -104,6 +106,8 @@ func HTTPModule() fx.Option {
 			fx.From(new(*sqlitestore.Store), new(*acp.Manager), new(*plugins.Store)),
 		),
 		fx.Annotate(agentsessionsapi.NewHandler, fx.From(new(*acp.Manager))),
+		githubcore.NewService,
+		githubapi.NewHandler,
 		sessionsapi.NewMessagesHandler,
 		fx.Annotate(sessionsapi.NewReactionsHandler, fx.From(new(*sqlitestore.Store))),
 		sessionsapi.NewOverviewHandler,

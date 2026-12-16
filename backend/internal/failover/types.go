@@ -5,28 +5,28 @@ import "time"
 type RoutingMode string
 
 const (
-	ModeManual            RoutingMode = "manual"
-	ModeSuggestFallback   RoutingMode = "suggest_fallback"
-	ModeAutoSafeFallback  RoutingMode = "auto_safe_fallback"
-	ModePreferredOrder    RoutingMode = "preferred_order"
-	ModeHighestQuota      RoutingMode = "highest_quota"
-	ModeLocalOnly         RoutingMode = "local_only"
-	ModeSubscriptionOnly  RoutingMode = "subscription_only"
-	ModeTaskBased         RoutingMode = "task_based"
+	ModeManual           RoutingMode = "manual"
+	ModeSuggestFallback  RoutingMode = "suggest_fallback"
+	ModeAutoSafeFallback RoutingMode = "auto_safe_fallback"
+	ModePreferredOrder   RoutingMode = "preferred_order"
+	ModeHighestQuota     RoutingMode = "highest_quota"
+	ModeLocalOnly        RoutingMode = "local_only"
+	ModeSubscriptionOnly RoutingMode = "subscription_only"
+	ModeTaskBased        RoutingMode = "task_based"
 )
 
 type FailureCategory string
 
 const (
-	FailureQuotaExhausted     FailureCategory = "quota_exhausted"
-	FailureRateLimited        FailureCategory = "rate_limited"
-	FailureUsageWindowReset   FailureCategory = "usage_window_reset"
-	FailureAuthError          FailureCategory = "auth_error"
-	FailureTemporaryOutage    FailureCategory = "temporary_outage"
-	FailureContextExhausted   FailureCategory = "context_window_exhausted"
-	FailureToolMismatch       FailureCategory = "tool_capability_mismatch"
-	FailureNetworkFailure     FailureCategory = "network_failure"
-	FailureUnknown            FailureCategory = "unknown"
+	FailureQuotaExhausted   FailureCategory = "quota_exhausted"
+	FailureRateLimited      FailureCategory = "rate_limited"
+	FailureUsageWindowReset FailureCategory = "usage_window_reset"
+	FailureAuthError        FailureCategory = "auth_error"
+	FailureTemporaryOutage  FailureCategory = "temporary_outage"
+	FailureContextExhausted FailureCategory = "context_window_exhausted"
+	FailureToolMismatch     FailureCategory = "tool_capability_mismatch"
+	FailureNetworkFailure   FailureCategory = "network_failure"
+	FailureUnknown          FailureCategory = "unknown"
 )
 
 type FailureClassification struct {
@@ -155,19 +155,28 @@ func DefaultPolicy() RoutingPolicy {
 	}
 }
 
+type ModelChoice struct {
+	Agent           string
+	Model           string
+	ModelProvider   string
+	ReasoningEffort string
+}
+
 type HandoffRequest struct {
-	SessionID          string          `json:"session_id"`
-	ProjectDir         string          `json:"project_dir"`
-	TaskType           string          `json:"task_type,omitempty"`
-	TargetProvider     string          `json:"target_provider,omitempty"`
-	TargetModel        string          `json:"target_model,omitempty"`
-	TriggerError       string          `json:"trigger_error,omitempty"`
-	TriggerStatus      int             `json:"trigger_status,omitempty"`
-	AIRCategory        string          `json:"air_category,omitempty"`
-	RequiredTools      []string        `json:"required_tools,omitempty"`
-	Checkpoint         TaskCheckpoint  `json:"checkpoint"`
-	ActiveToolOps      []ToolOperation `json:"active_tool_ops,omitempty"`
-	ManualOverride     bool            `json:"manual_override,omitempty"`
+	SessionID           string          `json:"session_id"`
+	ProjectDir          string          `json:"project_dir"`
+	TaskType            string          `json:"task_type,omitempty"`
+	TargetProvider      string          `json:"target_provider,omitempty"`
+	TargetModel         string          `json:"target_model,omitempty"`
+	TargetModelProvider string          `json:"target_model_provider,omitempty"`
+	TargetEffort        string          `json:"target_effort,omitempty"`
+	TriggerError        string          `json:"trigger_error,omitempty"`
+	TriggerStatus       int             `json:"trigger_status,omitempty"`
+	AIRCategory         string          `json:"air_category,omitempty"`
+	RequiredTools       []string        `json:"required_tools,omitempty"`
+	Checkpoint          TaskCheckpoint  `json:"checkpoint"`
+	ActiveToolOps       []ToolOperation `json:"active_tool_ops,omitempty"`
+	ManualOverride      bool            `json:"manual_override,omitempty"`
 }
 
 type HandoffResult struct {

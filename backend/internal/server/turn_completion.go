@@ -13,15 +13,15 @@ import (
 )
 
 func (s *Server) HandleACPTurnFinished(_ context.Context, job acp.Job) {
-	autoFailover, err := s.finishTurnWithFailover(job)
+	trigger, err := s.finishTurnWithFailover(job)
 	if err != nil {
 		s.logger().Error("finish turn and deliver result", "session", job.ID, "error", err)
 		_ = s.Store.UpdateSessionStatus(job.ID, storage.StatusInterrupted, err.Error(), time.Time{})
 		s.publishSessionChanged(job.ID)
 		return
 	}
-	if autoFailover {
-		go s.runAutoFailover(job.ID, job.Error)
+	if trigger != "" {
+		go s.runAutoFailover(job.ID, trigger)
 	}
 }
 
@@ -32,15 +32,16 @@ func (s *Server) finishTurn(job acp.Job) error {
 
 // finishTurnWithFailover does the bookkeeping of a turn that ended: it delivers the
 // turn's result to whoever waits for it, closes its routine run, records
-// how it ended, and reports whether automatic cross-provider failover should run.
-func (s *Server) finishTurnWithFailover(job acp.Job) (bool, error) {
+// how it ended, and returns the limit notice that should move the thread to
+// another provider, or "" when no failover should run.
+func (s *Server) finishTurnWithFailover(job acp.Job) (string, error) {
 	status := storage.SessionStatusForACPState(job.State, job.StopReason)
 	if job.ID == "" || status == "" {
-		return false, nil
+		return "", nil
 	}
 	session, err := s.Store.LoadSession(job.ID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	ids := []string{job.ID}
 	if session.ParentID != "" {
@@ -107,7 +108,7 @@ func (s *Server) finishTurnWithFailover(job acp.Job) (bool, error) {
 	}
 	unlock()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	s.publishMessagesChanged(job.ID)
 	s.publishSessionChanged(job.ID)
@@ -118,12 +119,33 @@ func (s *Server) finishTurnWithFailover(job acp.Job) (bool, error) {
 		s.publishSessionChanged(delivery.SessionID)
 		s.drainQueueSoon(delivery.SessionID)
 	}
-	autoFailover := job.State == acp.StateFailed && s.AutoFailover != nil && s.AutoFailover.ShouldAttempt(session, job.Error)
+	trigger := s.failoverTrigger(session, job)
 	// A stop that makes way for a steered prompt leaves the next turn to it.
-	if !autoFailover && status != storage.StatusInterrupted && (job.State != acp.StateCancelled || session.PendingSteer == nil) {
+	if trigger == "" && status != storage.StatusInterrupted && (job.State != acp.StateCancelled || session.PendingSteer == nil) {
 		s.drainQueueSoon(job.ID)
 	}
-	return autoFailover, nil
+	return trigger, nil
+}
+
+// failoverTrigger is the limit notice a finished turn ran into: a failed
+// turn's error, or the reply of a turn whose provider answered with only a
+// limit notice. A turn that ends normally otherwise resets the handoff count.
+func (s *Server) failoverTrigger(session storage.Session, job acp.Job) string {
+	if s.AutoFailover == nil {
+		return ""
+	}
+	switch job.State {
+	case acp.StateFailed:
+		if s.AutoFailover.ShouldAttempt(session, job.Error, true) {
+			return job.Error
+		}
+	case acp.StateIdle:
+		if s.AutoFailover.ShouldAttempt(session, job.Reply, false) {
+			return job.Reply
+		}
+		s.AutoFailover.TurnSucceeded(job.ID)
+	}
+	return ""
 }
 
 func (s *Server) runAutoFailover(sessionID, errText string) {

@@ -39,11 +39,13 @@ type testFailoverRuntime struct {
 
 func (r testFailoverRuntime) PauseAndQuiesce(context.Context, string) error { return nil }
 
-func (r testFailoverRuntime) SwitchAgent(ctx context.Context, sessionID, providerID, model string) error {
+func (r testFailoverRuntime) AgentFor(providerID string) (string, bool) { return providerID, true }
+
+func (r testFailoverRuntime) SwitchAgent(ctx context.Context, sessionID string, choice failover.ModelChoice) error {
 	event, err := r.store.SwitchSessionAgent(ctx, sessionID, storage.AgentSelection{
-		Agent:         providerID,
-		ModelProvider: providerID,
-		Model:         model,
+		Agent:         choice.Agent,
+		ModelProvider: choice.Agent,
+		Model:         choice.Model,
 	})
 	if err != nil {
 		return err
@@ -59,20 +61,26 @@ type testAutoFailoverAdapter struct {
 	failover *failover.Service
 }
 
-func (a testAutoFailoverAdapter) ShouldAttempt(session storage.Session, errText string) bool {
+func (a testAutoFailoverAdapter) ShouldAttempt(session storage.Session, text string, failed bool) bool {
 	if session.ParentID != "" || session.SourceType != "" {
 		return false
 	}
 	if session.Turn != nil && session.Turn.NextAgent != nil {
 		return false
 	}
-	return failover.ClassifyFailure(errText, 0, "").EligibleFallback
+	if failed {
+		return failover.ClassifyFailure(text, 0, "").EligibleFallback
+	}
+	return failover.IsLimitMessage(text)
+}
+
+func (a testAutoFailoverAdapter) TurnSucceeded(sessionID string) { a.failover.ResetHandoffs(sessionID) }
+
+func (a testAutoFailoverAdapter) Handover(context.Context, storage.Session, acp.SpawnRequest) (string, error) {
+	return "", nil
 }
 
 func (a testAutoFailoverAdapter) TryAutoFailover(ctx context.Context, session storage.Session, errText string) (string, string, bool) {
-	if !a.ShouldAttempt(session, errText) {
-		return "", "", false
-	}
 	msgs, _ := a.store.LoadMessageRecords(session.ID)
 	conv := make([]failover.ConversationMessage, 0, len(msgs))
 	objective := ""
@@ -156,7 +164,7 @@ func TestHandleACPTurnFinishedAutoFailoverSameSession(t *testing.T) {
 		Slug:     session.Slug,
 		ACPAgent: acp.AgentCodex,
 		State:    acp.StateFailed,
-		Error:    "usage limit reached: 100% used",
+		Error:    "You’ve hit your usage limit. Upgrade to Pro or try again later.",
 	})
 
 	deadline := time.Now().Add(3 * time.Second)
@@ -247,4 +255,56 @@ func TestHandleACPTurnFinishedAuthErrorDoesNotFailover(t *testing.T) {
 	if updated.RuntimeRef == nil || updated.RuntimeRef.Agent != acp.AgentCodex {
 		t.Fatalf("expected agent unchanged on auth error, got %+v", updated.RuntimeRef)
 	}
+}
+
+func TestHandleACPTurnFinishedLimitReplyFailsOver(t *testing.T) {
+	root := t.TempDir()
+	store, err := sqlitestore.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	remCodex := 70.0
+	fo := failover.NewService(
+		store,
+		fakeFailoverDirectory{views: []providershub.ProviderView{
+			{ID: "codex", Enabled: true, Health: providershub.HealthReady, Mode: providershub.ModeSubscription, ToolCompatible: true},
+		}},
+		fakeFailoverQuota{snap: quota.DashboardSnapshot{Providers: []quota.ProviderQuota{
+			{Provider: "codex", Session: &quota.WindowQuota{RemainingPercent: &remCodex}},
+		}}},
+		testFailoverRuntime{store: store},
+	)
+	session, err := store.CreateSession(storage.CreateSession{
+		Slug:       "claude-limit",
+		Runtime:    storage.RuntimeACP,
+		RuntimeRef: &storage.RuntimeRef{Type: storage.RuntimeACP, Agent: acp.AgentClaude, Cwd: root},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendMessageRecords(session.ID, storage.Message{Role: "user", Content: "Refactor billing", FromUser: true, CreatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	fakeACP := &fakeACPManager{job: acp.Job{ID: session.ID, ACPAgent: acp.AgentClaude, State: acp.StateIdle}}
+	srv := &Server{Store: store, ACP: fakeACP, Locks: sessionlock.New(), AutoFailover: testAutoFailoverAdapter{store: store, failover: fo}}
+	srv.HandleACPTurnFinished(context.Background(), acp.Job{
+		ID:       session.ID,
+		Slug:     session.Slug,
+		ACPAgent: acp.AgentClaude,
+		State:    acp.StateIdle,
+		Reply:    "You've hit your limit · resets 3pm (Asia/Calcutta)",
+	})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		updated, err := store.LoadSession(session.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.RuntimeRef != nil && updated.RuntimeRef.Agent == acp.AgentCodex {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("a Claude limit notice in a normal reply did not move the thread to Codex")
 }

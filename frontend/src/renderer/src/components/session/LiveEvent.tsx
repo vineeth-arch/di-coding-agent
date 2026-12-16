@@ -39,7 +39,7 @@ export const LiveEvent = memo(function LiveEvent({
   onArtifactPrompt?: (text: string) => void
   errorAction?: SessionErrorAction
 }) {
-  if (event.type === 'bot_activity' || event.type === 'loop_created') {
+  if (event.type === 'bot_activity' || event.type === 'loop_created' || event.type === 'agent_switch') {
     return <SystemEventRow event={event} />
   }
   if (event.voice) {

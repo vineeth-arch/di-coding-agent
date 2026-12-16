@@ -18,6 +18,7 @@ func knownSessionAction(action string) bool {
 		"interactive-response",
 		"permission",
 		"compact",
+		"agent/model",
 		"repo/push",
 		"repo/commit",
 		"repo/merge",

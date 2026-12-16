@@ -107,7 +107,13 @@ export function ProjectModal({ onClose, onCreated }: { onClose: () => void; onCr
         </label>
 
         <DefaultModelField value={defaultModel} canEdit onChange={setDefaultModel} />
-        <RepositoriesField value={repos} canEdit includePersonal={!cloudProject || visibility === 'private'} onChange={setRepos} />
+        <RepositoriesField
+          value={repos}
+          canEdit includePersonal={!cloudProject || visibility === 'private'}
+          folders={cloudProject ? undefined : folders}
+          onChange={setRepos}
+          onFolders={setFolders}
+        />
         <ProjectFoldersSection folders={folders} onChange={setFolders} />
         {cloudProject ? (
           <AccessField

@@ -157,3 +157,20 @@ func TestNativeMCPDefaultsPathsAndAntigravityMCPConfigVariables(t *testing.T) {
 		t.Fatalf("disabled plugin still exposed Claude plugin dir: %+v, %v", claudeDirs, err)
 	}
 }
+
+func TestRemoteMCPBearerTokenEnvVarDisablesOAuth(t *testing.T) {
+	store := New(runtimefiles.New(t.TempDir()))
+	if _, err := installFiles(t, store, map[string]string{
+		"gh/plugin.json": `{"name":"gh"}`,
+		"gh/.mcp.json":   `{"mcpServers":{"github":{"type":"http","url":"https://api.githubcopilot.com/mcp/","bearer_token_env_var":"GITHUB_PAT_TOKEN"}}}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	servers, err := store.ListMCPServers()
+	if err != nil || len(servers) != 1 {
+		t.Fatalf("servers = %+v, %v", servers, err)
+	}
+	if servers[0].BearerTokenEnvVar != "GITHUB_PAT_TOKEN" || !servers[0].UsesManualAuthorization() {
+		t.Fatalf("bearer env var dropped: %+v", servers[0])
+	}
+}

@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import {
   BrowserWindow,
   Menu,
@@ -383,12 +383,14 @@ if (singleInstanceLock) {
     })
   })
   oidcGate.registerBegin(ipcMain, connectionSession.authorizeOwner, () => mainWindow)
-  ipcMain.handle('jaz:pick-directory', async (event) => {
+  ipcMain.handle('jaz:pick-directory', async (event, defaultPath?: unknown) => {
     trustedWindow(event)
     const win = BrowserWindow.fromWebContents(event.sender)
-    const result = win
-      ? await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
-      : await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    const options: Electron.OpenDialogOptions = {
+      properties: ['openDirectory', 'createDirectory'],
+      ...(typeof defaultPath === 'string' && isAbsolute(defaultPath) ? { defaultPath } : {}),
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   ipcMain.handle('jaz:configure-notifications', (event, config) => {

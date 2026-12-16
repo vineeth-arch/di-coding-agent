@@ -1,4 +1,5 @@
 import { Check, X } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { ACCESS } from '@/components/cloud/access'
 import { AddGitHubRepository, RepositoryRows } from '@/components/cloud/GitHubRepoPicker'
@@ -8,10 +9,13 @@ import { AgentModelControls, useNewThreadControls } from '@/components/session/u
 import { Button } from '@/components/ui/Button'
 import { Collapse } from '@/components/ui/Collapse'
 import { Select, type SelectOption } from '@/components/ui/Select'
+import { cloneGitHubRepo } from '@/lib/api/cloudGitHub'
 import type { CloudGitRepoSpec } from '@/lib/api/cloudThreadRepos'
-import type { ProjectVisibility } from '@/lib/api/projects'
+import type { ProjectFolderInput, ProjectVisibility } from '@/lib/api/projects'
 import { useCloudSession } from '@/lib/cloudSession'
 import { activeCloudWorkspace } from '@/lib/cloudWorkspaceDisplay'
+import { useThisDeviceId } from '@/lib/hooks/useThisDevice'
+import { addFolder } from '@/lib/projectFolders'
 
 // The settings of a project, each a controlled field: the New project form
 // holds them until it creates, the project page saves each as it changes.
@@ -75,21 +79,37 @@ export function DefaultModelField({ value, canEdit, onChange }: {
   )
 }
 
-export function RepositoriesField({ value, canEdit, includePersonal, onChange }: {
+export function RepositoriesField({ value, canEdit, includePersonal, folders, onChange, onFolders }: {
   value: CloudGitRepoSpec[]
   canEdit: boolean
   includePersonal: boolean
+  // Local projects clone the picked repository and add it as a folder instead.
+  folders?: ProjectFolderInput[]
   onChange: (repos: CloudGitRepoSpec[]) => void
+  onFolders?: (folders: ProjectFolderInput[]) => void
 }) {
+  const device = useThisDeviceId() ?? ''
+  const local = Boolean(folders && onFolders)
+  const clone = useMutation({
+    mutationFn: ({ repo }: CloudGitRepoSpec) => cloneGitHubRepo(repo),
+    onSuccess: ({ path }) => onFolders?.(addFolder(folders ?? [], device, path)),
+  })
   if (!canEdit && !value.length) return null
   return (
     <Section
       title="Repositories"
-      info="Cloud chats in this project start with these."
+      info={local ? 'Clones the repository into your Vibe Code folder and adds it as a project folder.' : 'Cloud chats in this project start with these.'}
       action={canEdit ? (
-        <AddGitHubRepository value={value} includePersonal={includePersonal} onSelect={(repo) => onChange([...value, repo])} />
+        <AddGitHubRepository
+          value={value}
+          includePersonal={includePersonal}
+          disabled={clone.isPending}
+          onSelect={(repo) => (local ? clone.mutate(repo) : onChange([...value, repo]))}
+        />
       ) : null}
     >
+      {clone.isPending ? <p className="text-[12px] text-ink-3">Cloning {clone.variables?.repo}…</p> : null}
+      {clone.error ? <p role="alert" className="text-[12px] text-danger">{clone.error.message}</p> : null}
       {value.length ? (
         <div className="rounded-card bg-surface">
           <RepositoryRows value={value} onChange={onChange} />

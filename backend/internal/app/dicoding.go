@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -49,6 +50,8 @@ type DIModuleServices struct {
 	ACP          *acp.Manager
 }
 
+const idleWait = 10 * time.Second
+
 type acpFailoverRuntime struct {
 	acp *acp.Manager
 }
@@ -64,36 +67,44 @@ func (r acpFailoverRuntime) PauseAndQuiesce(ctx context.Context, sessionID strin
 	return err
 }
 
-func (r acpFailoverRuntime) SwitchAgent(ctx context.Context, sessionID, providerID, model string) error {
+func (r acpFailoverRuntime) AgentFor(providerID string) (string, bool) {
+	agent := acp.CanonicalAgentName(providerID)
+	if agent == "ollama" || agent == "lmstudio" {
+		agent = acp.AgentOpenCode
+	}
+	return agent, r.acp == nil || slices.Contains(r.acp.Agents(), agent)
+}
+
+// SwitchAgent waits up to idleWait for the finishing turn to release the
+// agent, then moves the thread to the chosen agent and model.
+func (r acpFailoverRuntime) SwitchAgent(ctx context.Context, sessionID string, choice failover.ModelChoice) error {
 	if r.acp == nil {
 		return nil
 	}
-	targetAgent := strings.ToLower(strings.TrimSpace(providerID))
-	agents := r.acp.Agents()
-	if len(agents) > 0 && !slices.Contains(agents, targetAgent) {
-		if (targetAgent == "ollama" || targetAgent == "lmstudio") && slices.Contains(agents, acp.AgentOpenCode) {
-			targetAgent = acp.AgentOpenCode
-		}
+	agent, ok := r.AgentFor(choice.Agent)
+	if !ok {
+		return fmt.Errorf("agent %q cannot run this thread", choice.Agent)
 	}
-	var err error
-	for attempt := 0; attempt < 20; attempt++ {
-		err = r.acp.SwitchAgent(ctx, sessionID, targetAgent)
+	ctx, cancel := context.WithTimeout(ctx, idleWait)
+	defer cancel()
+	req := acp.SpawnRequest{ACPAgent: agent, Model: choice.Model, ModelProvider: choice.ModelProvider, ReasoningEffort: choice.ReasoningEffort}
+	for {
+		err := r.acp.SetIdleThreadModel(ctx, sessionID, req)
+		if err != nil && req.Model != "" && !strings.Contains(err.Error(), "become idle") {
+			// A model the target agent rejects should not strand the thread on
+			// the agent that just failed; fall back to the agent's default.
+			req.Model, req.ReasoningEffort = "", ""
+			err = r.acp.SetIdleThreadModel(ctx, sessionID, req)
+		}
 		if err == nil || !strings.Contains(err.Error(), "become idle") {
-			break
+			return err
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(5 * time.Millisecond):
+			return err
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	if err != nil {
-		return err
-	}
-	if model != "" {
-		_ = r.acp.SetModel(ctx, sessionID, model, "")
-	}
-	return nil
 }
 
 func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {

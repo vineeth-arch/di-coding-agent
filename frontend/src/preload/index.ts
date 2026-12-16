@@ -236,7 +236,7 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
       ipcRenderer.on('jaz:oidc-callback', listener)
       return () => ipcRenderer.removeListener('jaz:oidc-callback', listener)
     },
-    pickDirectory: (): Promise<string | null> => ipcRenderer.invoke('jaz:pick-directory'),
+    pickDirectory: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke('jaz:pick-directory', defaultPath),
     configureNotifications: (config: NotificationConfig): Promise<boolean> =>
       ipcRenderer.invoke('jaz:configure-notifications', config),
     notchAccess: (): Promise<NotchAccess> => ipcRenderer.invoke('jaz:notifications:notch-access'),

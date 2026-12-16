@@ -131,6 +131,17 @@ export function setSessionAgentConfig(sessionId: string, id: string, value: stri
   return put<void>(`/v1/sessions/${sessionId}/agent/config`, { id, value })
 }
 
+export interface SessionModelChange {
+  agent: string
+  model: string
+  model_provider?: string
+  reasoning_effort?: string
+}
+
+export function setSessionModel(sessionId: string, change: SessionModelChange): Promise<Session> {
+  return post<Session>(`/v1/sessions/${sessionId}/agent/model`, change)
+}
+
 export const sessionQuery = (id: string) =>
   queryOptions({
     queryKey: keys.session(id),

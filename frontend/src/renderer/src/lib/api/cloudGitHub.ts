@@ -37,6 +37,8 @@ export interface CloudGitHubStatus {
   github_login?: string
   installations: CloudGitHubInstallation[]
   install_manage_url?: string
+  // Set by the local backend when the gh CLI is missing or signed out.
+  message?: string
 }
 
 export interface CloudGitHubInstallStartResult {
@@ -216,6 +218,10 @@ export async function getCloudGitHubStatus(signal?: AbortSignal): Promise<CloudG
     user_linked: Boolean(raw.user_linked),
     installations: Array.isArray(raw.installations) ? raw.installations.map(normalizeInstallation) : [],
   }
+}
+
+export function cloneGitHubRepo(fullName: string): Promise<{ path: string }> {
+  return post<{ path: string }>('/v1/github/clone', { full_name: fullName })
 }
 
 export function startCloudGitHubInstall(
