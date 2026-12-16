@@ -342,6 +342,9 @@ func startServer(
 		MemorySourceQueue:     memorySourceQueue.Queue,
 		Terminal:              terminals,
 	}
+	if di != nil {
+		handler.TurnFinished = di.BindServer(handler)
+	}
 	manager.Events = events
 	lc.Append(fx.Hook{
 		OnStop: func(context.Context) error {

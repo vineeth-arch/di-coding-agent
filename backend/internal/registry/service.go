@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/gluonfield/jaz/backend/internal/diops"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -30,6 +31,8 @@ type Service struct {
 	rootDir string
 	store   storage.SettingsStorage
 	now     func() time.Time
+	mcp     MCPStore
+	ops     *diops.Late
 }
 
 func NewService(homeDir, rootDir string, store storage.SettingsStorage) *Service {

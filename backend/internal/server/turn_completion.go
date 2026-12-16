@@ -20,8 +20,11 @@ func (s *Server) HandleACPTurnFinished(_ context.Context, job acp.Job) {
 		s.publishSessionChanged(job.ID)
 		return
 	}
+	if s.TurnFinished != nil && job.ID != "" {
+		go s.TurnFinished(job.ID, job.State == acp.StateFailed)
+	}
 	if trigger != "" {
-		go s.runAutoFailover(job.ID, trigger)
+		go s.runAutoFailover(job.ID, trigger, job.State == acp.StateFailed)
 	}
 }
 
@@ -148,7 +151,7 @@ func (s *Server) failoverTrigger(session storage.Session, job acp.Job) string {
 	return ""
 }
 
-func (s *Server) runAutoFailover(sessionID, errText string) {
+func (s *Server) runAutoFailover(sessionID, errText string, failed bool) {
 	if s.AutoFailover == nil || sessionID == "" {
 		return
 	}
@@ -156,7 +159,12 @@ func (s *Server) runAutoFailover(sessionID, errText string) {
 	if err != nil {
 		return
 	}
-	prompt, switchedTo, handled := s.AutoFailover.TryAutoFailover(context.Background(), session, errText)
+	prompt, switchedTo, pausedReason, handled := s.AutoFailover.TryAutoFailover(context.Background(), session, errText, failed)
+	if pausedReason != "" {
+		if err := s.PostNotice(sessionID, pausedReason); err != nil {
+			s.logger().Warn("post auto failover pause notice", "session", sessionID, "error", err)
+		}
+	}
 	if !handled {
 		s.drainQueueSoon(sessionID)
 		return

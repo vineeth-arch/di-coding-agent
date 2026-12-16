@@ -118,6 +118,94 @@ export type RegistryEntry = {
   conflicts?: string[]
   enabled: boolean
   imported: boolean
+  /** True when Design Insaeit Agent owns this entry, so the toggle changes what agents can use. */
+  managed?: boolean
+  /** MCP entries only. */
+  transport?: 'stdio' | 'http'
+}
+
+export type ProposalStatus =
+  | 'draft'
+  | 'awaiting_approval'
+  | 'running'
+  | 'ready_for_review'
+  | 'failed'
+  | 'activated'
+  | 'rolled_back'
+  | 'blocked_security_policy'
+
+export type DevStudioProposal = {
+  id: string
+  description: string
+  agent: string
+  status: ProposalStatus
+  worktree_path?: string
+  worktree_branch?: string
+  rollback_ref?: string
+  activated_ref?: string
+  thread_id?: string
+  diff_preview?: string
+  test_output?: string
+  tests_passed?: boolean
+  build_log?: string
+  failure_reason?: string
+  requires_rebuild: boolean
+  blocked_reason?: string
+  created_at: string
+  updated_at?: string
+}
+
+export type ToolOperation = {
+  id: string
+  tool: string
+  command?: string
+  status: 'completed' | 'pending' | 'uncertain'
+  consequential: boolean
+  reconciled?: 'done' | 'not_done'
+}
+
+export type HandoffRecord = {
+  timestamp: string
+  from_provider: string
+  from_model?: string
+  to_provider: string
+  to_model?: string
+  reason: string
+  checkpoint_id: string
+  steps_executed: string[]
+}
+
+export type TaskCheckpoint = {
+  checkpoint_id: string
+  session_id: string
+  original_objective: string
+  current_provider: string
+  current_model?: string
+  previous_providers?: string[]
+  open_tasks?: string[]
+  completed_tasks?: string[]
+  files_changed?: string[]
+  git_branch?: string
+  git_diff_ref?: string
+  uncommitted_changes: boolean
+  errors?: string[]
+  pending_tool_ops?: ToolOperation[]
+  next_action?: string
+  handoff_history?: HandoffRecord[]
+  last_succeeded_at?: string
+  created_at: string
+}
+
+export type CheckpointSummary = {
+  session_id: string
+  title: string
+  status: string
+  current_provider: string
+  current_model?: string
+  last_handoff?: HandoffRecord
+  handoff_count: number
+  paused: boolean
+  updated_at: string
 }
 
 export type RegistryBackup = {
@@ -129,18 +217,9 @@ export type RegistryBackup = {
 }
 
 export type DevStudioOverview = {
-  proposals: Array<{
-    id: string
-    description: string
-    agent: string
-    status: string
-    worktree_path?: string
-    worktree_branch?: string
-    rollback_ref?: string
-    requires_rebuild: boolean
-    blocked_reason?: string
-    created_at: string
-  }>
+  /** Empty when no source checkout is known; Studio must ask for it. */
+  repo_dir: string
+  proposals: DevStudioProposal[]
   roles: Array<{
     id: string
     name: string
@@ -196,3 +275,22 @@ export const proposeDIImprovement = (body: { description: string; agent?: string
 export const approveDIProposal = (id: string) => post(`/v1/di/devstudio/proposals/${encodeURIComponent(id)}/approve`)
 export const rollbackDIProposal = (id: string) => post(`/v1/di/devstudio/proposals/${encodeURIComponent(id)}/rollback`)
 export const stopAllDIAgents = () => post<{ ok: boolean; stopped: number }>('/v1/di/agents/stop-all')
+
+// Dev Studio lifecycle
+export const collectDIProposal = (id: string) =>
+  post<DevStudioProposal>(`/v1/di/devstudio/proposals/${encodeURIComponent(id)}/collect`)
+export const activateDIProposal = (id: string) =>
+  post<DevStudioProposal>(`/v1/di/devstudio/proposals/${encodeURIComponent(id)}/activate`)
+export const setDIDevStudioRepo = (repoDir: string) => put<{ repo_dir: string }>('/v1/di/devstudio/repo', { repo_dir: repoDir })
+
+// Session recovery & handoff history
+export const fetchDICheckpoints = () => get<{ checkpoints: CheckpointSummary[] }>('/v1/di/checkpoints')
+export const fetchDICheckpoint = (sessionId: string) =>
+  get<TaskCheckpoint>(`/v1/di/checkpoints/${encodeURIComponent(sessionId)}`)
+export const exportDICheckpointURL = (sessionId: string) => `/v1/di/checkpoints/${encodeURIComponent(sessionId)}/export`
+export const resumeDICheckpoint = (sessionId: string) =>
+  post<{ ok: boolean }>(`/v1/di/checkpoints/${encodeURIComponent(sessionId)}/resume`)
+export const forkDICheckpoint = (sessionId: string) =>
+  post<{ session_id: string }>(`/v1/di/checkpoints/${encodeURIComponent(sessionId)}/fork`)
+export const reconcileDIToolOp = (sessionId: string, opId: string, outcome: 'done' | 'not_done') =>
+  post<TaskCheckpoint>(`/v1/di/checkpoints/${encodeURIComponent(sessionId)}/reconcile`, { op_id: opId, outcome })

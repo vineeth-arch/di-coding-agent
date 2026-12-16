@@ -55,9 +55,9 @@ func (h *autoFailoverHook) TurnSucceeded(sessionID string) {
 	}
 }
 
-func (h *autoFailoverHook) TryAutoFailover(ctx context.Context, session storage.Session, errText string) (string, string, bool) {
+func (h *autoFailoverHook) TryAutoFailover(ctx context.Context, session storage.Session, errText string, failed bool) (string, string, string, bool) {
 	if !h.eligible(session) {
-		return "", "", false
+		return "", "", "", false
 	}
 	cp, projectDir := h.checkpoint(session, errText)
 	res, err := h.failover.ExecuteHandoff(ctx, failover.HandoffRequest{
@@ -66,10 +66,13 @@ func (h *autoFailoverHook) TryAutoFailover(ctx context.Context, session storage.
 		TriggerError: errText,
 		Checkpoint:   cp,
 	})
-	if err != nil || !res.OK || res.SuggestedOnly || res.PausedForReconcile || strings.TrimSpace(res.BoundedContextPrompt) == "" {
-		return "", "", false
+	if err == nil && res.PausedForReconcile {
+		return "", "", "Automatic provider switch paused: " + res.ReconcileReason + " Check it, then continue or switch model from the thread.", false
 	}
-	return res.BoundedContextPrompt, res.SelectedProvider, true
+	if err != nil || !res.OK || res.SuggestedOnly || strings.TrimSpace(res.BoundedContextPrompt) == "" {
+		return "", "", "", false
+	}
+	return res.BoundedContextPrompt, res.SelectedProvider, "", true
 }
 
 // Handover moves the thread to the agent the user picked and returns the

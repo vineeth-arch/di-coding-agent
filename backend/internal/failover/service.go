@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/gitinfo"
@@ -47,6 +48,46 @@ type Service struct {
 	quota     QuotaReader
 	runtime   AgentRuntime
 	now       func() time.Time
+	// locks serialises every read-modify-write of one session's checkpoint.
+	locks sync.Map // sessionID -> *sync.Mutex
+}
+
+const maxHandoffHistory = 50
+
+func (s *Service) sessionLock(sessionID string) *sync.Mutex {
+	m, _ := s.locks.LoadOrStore(strings.TrimSpace(sessionID), &sync.Mutex{})
+	return m.(*sync.Mutex)
+}
+
+// UpdateCheckpoint loads (or starts) a session's checkpoint, applies fn and
+// saves it, holding the session lock so concurrent writers cannot lose data.
+func (s *Service) UpdateCheckpoint(sessionID string, fn func(*TaskCheckpoint)) (TaskCheckpoint, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return TaskCheckpoint{}, fmt.Errorf("session_id is required")
+	}
+	mu := s.sessionLock(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	cp, err := s.LoadCheckpoint(sessionID)
+	if err != nil {
+		cp = TaskCheckpoint{SessionID: sessionID}
+	}
+	fn(&cp)
+	cp.SessionID = sessionID
+	return s.saveCheckpoint(cp)
+}
+
+// handoffsSinceSuccess counts handoffs after the last successful turn; the
+// per-run cap applies to these only, while the full history is kept.
+func handoffsSinceSuccess(cp TaskCheckpoint) int {
+	n := 0
+	for _, rec := range cp.HandoffHistory {
+		if rec.Timestamp.After(cp.LastSucceededAt) {
+			n++
+		}
+	}
+	return n
 }
 
 func NewService(store storage.SettingsStorage, providers ProviderDirectory, quotaReader QuotaReader, runtime AgentRuntime) *Service {
@@ -97,9 +138,24 @@ func (s *Service) SavePolicy(policy RoutingPolicy) (RoutingPolicy, error) {
 	return policy, nil
 }
 
+// SaveCheckpoint replaces a session's checkpoint under the session lock.
 func (s *Service) SaveCheckpoint(cp TaskCheckpoint) (TaskCheckpoint, error) {
 	if strings.TrimSpace(cp.SessionID) == "" {
 		return TaskCheckpoint{}, fmt.Errorf("session_id is required")
+	}
+	mu := s.sessionLock(cp.SessionID)
+	mu.Lock()
+	defer mu.Unlock()
+	return s.saveCheckpoint(cp)
+}
+
+// saveCheckpoint writes cp; callers hold the session lock.
+func (s *Service) saveCheckpoint(cp TaskCheckpoint) (TaskCheckpoint, error) {
+	if strings.TrimSpace(cp.SessionID) == "" {
+		return TaskCheckpoint{}, fmt.Errorf("session_id is required")
+	}
+	if len(cp.HandoffHistory) > maxHandoffHistory {
+		cp.HandoffHistory = cp.HandoffHistory[len(cp.HandoffHistory)-maxHandoffHistory:]
 	}
 	now := s.now().UTC()
 	if cp.CheckpointID == "" {
@@ -126,15 +182,21 @@ func (s *Service) SaveCheckpoint(cp TaskCheckpoint) (TaskCheckpoint, error) {
 	return cp, nil
 }
 
-// ResetHandoffs forgets a thread's earlier handoffs once a turn succeeds, so
-// the per-run cap counts only consecutive failures.
+// ResetHandoffs marks a successful turn so the per-run cap counts only
+// handoffs after it. History is kept for the recovery view. It never waits:
+// if a handoff holds the session, that handoff is not a success to record.
 func (s *Service) ResetHandoffs(sessionID string) {
-	cp, err := s.LoadCheckpoint(sessionID)
-	if err != nil || len(cp.HandoffHistory) == 0 {
+	mu := s.sessionLock(sessionID)
+	if !mu.TryLock() {
 		return
 	}
-	cp.HandoffHistory = nil
-	_, _ = s.SaveCheckpoint(cp)
+	defer mu.Unlock()
+	cp, err := s.LoadCheckpoint(sessionID)
+	if err != nil || handoffsSinceSuccess(cp) == 0 {
+		return
+	}
+	cp.LastSucceededAt = s.now().UTC()
+	_, _ = s.saveCheckpoint(cp)
 }
 
 func (s *Service) LoadCheckpoint(sessionID string) (TaskCheckpoint, error) {
@@ -213,6 +275,20 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	}
 
 	cp := req.Checkpoint
+	if strings.TrimSpace(cp.SessionID) == "" {
+		cp.SessionID = req.SessionID
+	}
+	if cp.SessionID != "" {
+		mu := s.sessionLock(cp.SessionID)
+		mu.Lock()
+		defer mu.Unlock()
+		// The caller built cp from an earlier read; the stored copy owns the
+		// history, the success marker and reconciled tool operations.
+		if stored, err := s.LoadCheckpoint(cp.SessionID); err == nil {
+			cp.HandoffHistory = stored.HandoffHistory
+			cp.LastSucceededAt = stored.LastSucceededAt
+		}
+	}
 	steps := make([]string, 0, 13)
 
 	// 1-2. Pause active agent & ensure file writes have quiesced.
@@ -227,7 +303,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	cp.PendingToolOps = append([]ToolOperation(nil), req.ActiveToolOps...)
 	for _, op := range req.ActiveToolOps {
 		if op.Status == "uncertain" && (op.Consequential || IsConsequentialCommand(op.Command)) {
-			saved, _ := s.SaveCheckpoint(cp)
+			saved, _ := s.saveCheckpoint(cp)
 			return HandoffResult{
 				OK:                 false,
 				PausedForReconcile: true,
@@ -244,7 +320,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		if prev := cp.Workspace; prev != nil && prev.ProjectDir != "" && filepath.Clean(prev.ProjectDir) != filepath.Clean(req.ProjectDir) && !req.ManualOverride {
 			cp.Workspace.Decision = "review"
 			cp.Workspace.Reason = "workspace_diverged"
-			saved, _ := s.SaveCheckpoint(cp)
+			saved, _ := s.saveCheckpoint(cp)
 			return HandoffResult{
 				OK:                 false,
 				PausedForReconcile: true,
@@ -255,7 +331,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		}
 		captureGitState(ctx, req.ProjectDir, &cp)
 	}
-	cp, err := s.SaveCheckpoint(cp)
+	cp, err := s.saveCheckpoint(cp)
 	if err != nil {
 		return HandoffResult{Classification: classification, Checkpoint: cp}, err
 	}
@@ -271,7 +347,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	}
 
 	// Infinite loop prevention.
-	if !req.ManualOverride && len(cp.HandoffHistory) >= policy.MaxHandoffsPerRun {
+	if !req.ManualOverride && handoffsSinceSuccess(cp) >= policy.MaxHandoffsPerRun {
 		return HandoffResult{
 			OK:                 false,
 			Classification:     classification,
@@ -341,7 +417,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		cp.CurrentModel = targetModel
 	}
 	cp.HandoffHistory = append(cp.HandoffHistory, rec)
-	cp, err = s.SaveCheckpoint(cp)
+	cp, err = s.saveCheckpoint(cp)
 	if err != nil {
 		return HandoffResult{Classification: classification, Checkpoint: cp}, err
 	}

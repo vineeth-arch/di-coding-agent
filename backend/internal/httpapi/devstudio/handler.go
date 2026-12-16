@@ -2,6 +2,7 @@ package devstudio
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/gluonfield/jaz/backend/internal/devstudio"
@@ -61,4 +62,21 @@ func (h Handler) StopAllAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Service.RecordAudit("user", "stop_all_agents", "all", "stopped")
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "stopped": stopped})
+}
+
+var errNotImplemented = errors.New("not implemented yet")
+
+// Collect captures the diff and test results of a finished proposal run. Lane C.
+func (h Handler) Collect(w http.ResponseWriter, r *http.Request) {
+	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
+}
+
+// Activate merges an approved, tested proposal. Lane C.
+func (h Handler) Activate(w http.ResponseWriter, r *http.Request) {
+	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
+}
+
+// SetRepo sets the Design Insaeit Agent source folder. Lane C.
+func (h Handler) SetRepo(w http.ResponseWriter, r *http.Request) {
+	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
 }

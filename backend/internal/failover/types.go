@@ -42,6 +42,8 @@ type ToolOperation struct {
 	Command       string `json:"command,omitempty"`
 	Status        string `json:"status"` // completed|pending|uncertain
 	Consequential bool   `json:"consequential"`
+	// Reconciled records the user's answer for an uncertain op: done|not_done.
+	Reconciled string `json:"reconciled,omitempty"`
 }
 
 type HandoffRecord struct {
@@ -110,6 +112,7 @@ type TaskCheckpoint struct {
 	Controls             PortableControls      `json:"controls,omitempty"`
 	Workspace            *WorkspaceEvidence    `json:"workspace,omitempty"`
 	HandoffHistory       []HandoffRecord       `json:"handoff_history,omitempty"`
+	LastSucceededAt      time.Time             `json:"last_succeeded_at,omitzero"`
 	CreatedAt            time.Time             `json:"created_at"`
 }
 

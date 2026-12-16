@@ -11,6 +11,7 @@ import (
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/devstudio"
+	"github.com/gluonfield/jaz/backend/internal/diops"
 	"github.com/gluonfield/jaz/backend/internal/failover"
 	devstudioapi "github.com/gluonfield/jaz/backend/internal/httpapi/devstudio"
 	failoverapi "github.com/gluonfield/jaz/backend/internal/httpapi/failover"
@@ -48,6 +49,19 @@ type DIModuleServices struct {
 	Registry     *registry.Service
 	DevStudio    *devstudio.Service
 	ACP          *acp.Manager
+	Store        *sqlitestore.Store
+	// Ops is bound to the HTTP server in cmd/jaz/serve.go once it exists.
+	Ops *diops.Late
+}
+
+// BindServer connects DI services to the built server: thread operations and
+// the turn-finished stream.
+func (di *DIModuleServices) BindServer(ops diops.Ops) func(sessionID string, failed bool) {
+	if di == nil || di.Ops == nil {
+		return nil
+	}
+	di.Ops.Bind(ops)
+	return di.Ops.FireTurnFinished
 }
 
 const idleWait = 10 * time.Second
@@ -126,7 +140,12 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		repoDir = envRepo
 	}
 	ds := devstudio.NewService(repoDir, deps.Layout.Root, deps.Store)
+	ops := &diops.Late{}
+	reg.SetRuntime(deps.Store, ops)
+	ds.SetOps(ops)
 	return &DIModuleServices{
+		Store:        deps.Store,
+		Ops:          ops,
 		ProvidersHub: ph,
 		Quota:        qs,
 		Failover:     fo,
@@ -143,7 +162,10 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 	}
 	ph := providershubapi.Handler{Service: di.ProvidersHub}
 	qh := quotaapi.Handler{Service: di.Quota}
-	fh := failoverapi.Handler{Service: di.Failover}
+	fh := failoverapi.Handler{Service: di.Failover, Ops: di.Ops, Settings: di.Store}
+	if di.Store != nil {
+		fh.Sessions = di.Store
+	}
 	rh := registryapi.Handler{Service: di.Registry}
 	dh := devstudioapi.Handler{
 		Service: di.DevStudio,
@@ -169,6 +191,9 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "GET /v1/di/checkpoints/{session}", Handler: http.HandlerFunc(fh.GetCheckpoint)},
 		{Pattern: "GET /v1/di/checkpoints/{session}/export", Handler: http.HandlerFunc(fh.ExportCheckpoint)},
 		{Pattern: "POST /v1/di/checkpoints/{session}/fork", Handler: http.HandlerFunc(fh.ForkCheckpoint)},
+		{Pattern: "GET /v1/di/checkpoints", Handler: http.HandlerFunc(fh.ListCheckpoints)},
+		{Pattern: "POST /v1/di/checkpoints/{session}/resume", Handler: http.HandlerFunc(fh.ResumeCheckpoint)},
+		{Pattern: "POST /v1/di/checkpoints/{session}/reconcile", Handler: http.HandlerFunc(fh.Reconcile)},
 
 		{Pattern: "GET /v1/di/registry", Handler: http.HandlerFunc(rh.Discover)},
 		{Pattern: "POST /v1/di/registry/import", Handler: http.HandlerFunc(rh.Import)},
@@ -180,6 +205,9 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "POST /v1/di/devstudio/propose", Handler: http.HandlerFunc(dh.Propose)},
 		{Pattern: "POST /v1/di/devstudio/proposals/{id}/approve", Handler: http.HandlerFunc(dh.Approve)},
 		{Pattern: "POST /v1/di/devstudio/proposals/{id}/rollback", Handler: http.HandlerFunc(dh.Rollback)},
+		{Pattern: "POST /v1/di/devstudio/proposals/{id}/collect", Handler: http.HandlerFunc(dh.Collect)},
+		{Pattern: "POST /v1/di/devstudio/proposals/{id}/activate", Handler: http.HandlerFunc(dh.Activate)},
+		{Pattern: "PUT /v1/di/devstudio/repo", Handler: http.HandlerFunc(dh.SetRepo)},
 		{Pattern: "POST /v1/di/agents/stop-all", Handler: http.HandlerFunc(dh.StopAllAgents)},
 	}
 }

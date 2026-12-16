@@ -80,7 +80,7 @@ func (a testAutoFailoverAdapter) Handover(context.Context, storage.Session, acp.
 	return "", nil
 }
 
-func (a testAutoFailoverAdapter) TryAutoFailover(ctx context.Context, session storage.Session, errText string) (string, string, bool) {
+func (a testAutoFailoverAdapter) TryAutoFailover(ctx context.Context, session storage.Session, errText string, _ bool) (string, string, string, bool) {
 	msgs, _ := a.store.LoadMessageRecords(session.ID)
 	conv := make([]failover.ConversationMessage, 0, len(msgs))
 	objective := ""
@@ -106,9 +106,9 @@ func (a testAutoFailoverAdapter) TryAutoFailover(ctx context.Context, session st
 		},
 	})
 	if err != nil || !res.OK || res.SuggestedOnly || res.PausedForReconcile {
-		return "", "", false
+		return "", "", "", false
 	}
-	return res.BoundedContextPrompt, res.SelectedProvider, true
+	return res.BoundedContextPrompt, res.SelectedProvider, "", true
 }
 
 func TestHandleACPTurnFinishedAutoFailoverSameSession(t *testing.T) {

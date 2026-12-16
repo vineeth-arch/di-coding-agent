@@ -104,7 +104,10 @@ type CloudBridge interface {
 
 type AutoFailover interface {
 	ShouldAttempt(session storage.Session, text string, failed bool) bool
-	TryAutoFailover(ctx context.Context, session storage.Session, errText string) (continuationPrompt, switchedTo string, handled bool)
+	// TryAutoFailover moves a thread to another provider after a limit. When an
+	// uncertain consequential operation blocks the switch, pausedReason explains
+	// it and handled is false. failed reports whether the turn itself failed.
+	TryAutoFailover(ctx context.Context, session storage.Session, errText string, failed bool) (continuationPrompt, switchedTo, pausedReason string, handled bool)
 	Handover(ctx context.Context, session storage.Session, choice acp.SpawnRequest) (continuationPrompt string, err error)
 	TurnSucceeded(sessionID string)
 }
@@ -118,6 +121,8 @@ type Server struct {
 	PublicRoutes     PublicRoutes
 	ACP              ACPManager
 	AutoFailover     AutoFailover
+	// TurnFinished, when set, observes every finished turn (DI services).
+	TurnFinished     func(sessionID string, failed bool)
 	ACPAdapters      ACPAdapterStatusReader
 	ManagedTools     ManagedToolStatusReader
 	MicrosoftCopilot *m365copilot.AuthService

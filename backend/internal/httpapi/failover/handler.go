@@ -2,14 +2,33 @@ package failover
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
-	"github.com/gluonfield/jaz/backend/internal/httpapi"
+	"github.com/gluonfield/jaz/backend/internal/diops"
 	"github.com/gluonfield/jaz/backend/internal/failover"
+	"github.com/gluonfield/jaz/backend/internal/httpapi"
+	"github.com/gluonfield/jaz/backend/internal/storage"
 )
 
+// SessionLoader reads thread metadata for the recovery views.
+type SessionLoader interface {
+	LoadSession(id string) (storage.Session, error)
+}
+
 type Handler struct {
-	Service *failover.Service
+	Service  *failover.Service
+	Ops      diops.Ops
+	Sessions SessionLoader
+	Settings storage.SettingsStorage
+}
+
+var errNotImplemented = errors.New("not implemented yet")
+
+// Reconcile records the user's answer for an uncertain tool operation.
+// Lane B implements it.
+func (h Handler) Reconcile(w http.ResponseWriter, r *http.Request) {
+	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
 }
 
 func (h Handler) GetPolicy(w http.ResponseWriter, r *http.Request) {
@@ -66,20 +85,4 @@ func (h Handler) ExportCheckpoint(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(h.Service.ExportHandoffMarkdown(cp)))
-}
-
-func (h Handler) ForkCheckpoint(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		TargetSessionID string `json:"target_session_id"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, err)
-		return
-	}
-	cp, err := h.Service.ForkCheckpoint(r.PathValue("session"), body.TargetSessionID)
-	if err != nil {
-		httpapi.WriteError(w, http.StatusBadRequest, err)
-		return
-	}
-	httpapi.WriteJSON(w, http.StatusOK, cp)
 }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gluonfield/jaz/backend/internal/diops"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
 
@@ -40,6 +41,7 @@ type Service struct {
 	store   storage.SettingsStorage
 	now     func() time.Time
 	mu      sync.Mutex
+	ops     *diops.Late
 }
 
 func NewService(repoDir, rootDir string, store storage.SettingsStorage) *Service {
@@ -96,14 +98,18 @@ func (s *Service) ProposeImprovement(ctx context.Context, req ImproveRequest) (I
 		}
 	}
 
-	if s.repoDir != "" && isGitRepo(ctx, s.repoDir) {
-		if head, err := gitOutput(ctx, s.repoDir, "rev-parse", "HEAD"); err == nil {
+	repoDir := s.RepoDir(ctx)
+	if repoDir == "" {
+		return ImprovementProposal{}, ErrRepoUnset
+	}
+	{
+		if head, err := gitOutput(ctx, repoDir, "rev-parse", "HEAD"); err == nil {
 			prop.RollbackRef = head
 		}
 		branch := "devstudio/" + id
 		wtDir := filepath.Join(s.rootDir, "devstudio-worktrees", id)
 		if err := os.MkdirAll(filepath.Dir(wtDir), 0o755); err == nil {
-			if _, err := gitOutput(ctx, s.repoDir, "worktree", "add", "-b", branch, wtDir); err == nil {
+			if _, err := gitOutput(ctx, repoDir, "worktree", "add", "-b", branch, wtDir); err == nil {
 				prop.WorktreePath = wtDir
 				prop.WorktreeBranch = branch
 			}
