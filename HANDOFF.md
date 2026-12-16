@@ -19,3 +19,8 @@ This implementation milestone is **complete and packaged**.
 ## 2026-12-16 — iPhone PWA over Tailscale
 - `frontend/vite.web.config.ts` proxy now targets 127.0.0.1:5399 (was 5299).
 - `scripts/mobile.sh`: builds `dist-web`, runs `vite preview` on 127.0.0.1:4173, exposes via `tailscale serve` HTTPS. Verified page + proxied `/health` 200 locally. Live at the tailnet HTTPS URL; `preview.allowedHosts` permits `.ts.net` (Vite otherwise 403s).
+
+## 2026-12-16 — Local GitHub repos, live model switching, Finder picker
+- Repos list/clone needs `gh auth login`; nothing else. Routes in `backend/internal/httpapi/github`.
+- Model/agent switch: `backend/internal/server/agent_model.go`; auto-failover hook `backend/internal/app/failover_hook.go`. Paid APIs still never auto-selected.
+- Not click-tested in UI yet: header model picker cross-agent switch, Finder picker, repo clone.

@@ -24,3 +24,10 @@
 ## 2026-12-16 — iPhone PWA over Tailscale
 - `frontend/vite.web.config.ts` proxy now targets 127.0.0.1:5399 (was 5299).
 - `scripts/mobile.sh`: builds `dist-web`, runs `vite preview` on 127.0.0.1:4173, exposes via `tailscale serve` HTTPS. Verified page + proxied `/health` 200 locally. Live at the tailnet HTTPS URL; `preview.allowedHosts` permits `.ts.net` (Vite otherwise 403s).
+
+## 2026-12-16 — Local GitHub repos, live model switching, Finder picker
+- `/v1/github/{status,repos,clone}` served locally from the `gh` login (`internal/github`); clone goes to `~/Vibe Code/<repo>`, then the folder is added to the project.
+- GitHub MCP plugin: `bearer_token_env_var` parsed; `GITHUB_PAT_TOKEN` falls back to `gh auth token` in the backend only (no OAuth/DCR).
+- `POST /v1/sessions/{id}/agent/model`: same agent → SetModel; other agent → handoff with context prompt; 409 while a turn runs. Header chip is now a picker (`ThreadModelPicker.tsx`).
+- Failover classifier uses real Claude/Codex limit strings, detects limit-only replies, resets handoff cap after a good turn, only targets runnable agents.
+- "Add folder" opens native Finder picker when backend is local.

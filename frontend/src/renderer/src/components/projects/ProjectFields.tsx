@@ -1,6 +1,6 @@
 import { Check, X } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ACCESS } from '@/components/cloud/access'
 import { AddGitHubRepository, RepositoryRows } from '@/components/cloud/GitHubRepoPicker'
 import { MemberPicker, type PickedMember } from '@/components/cloud/MemberPicker'
@@ -90,9 +90,15 @@ export function RepositoriesField({ value, canEdit, includePersonal, folders, on
 }) {
   const device = useThisDeviceId() ?? ''
   const local = Boolean(folders && onFolders)
+  // A clone can take minutes; add its folder to the list as it is then.
+  const latest = useRef({ folders, onFolders })
+  useEffect(() => { latest.current = { folders, onFolders } })
   const clone = useMutation({
-    mutationFn: ({ repo }: CloudGitRepoSpec) => cloneGitHubRepo(repo),
-    onSuccess: ({ path }) => onFolders?.(addFolder(folders ?? [], device, path)),
+    mutationFn: ({ repo }: CloudGitRepoSpec) => {
+      if (!device) throw new Error('This computer is not linked yet, so the clone has nowhere to go.')
+      return cloneGitHubRepo(repo)
+    },
+    onSuccess: ({ path }) => latest.current.onFolders?.(addFolder(latest.current.folders ?? [], device, path)),
   })
   if (!canEdit && !value.length) return null
   return (
