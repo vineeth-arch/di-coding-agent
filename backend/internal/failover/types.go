@@ -63,6 +63,21 @@ type ConversationMessage struct {
 	Timestamp string `json:"timestamp,omitempty"`
 }
 
+type PortableControls struct {
+	SourceAuthority     string `json:"source_authority"`
+	TargetAuthorization string `json:"target_authorization"`
+	Attachments         string `json:"attachments"`
+}
+
+type WorkspaceEvidence struct {
+	ProjectDir string `json:"project_dir,omitempty"`
+	GitBranch  string `json:"git_branch,omitempty"`
+	GitHead    string `json:"git_head,omitempty"`
+	Dirty      bool   `json:"dirty"`
+	Decision   string `json:"decision"`
+	Reason     string `json:"reason"`
+}
+
 type TaskCheckpoint struct {
 	CheckpointID         string                `json:"checkpoint_id"`
 	SessionID            string                `json:"session_id"`
@@ -92,6 +107,8 @@ type TaskCheckpoint struct {
 	LastSafeCheckpoint   string                `json:"last_safe_checkpoint,omitempty"`
 	NextAction           string                `json:"next_action,omitempty"`
 	PermissionScope      string                `json:"permission_scope,omitempty"`
+	Controls             PortableControls      `json:"controls,omitempty"`
+	Workspace            *WorkspaceEvidence    `json:"workspace,omitempty"`
 	HandoffHistory       []HandoffRecord       `json:"handoff_history,omitempty"`
 	CreatedAt            time.Time             `json:"created_at"`
 }

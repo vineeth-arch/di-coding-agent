@@ -101,6 +101,11 @@ type CloudBridge interface {
 	SendThreadInput(context.Context, string, string, cloudsync.ThreadInput, json.RawMessage) (json.RawMessage, int, error)
 }
 
+type AutoFailover interface {
+	ShouldAttempt(session storage.Session, errText string) bool
+	TryAutoFailover(ctx context.Context, session storage.Session, errText string) (continuationPrompt, switchedTo string, handled bool)
+}
+
 type Server struct {
 	Store            storage.Store
 	Cloud            CloudBridge
@@ -109,6 +114,7 @@ type Server struct {
 	ThreadRoutes     ThreadRoutes
 	PublicRoutes     PublicRoutes
 	ACP              ACPManager
+	AutoFailover     AutoFailover
 	ACPAdapters      ACPAdapterStatusReader
 	ManagedTools     ManagedToolStatusReader
 	MicrosoftCopilot *m365copilot.AuthService

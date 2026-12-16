@@ -8,12 +8,13 @@ Upstream Foundation: `gluonfield/jaz` `v0.0.323` (`bc26db013`)
 
 Executed after final backend edits:
 ```bash
-cd backend && go test ./internal/quota/... ./internal/providershub/... ./internal/failover/... ./internal/registry/... ./internal/devstudio/... ./internal/app/... ./cmd/jaz/... -count=1
+cd backend && go test ./internal/quota/... ./internal/providershub/... ./internal/failover/... ./internal/registry/... ./internal/devstudio/... ./internal/server/... ./internal/app/... ./cmd/jaz/... -count=1
 ```
-All 7 packages passed (`exit 0`):
+All packages passed (`exit 0`):
 - `internal/quota` — CodexBar JSON parsing (`codex`, `claude`), `Unknown` handling without fabricated numbers, stale snapshot marking, threshold alerts (25% / 15% / 10% / exhausted).
 - `internal/providershub` — Paid API disabled by default + explicit opt-in persistence, Ollama `/v1/models` + `/api/show` tool capability & 24 GB concurrency warning, connection tests.
-- `internal/failover` — Strict auth-error vs quota-exhaustion classification, uncertain consequential command pause guard (`git push`), disposable Git repo multi-step handoff retaining uncommitted `feature.go`, secret redaction across provider boundary, paid-API skip during failover.
+- `internal/failover` — Strict auth-error vs quota-exhaustion classification, uncertain consequential command pause guard (`git push`), Harness Remote portable boundary controls (`source_authority=invalidated`, `target_authorization=re_evaluate`, `attachments=not_transferred`) and exact-workspace vs `workspace_diverged` check, disposable Git repo multi-step handoff retaining uncommitted `feature.go`, secret redaction, paid-API skip.
+- `internal/server` (`auto_failover_test.go`) — Real SQLite + `Server.HandleACPTurnFinished` automatic same-session handoff test confirming quota exhaustion switches the session's active agent and enqueues bounded continuation in the same thread, while `401 unauthorized` auth errors do not fail over.
 - `internal/registry` — Non-destructive discovery across Claude/Codex/Antigravity, duplicate conflict flagging, timestamped backup & rollback, secret stripping on MCP import, Rulesync export.
 - `internal/devstudio` — Worktree isolation for "Improve DI Coding", protected security-path block (`backend/internal/server/auth.go`), approval & worktree rollback, 11 role presets.
 - `internal/app` (`TestDICodingRoutesEndToEnd`) — Real SQLite store + HTTP handler integration across `/v1/di/providers`, `/v1/di/failover/handoff`, `/v1/di/checkpoints/{session}/export`, `/v1/di/devstudio/propose`, and `/v1/di/agents/stop-all`.

@@ -161,4 +161,24 @@ func TestDisposableGitRepoSafeHandoffRetainsChangesAndSkipsPaidAPI(t *testing.T)
 	if len(rt.switched) != 1 || rt.switched[0] != "sess_repo->claude" {
 		t.Fatalf("expected runtime SwitchAgent call, got %v", rt.switched)
 	}
+	if res.Checkpoint.Controls.SourceAuthority != "invalidated" || res.Checkpoint.Controls.TargetAuthorization != "re_evaluate" {
+		t.Fatalf("expected Harness Remote portable authority boundary, got %+v", res.Checkpoint.Controls)
+	}
+	if res.Checkpoint.Workspace == nil || res.Checkpoint.Workspace.Decision != "automatic" || res.Checkpoint.Workspace.Reason != "exact_workspace" || res.Checkpoint.Workspace.GitHead == "" {
+		t.Fatalf("expected verified exact workspace evidence with git HEAD, got %+v", res.Checkpoint.Workspace)
+	}
+
+	// Diverged workspace path across hops must pause for review rather than blind automatic switch.
+	divergedDir := t.TempDir()
+	divRes, err := svc.ExecuteHandoff(context.Background(), HandoffRequest{
+		ProjectDir:   divergedDir,
+		TriggerError: "rate limit",
+		Checkpoint:   res.Checkpoint,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteHandoff diverged: %v", err)
+	}
+	if !divRes.PausedForReconcile || divRes.Checkpoint.Workspace == nil || divRes.Checkpoint.Workspace.Reason != "workspace_diverged" {
+		t.Fatalf("expected workspace_diverged pause for review, got %+v", divRes)
+	}
 }

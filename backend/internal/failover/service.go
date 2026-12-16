@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -106,6 +107,11 @@ func (s *Service) SaveCheckpoint(cp TaskCheckpoint) (TaskCheckpoint, error) {
 		cp.CreatedAt = now
 	}
 	cp.LastSafeCheckpoint = cp.CheckpointID
+	cp.Controls = PortableControls{
+		SourceAuthority:     "invalidated",
+		TargetAuthorization: "re_evaluate",
+		Attachments:         "not_transferred",
+	}
 	if s.store != nil {
 		raw, err := json.Marshal(cp)
 		if err != nil {
@@ -220,8 +226,20 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	}
 	steps = append(steps, "3_record_tool_ops")
 
-	// 4-5. Capture repository state & save safe checkpoint.
+	// 4-5. Capture repository state, verify workspace identity, & save safe checkpoint.
 	if req.ProjectDir != "" {
+		if prev := cp.Workspace; prev != nil && prev.ProjectDir != "" && filepath.Clean(prev.ProjectDir) != filepath.Clean(req.ProjectDir) && !req.ManualOverride {
+			cp.Workspace.Decision = "review"
+			cp.Workspace.Reason = "workspace_diverged"
+			saved, _ := s.SaveCheckpoint(cp)
+			return HandoffResult{
+				OK:                 false,
+				PausedForReconcile: true,
+				ReconcileReason:    fmt.Sprintf("Workspace path diverged (%s -> %s); review before automatic handoff.", prev.ProjectDir, req.ProjectDir),
+				Classification:     classification,
+				Checkpoint:         saved,
+			}, nil
+		}
 		captureGitState(ctx, req.ProjectDir, &cp)
 	}
 	cp, err := s.SaveCheckpoint(cp)
@@ -428,12 +446,25 @@ func captureGitState(ctx context.Context, dir string, cp *TaskCheckpoint) {
 	if out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
 		cp.GitBranch = strings.TrimSpace(string(out))
 	}
+	head := ""
+	if out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "HEAD").Output(); err == nil {
+		head = strings.TrimSpace(string(out))
+	}
 	cp.GitWorktree = dir
+	cp.Workspace = &WorkspaceEvidence{
+		ProjectDir: filepath.Clean(dir),
+		GitBranch:  cp.GitBranch,
+		GitHead:    head,
+		Dirty:      cp.UncommittedChanges,
+		Decision:   "automatic",
+		Reason:     "exact_workspace",
+	}
 }
 
 func buildBoundedPrompt(cp TaskCheckpoint, allow DataBoundaryAllowlist) string {
 	var b strings.Builder
 	b.WriteString("Continue the existing development objective safely without repeating completed work.\n")
+	b.WriteString("Authority boundary: prior agent approvals are invalidated; re-evaluate permissions before consequential actions.\n")
 	if allow.IncludeObjective && cp.OriginalObjective != "" {
 		b.WriteString("\nObjective:\n" + redactSecrets(cp.OriginalObjective) + "\n")
 	}

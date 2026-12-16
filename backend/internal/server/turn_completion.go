@@ -13,24 +13,34 @@ import (
 )
 
 func (s *Server) HandleACPTurnFinished(_ context.Context, job acp.Job) {
-	if err := s.finishTurn(job); err != nil {
+	autoFailover, err := s.finishTurnWithFailover(job)
+	if err != nil {
 		s.logger().Error("finish turn and deliver result", "session", job.ID, "error", err)
 		_ = s.Store.UpdateSessionStatus(job.ID, storage.StatusInterrupted, err.Error(), time.Time{})
 		s.publishSessionChanged(job.ID)
+		return
+	}
+	if autoFailover {
+		go s.runAutoFailover(job.ID, job.Error)
 	}
 }
 
-// finishTurn does the bookkeeping of a turn that ended: it delivers the
-// turn's result to whoever waits for it, closes its routine run and records
-// how it ended.
 func (s *Server) finishTurn(job acp.Job) error {
+	_, err := s.finishTurnWithFailover(job)
+	return err
+}
+
+// finishTurnWithFailover does the bookkeeping of a turn that ended: it delivers the
+// turn's result to whoever waits for it, closes its routine run, records
+// how it ended, and reports whether automatic cross-provider failover should run.
+func (s *Server) finishTurnWithFailover(job acp.Job) (bool, error) {
 	status := storage.SessionStatusForACPState(job.State, job.StopReason)
 	if job.ID == "" || status == "" {
-		return nil
+		return false, nil
 	}
 	session, err := s.Store.LoadSession(job.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	ids := []string{job.ID}
 	if session.ParentID != "" {
@@ -97,7 +107,7 @@ func (s *Server) finishTurn(job acp.Job) error {
 	}
 	unlock()
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.publishMessagesChanged(job.ID)
 	s.publishSessionChanged(job.ID)
@@ -108,11 +118,34 @@ func (s *Server) finishTurn(job acp.Job) error {
 		s.publishSessionChanged(delivery.SessionID)
 		s.drainQueueSoon(delivery.SessionID)
 	}
+	autoFailover := job.State == acp.StateFailed && s.AutoFailover != nil && s.AutoFailover.ShouldAttempt(session, job.Error)
 	// A stop that makes way for a steered prompt leaves the next turn to it.
-	if status != storage.StatusInterrupted && (job.State != acp.StateCancelled || session.PendingSteer == nil) {
+	if !autoFailover && status != storage.StatusInterrupted && (job.State != acp.StateCancelled || session.PendingSteer == nil) {
 		s.drainQueueSoon(job.ID)
 	}
-	return nil
+	return autoFailover, nil
+}
+
+func (s *Server) runAutoFailover(sessionID, errText string) {
+	if s.AutoFailover == nil || sessionID == "" {
+		return
+	}
+	session, err := s.Store.LoadSession(sessionID)
+	if err != nil {
+		return
+	}
+	prompt, switchedTo, handled := s.AutoFailover.TryAutoFailover(context.Background(), session, errText)
+	if !handled {
+		s.drainQueueSoon(sessionID)
+		return
+	}
+	if err := s.QueueInternalTurn(context.Background(), storage.TurnDelivery{
+		SessionID: sessionID,
+		Message:   storage.NewInternalQueuedMessage(prompt),
+	}); err != nil {
+		s.logger().Warn("queue auto failover continuation", "session", sessionID, "provider", switchedTo, "error", err)
+		s.drainQueueSoon(sessionID)
+	}
 }
 
 func (s *Server) internalPrompt(prompt storage.QueuedMessage) (string, error) {

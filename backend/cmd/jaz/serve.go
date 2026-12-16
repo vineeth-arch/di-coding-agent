@@ -300,8 +300,13 @@ func startServer(
 	publicRoutes server.PublicRoutes,
 	recordObservers *integrationingest.Observers,
 	ingestWriter integrationingest.MaterializingWriter,
+	di *app.DIModuleServices,
 ) error {
 	authKey := string(runtimeAuthKey)
+	var autoFailover server.AutoFailover
+	if di != nil {
+		autoFailover = di.AutoFailover
+	}
 	handler := &server.Server{
 		Store:                 store,
 		Cloud:                 cloud,
@@ -310,6 +315,7 @@ func startServer(
 		ThreadRoutes:          threadRoutes,
 		PublicRoutes:          publicRoutes,
 		ACP:                   manager,
+		AutoFailover:          autoFailover,
 		ACPAdapters:           adapters,
 		ManagedTools:          managedTools,
 		MicrosoftCopilot:      msCopilot,

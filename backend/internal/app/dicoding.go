@@ -4,6 +4,9 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/devstudio"
@@ -40,6 +43,7 @@ type DIModuleServices struct {
 	ProvidersHub *providershub.Service
 	Quota        *quota.Service
 	Failover     *failover.Service
+	AutoFailover server.AutoFailover
 	Registry     *registry.Service
 	DevStudio    *devstudio.Service
 	ACP          *acp.Manager
@@ -53,6 +57,9 @@ func (r acpFailoverRuntime) PauseAndQuiesce(ctx context.Context, sessionID strin
 	if r.acp == nil {
 		return nil
 	}
+	if job, err := r.acp.Status(sessionID); err != nil || (job.State != acp.StateRunning && job.State != acp.StateStarting) {
+		return nil
+	}
 	_, err := r.acp.Cancel(ctx, sessionID)
 	return err
 }
@@ -61,11 +68,30 @@ func (r acpFailoverRuntime) SwitchAgent(ctx context.Context, sessionID, provider
 	if r.acp == nil {
 		return nil
 	}
-	if err := r.acp.SwitchAgent(ctx, sessionID, providerID); err != nil {
+	targetAgent := strings.ToLower(strings.TrimSpace(providerID))
+	agents := r.acp.Agents()
+	if len(agents) > 0 && !slices.Contains(agents, targetAgent) {
+		if (targetAgent == "ollama" || targetAgent == "lmstudio") && slices.Contains(agents, acp.AgentOpenCode) {
+			targetAgent = acp.AgentOpenCode
+		}
+	}
+	var err error
+	for attempt := 0; attempt < 20; attempt++ {
+		err = r.acp.SwitchAgent(ctx, sessionID, targetAgent)
+		if err == nil || !strings.Contains(err.Error(), "become idle") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if err != nil {
 		return err
 	}
 	if model != "" {
-		return r.acp.SetModel(ctx, sessionID, model, "")
+		_ = r.acp.SetModel(ctx, sessionID, model, "")
 	}
 	return nil
 }
@@ -93,6 +119,7 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		ProvidersHub: ph,
 		Quota:        qs,
 		Failover:     fo,
+		AutoFailover: newAutoFailoverHook(deps.Store, fo),
 		Registry:     reg,
 		DevStudio:    ds,
 		ACP:          deps.ACP,
