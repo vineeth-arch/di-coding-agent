@@ -102,6 +102,28 @@ func TestLoadFilteredSkipsDisabledPluginSkills(t *testing.T) {
 	}
 }
 
+func TestLoadIncludesCanonicalRegistrySkillsWithUserOverride(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "canonical", "skills", "from-registry", "SKILL.md"), "---\nname: from-registry\ndescription: Imported skill\n---\nbody")
+	writeFile(t, filepath.Join(root, "canonical", "skills", "shared", "SKILL.md"), "---\nname: shared\ndescription: Canonical version\n---\nbody")
+	writeSkill(t, root, "shared", "shared", "User override")
+
+	catalog, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, skill := range catalog.Skills {
+		got[skill.Name] = skill.Description
+	}
+	if got["from-registry"] != "Imported skill" {
+		t.Fatalf("expected canonical skill loaded, got %#v", got)
+	}
+	if got["shared"] != "User override" {
+		t.Fatalf("expected user skill override, got %#v", got)
+	}
+}
+
 func writeSkill(t *testing.T, root, dir, name, description string) {
 	t.Helper()
 	writeFile(t, filepath.Join(root, "skills", dir, "SKILL.md"), "---\nname: "+name+"\ndescription: "+description+"\n---\nbody")

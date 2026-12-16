@@ -65,11 +65,14 @@ func (s *Service) Discover() ([]RegistryEntry, error) {
 		dir   string
 		kind  EntryKind
 	}{
+		{"dicoding", filepath.Join(s.rootDir, "skills"), KindSkill},
 		{"dicoding", s.canonicalSkillsDir(), KindSkill},
 		{"agents", filepath.Join(s.homeDir, ".agents", "skills"), KindSkill},
 		{"claude", filepath.Join(s.homeDir, ".claude", "skills"), KindSkill},
 		{"claude", filepath.Join(s.homeDir, ".claude", "commands"), KindCommand},
+		{"claude", filepath.Join(s.homeDir, ".claude", "agents"), KindSubagent},
 		{"codex", filepath.Join(s.homeDir, ".codex", "skills"), KindSkill},
+		{"cursor", filepath.Join(s.homeDir, ".cursor", "skills"), KindSkill},
 		{"antigravity", filepath.Join(s.homeDir, ".gemini", "antigravity", "skills"), KindSkill},
 		{"jaz", filepath.Join(s.homeDir, ".jaz", "skills"), KindSkill},
 	}
@@ -78,8 +81,11 @@ func (s *Service) Discover() ([]RegistryEntry, error) {
 		entries = append(entries, s.scanSkillOrCommandDir(sr.agent, sr.dir, sr.kind, state)...)
 	}
 
+	entries = append(entries, s.scanPlugins(state)...)
+	entries = append(entries, s.scanMCPServersJSON("claude", filepath.Join(s.homeDir, ".claude.json"), state)...)
+	entries = append(entries, s.scanMCPServersJSON("cursor", filepath.Join(s.homeDir, ".cursor", "mcp.json"), state)...)
 	entries = append(entries, s.scanOpenCodeMCP(state)...)
-	entries = append(entries, s.scanAntigravityMCP(state)...)
+	entries = append(entries, s.scanMCPServersJSON("antigravity", filepath.Join(s.homeDir, ".gemini", "antigravity", "mcp_config.json"), state)...)
 
 	// Detect duplicate/conflicting skill names across agents.
 	byName := map[string][]int{}
@@ -149,8 +155,16 @@ func (s *Service) scanSkillOrCommandDir(agent, dir string, kind EntryKind, state
 			compat = CompatNative
 		}
 		canonicalTarget := filepath.Join(s.canonicalSkillsDir(), name)
-		_, importedErr := os.Stat(canonicalTarget)
-		imported := agent == "dicoding" || importedErr == nil
+		nativeTarget := filepath.Join(s.rootDir, "skills", name)
+		_, canonicalErr := os.Stat(canonicalTarget)
+		_, nativeErr := os.Stat(nativeTarget)
+		imported := agent == "dicoding" || canonicalErr == nil || nativeErr == nil
+		installedPath := ""
+		if nativeErr == nil {
+			installedPath = nativeTarget
+		} else if canonicalErr == nil {
+			installedPath = canonicalTarget
+		}
 
 		entry := RegistryEntry{
 			ID:                 id,
@@ -166,12 +180,222 @@ func (s *Service) scanSkillOrCommandDir(agent, dir string, kind EntryKind, state
 			Compatibility:      compat,
 			Enabled:            !state.Disabled[id],
 			Imported:           imported,
+			InstalledPath:      installedPath,
 			LastUpdated:        &modTime,
 		}
-		if imported {
-			entry.InstalledPath = canonicalTarget
-		}
 		out = append(out, entry)
+	}
+	return out
+}
+
+func (s *Service) scanPlugins(state persistedState) []RegistryEntry {
+	var out []RegistryEntry
+	nativeDir := filepath.Join(s.rootDir, "plugins")
+	if items, err := os.ReadDir(nativeDir); err == nil {
+		for _, item := range items {
+			if !item.IsDir() || strings.HasPrefix(item.Name(), ".") {
+				continue
+			}
+			fullPath := filepath.Join(nativeDir, item.Name())
+			id := makeEntryID(string(KindPlugin), "dicoding", item.Name(), fullPath)
+			out = append(out, RegistryEntry{
+				ID:                 id,
+				Name:               item.Name(),
+				Kind:               KindPlugin,
+				SourceAgent:        "dicoding",
+				SourcePath:         fullPath,
+				InstalledPath:      fullPath,
+				Scope:              ScopeGlobal,
+				SupportedProviders: []string{"dicoding", "claude", "codex"},
+				AuthStatus:         "not_required",
+				Health:             "healthy",
+				Compatibility:      CompatNative,
+				Enabled:            !state.Disabled[id],
+				Imported:           true,
+			})
+		}
+	}
+
+	claudeInstalled := filepath.Join(s.homeDir, ".claude", "plugins", "installed_plugins.json")
+	if raw, err := os.ReadFile(claudeInstalled); err == nil {
+		var doc struct {
+			Plugins map[string][]struct {
+				InstallPath string `json:"installPath"`
+				Version     string `json:"version"`
+			} `json:"plugins"`
+		}
+		if json.Unmarshal(raw, &doc) == nil {
+			for key, installs := range doc.Plugins {
+				if len(installs) == 0 || installs[0].InstallPath == "" {
+					continue
+				}
+				name, _, _ := strings.Cut(key, "@")
+				if name == "" {
+					name = key
+				}
+				id := makeEntryID(string(KindPlugin), "claude", key, installs[0].InstallPath)
+				installedPath := filepath.Join(nativeDir, name)
+				_, statErr := os.Stat(installedPath)
+				imported := statErr == nil
+				if !imported {
+					installedPath = ""
+				}
+				out = append(out, RegistryEntry{
+					ID:                 id,
+					Name:               name,
+					Kind:               KindPlugin,
+					SourceAgent:        "claude",
+					SourceRepo:         key,
+					SourcePath:         installs[0].InstallPath,
+					InstalledPath:      installedPath,
+					Version:            installs[0].Version,
+					Scope:              ScopeGlobal,
+					SupportedProviders: []string{"dicoding", "claude", "codex"},
+					AuthStatus:         "not_required",
+					Health:             "healthy",
+					Compatibility:      CompatPortable,
+					Enabled:            !state.Disabled[id],
+					Imported:           imported,
+				})
+			}
+		}
+	}
+
+	out = append(out, s.scanCachedPlugins("codex", filepath.Join(s.homeDir, ".codex", "plugins", "cache"), nativeDir, state)...)
+	out = append(out, s.scanCachedPlugins("cursor", filepath.Join(s.homeDir, ".cursor", "plugins", "cache"), nativeDir, state)...)
+	out = append(out, s.scanFlatPlugins("antigravity", filepath.Join(s.homeDir, ".gemini", "config", "plugins"), nativeDir, state)...)
+	return out
+}
+
+func (s *Service) scanCachedPlugins(agent, cacheDir, nativeDir string, state persistedState) []RegistryEntry {
+	var out []RegistryEntry
+	marketplaces, err := os.ReadDir(cacheDir)
+	if err != nil {
+		return nil
+	}
+	for _, mk := range marketplaces {
+		if !mk.IsDir() || strings.HasPrefix(mk.Name(), ".") {
+			continue
+		}
+		plugins, err := os.ReadDir(filepath.Join(cacheDir, mk.Name()))
+		if err != nil {
+			continue
+		}
+		for _, pl := range plugins {
+			if !pl.IsDir() || strings.HasPrefix(pl.Name(), ".") {
+				continue
+			}
+			versions, err := os.ReadDir(filepath.Join(cacheDir, mk.Name(), pl.Name()))
+			if err != nil || len(versions) == 0 {
+				continue
+			}
+			fullPath := filepath.Join(cacheDir, mk.Name(), pl.Name(), versions[0].Name())
+			id := makeEntryID(string(KindPlugin), agent, pl.Name(), fullPath)
+			installedPath := filepath.Join(nativeDir, pl.Name())
+			_, statErr := os.Stat(installedPath)
+			imported := statErr == nil
+			if !imported {
+				installedPath = ""
+			}
+			out = append(out, RegistryEntry{
+				ID:                 id,
+				Name:               pl.Name(),
+				Kind:               KindPlugin,
+				SourceAgent:        agent,
+				SourceRepo:         pl.Name() + "@" + mk.Name(),
+				SourcePath:         fullPath,
+				InstalledPath:      installedPath,
+				Version:            versions[0].Name(),
+				Scope:              ScopeGlobal,
+				SupportedProviders: []string{"dicoding", agent, "claude"},
+				AuthStatus:         "not_required",
+				Health:             "healthy",
+				Compatibility:      CompatPortable,
+				Enabled:            !state.Disabled[id],
+				Imported:           imported,
+			})
+		}
+	}
+	return out
+}
+
+func (s *Service) scanFlatPlugins(agent, dir, nativeDir string, state persistedState) []RegistryEntry {
+	items, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []RegistryEntry
+	for _, item := range items {
+		if !item.IsDir() || strings.HasPrefix(item.Name(), ".") {
+			continue
+		}
+		fullPath := filepath.Join(dir, item.Name())
+		id := makeEntryID(string(KindPlugin), agent, item.Name(), fullPath)
+		installedPath := filepath.Join(nativeDir, item.Name())
+		_, statErr := os.Stat(installedPath)
+		imported := statErr == nil
+		if !imported {
+			installedPath = ""
+		}
+		out = append(out, RegistryEntry{
+			ID:                 id,
+			Name:               item.Name(),
+			Kind:               KindPlugin,
+			SourceAgent:        agent,
+			SourcePath:         fullPath,
+			InstalledPath:      installedPath,
+			Scope:              ScopeGlobal,
+			SupportedProviders: []string{"dicoding", agent, "claude"},
+			AuthStatus:         "not_required",
+			Health:             "healthy",
+			Compatibility:      CompatPortable,
+			Enabled:            !state.Disabled[id],
+			Imported:           imported,
+		})
+	}
+	return out
+}
+
+func (s *Service) scanMCPServersJSON(agent, cfgPath string, state persistedState) []RegistryEntry {
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return nil
+	}
+	var parsed struct {
+		MCPServers map[string]struct {
+			Command string            `json:"command"`
+			Args    []string          `json:"args"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+			Env     map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil {
+		return nil
+	}
+	var out []RegistryEntry
+	for name, srv := range parsed.MCPServers {
+		id := makeEntryID(string(KindMCP), agent, name, cfgPath)
+		compat := CompatPortable
+		authStatus := "not_required"
+		if len(srv.Env) > 0 || len(srv.Headers) > 0 {
+			compat = CompatRequiresAuth
+			authStatus = "env_vars_referenced_not_copied"
+		}
+		out = append(out, RegistryEntry{
+			ID:                 id,
+			Name:               name,
+			Description:        firstNonEmpty(strings.TrimSpace(srv.Command+" "+strings.Join(srv.Args, " ")), srv.URL),
+			Kind:               KindMCP,
+			SourceAgent:        agent,
+			SourcePath:         cfgPath,
+			Scope:              ScopeGlobal,
+			SupportedProviders: []string{"dicoding", agent, "claude", "codex"},
+			AuthStatus:         authStatus,
+			Health:             "healthy",
+			Compatibility:      compat,
+			Enabled:            !state.Disabled[id],
+		})
 	}
 	return out
 }
@@ -221,50 +445,6 @@ func (s *Service) scanOpenCodeMCP(state persistedState) []RegistryEntry {
 	return out
 }
 
-func (s *Service) scanAntigravityMCP(state persistedState) []RegistryEntry {
-	cfgPath := filepath.Join(s.homeDir, ".gemini", "antigravity", "mcp_config.json")
-	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		return nil
-	}
-	var parsed struct {
-		MCPServers map[string]struct {
-			Command string            `json:"command"`
-			Args    []string          `json:"args"`
-			URL     string            `json:"url"`
-			Env     map[string]string `json:"env"`
-		} `json:"mcpServers"`
-	}
-	if json.Unmarshal(raw, &parsed) != nil {
-		return nil
-	}
-	var out []RegistryEntry
-	for name, srv := range parsed.MCPServers {
-		id := makeEntryID(string(KindMCP), "antigravity", name, cfgPath)
-		compat := CompatPortable
-		authStatus := "not_required"
-		if len(srv.Env) > 0 {
-			compat = CompatRequiresAuth
-			authStatus = "env_vars_referenced_not_copied"
-		}
-		out = append(out, RegistryEntry{
-			ID:                 id,
-			Name:               name,
-			Description:        firstNonEmpty(srv.Command+" "+strings.Join(srv.Args, " "), srv.URL),
-			Kind:               KindMCP,
-			SourceAgent:        "antigravity",
-			SourcePath:         cfgPath,
-			Scope:              ScopeGlobal,
-			SupportedProviders: []string{"dicoding", "antigravity", "claude", "codex"},
-			AuthStatus:         authStatus,
-			Health:             "healthy",
-			Compatibility:      compat,
-			Enabled:            !state.Disabled[id],
-		})
-	}
-	return out
-}
-
 // Import copies selected entries non-destructively into ~/.dicoding/canonical after creating a backup.
 // Authentication secrets and token values are NEVER copied.
 func (s *Service) Import(req ImportRequest) (BackupRecord, []RegistryEntry, error) {
@@ -289,8 +469,17 @@ func (s *Service) Import(req ImportRequest) (BackupRecord, []RegistryEntry, erro
 			continue
 		}
 		switch entry.Kind {
-		case KindSkill, KindCommand:
+		case KindSkill, KindCommand, KindSubagent:
 			dst := filepath.Join(s.canonicalSkillsDir(), entry.Name)
+			if err := copyPathNonDestructive(entry.SourcePath, dst); err != nil {
+				return backup, imported, err
+			}
+			entry.InstalledPath = dst
+			entry.Imported = true
+			entry.Compatibility = CompatNative
+			imported = append(imported, entry)
+		case KindPlugin:
+			dst := filepath.Join(s.rootDir, "plugins", entry.Name)
 			if err := copyPathNonDestructive(entry.SourcePath, dst); err != nil {
 				return backup, imported, err
 			}

@@ -6,8 +6,8 @@ This implementation milestone is **complete and packaged**.
    - Local repo: `/Users/vineethnair/Vibe Code/di-coding-agent` (branch `main`, commits kept local; not pushed to `origin`).
    - `upstream`: `https://github.com/gluonfield/jaz.git` (`v0.0.323` / `bc26db013`).
 2. **Packaged Artifacts**:
-   - Mac app bundle: `frontend/dist/mac-arm64/Design Insaeit Agent.app` (`com.designinsaeit.dicoding`, ad-hoc local signed).
-   - Installer DMG: `frontend/dist/Design Insaeit Agent-0.1.0-arm64.dmg`.
+   - Mac app bundle: `frontend/dist/mac-arm64/Design Insaeit Agent.app` (`v0.1.2`, `com.designinsaeit.dicoding`, ad-hoc local signed).
+   - Installer DMG: `frontend/dist/Design Insaeit Agent-0.1.2-arm64.dmg`.
    - Mobile web bundle: `frontend/dist-web/`.
 3. **Isolation Verified**:
    - Existing `/Applications/Jaz.app` and `~/Library/Application Support/Jaz` remain completely untouched.
@@ -15,3 +15,7 @@ This implementation milestone is **complete and packaged**.
 4. **How to Continue / Extend**:
    - Run `./scripts/dev.sh` for hot development or `./scripts/build-macos.sh` to rebuild `Design Insaeit Agent.app` & `.dmg`.
    - Run `./scripts/upstream-sync.sh upstream/main` to review future upstream `gluonfield/jaz` updates.
+
+## 2026-12-16 — iPhone PWA over Tailscale
+- `frontend/vite.web.config.ts` proxy now targets 127.0.0.1:5399 (was 5299).
+- `scripts/mobile.sh`: builds `dist-web`, runs `vite preview` on 127.0.0.1:4173, exposes via `tailscale serve` HTTPS. Verified page + proxied `/health` 200 locally. Live at the tailnet HTTPS URL; `preview.allowedHosts` permits `.ts.net` (Vite otherwise 403s).

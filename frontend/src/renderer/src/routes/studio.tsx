@@ -372,6 +372,8 @@ function QuotaAndFailoverPanel({ onNotice }: { onNotice: (msg: string) => void }
 function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
   const qc = useQueryClient()
   const { data, isPending } = useQuery({ queryKey: ['di-registry'], queryFn: fetchDIRegistry })
+  const [search, setSearch] = useState('')
+  const [kindFilter, setKindFilter] = useState('all')
 
   const importMut = useMutation({
     mutationFn: (ids: string[]) => importDIRegistry(ids),
@@ -399,7 +401,17 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
   if (isPending) return <p className="text-sm text-ink-2">Scanning agent plugins, skills, and MCP configs…</p>
   const entries = data?.entries ?? []
   const backups = data?.backups ?? []
-  const importable = entries.filter((e) => !e.imported).slice(0, 20).map((e) => e.id)
+  const importable = entries.filter((e) => !e.imported).map((e) => e.id)
+  const q = search.trim().toLowerCase()
+  const filtered = entries.filter((e) => {
+    if (kindFilter !== 'all' && e.kind !== kindFilter) return false
+    if (!q) return true
+    return (
+      e.name.toLowerCase().includes(q) ||
+      e.source_agent.toLowerCase().includes(q) ||
+      (e.description ?? '').toLowerCase().includes(q)
+    )
+  })
 
   return (
     <div className="flex flex-col gap-4">
@@ -407,19 +419,38 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
         <div>
           <h2 className="text-[14px] font-semibold">Central Skill, Plugin & MCP Registry</h2>
           <p className="text-[12px] text-ink-2">
-            Discovered {entries.length} entries across Claude, Codex, Antigravity, OpenCode & shared skills (secrets excluded).
+            Discovered {entries.length} entries across Design Insaeit, Claude, Codex, Antigravity, OpenCode & shared skills (secrets excluded).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {importable.length > 0 && (
             <Button size="sm" variant="primary" onClick={() => importMut.mutate(importable)}>
-              Non-Destructive Import ({importable.length})
+              Non-Destructive Import All ({importable.length})
             </Button>
           )}
           <Button size="sm" variant="soft" onClick={() => exportMut.mutate()}>
             Export Rulesync Formats
           </Button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Filter skills, plugins, MCPs by name or agent…"
+          className="h-8 min-w-[240px] flex-1 rounded-lg border border-border bg-panel px-3 text-[12px] outline-none"
+        />
+        {['all', 'skill', 'plugin', 'command', 'subagent', 'mcp_server'].map((k) => (
+          <Button
+            key={k}
+            size="sm"
+            variant={kindFilter === k ? 'primary' : 'soft'}
+            onClick={() => setKindFilter(k)}
+          >
+            {k === 'all' ? `All (${entries.length})` : k}
+          </Button>
+        ))}
       </div>
 
       {backups.length > 0 && (
@@ -437,7 +468,7 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
       )}
 
       <div className="grid gap-2.5">
-        {entries.slice(0, 60).map((entry) => (
+        {filtered.map((entry) => (
           <div
             key={entry.id}
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-panel px-4 py-3 text-[12px]"

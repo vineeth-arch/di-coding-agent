@@ -19,3 +19,8 @@
 | Phase F — Universal Plugin & Skill Registry | Complete | `internal/registry`, non-destructive scan of 189+ local skills/MCPs, duplicate detection, backup/rollback, Rulesync export |
 | Phase G — Developer Studio, Local Models & Mobile UI | Complete | `internal/devstudio`, worktree-isolated "Improve Design Insaeit Agent", protected security-path guard, 11 role presets, `/studio` UI, responsive web bundle (`dist-web/`) |
 | Phase J — Testing & Packaging | Complete | Custom Design Insaeit squircle `icon.icns`, Go unit + server auto-failover integration tests, live packaged backend & Electron UI verification, `Design Insaeit Agent.app` & `.dmg` |
+| Phase K — Handover Bundle & Registry Port | Complete | Ran `install.sh all --plugins`; ported 166 skill dirs into `~/.dicoding/skills`, 72 Claude/Codex/Cursor/Gemini plugins into `~/.dicoding/plugins` + `plugin_state`, global `AGENTS.md`, and 11 non-secret MCP servers; updated `skills.LoadFromPluginsDir` for `canonical/skills`, expanded `registry.Service.Discover` across Claude/Codex/Cursor/Gemini, and removed Studio Registry caps |
+
+## 2026-12-16 — iPhone PWA over Tailscale
+- `frontend/vite.web.config.ts` proxy now targets 127.0.0.1:5399 (was 5299).
+- `scripts/mobile.sh`: builds `dist-web`, runs `vite preview` on 127.0.0.1:4173, exposes via `tailscale serve` HTTPS. Verified page + proxied `/health` 200 locally. Live at the tailnet HTTPS URL; `preview.allowedHosts` permits `.ts.net` (Vite otherwise 403s).

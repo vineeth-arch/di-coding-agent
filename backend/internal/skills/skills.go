@@ -47,11 +47,16 @@ func LoadFromPluginsDir(root, customPluginsDir string, allowPlugin func(string) 
 	if root == "" {
 		return Catalog{}, nil
 	}
+	canonical, err := LoadDir(filepath.Join(root, "canonical", userSkillsDir))
+	if err != nil {
+		return Catalog{}, err
+	}
 	userRoot := UserRoot(root)
 	out, err := LoadDir(userRoot)
 	if err != nil {
 		return Catalog{}, err
 	}
+	out = mergeSkills(canonical, out)
 	pluginBase := customPluginsDir
 	if pluginBase == "" {
 		pluginBase = filepath.Join(root, pluginsDir)
