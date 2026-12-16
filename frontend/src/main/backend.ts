@@ -60,7 +60,7 @@ type LogValue = string | number | boolean | null | undefined
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const pidFilePath = (): string => join(app.getPath('userData'), 'local-backend.pid')
-const defaultRootPath = (): string => join(homedir(), '.jaz')
+const defaultRootPath = (): string => process.env['DICODING_HOME']?.trim() || join(homedir(), '.dicoding')
 const authFilePath = (root = defaultRootPath()): string => join(root, 'auth.json')
 
 function backendLog(message: string, fields: Record<string, LogValue> = {}): void {

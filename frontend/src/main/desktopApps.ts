@@ -65,9 +65,9 @@ export function installDesktopApps(deps: {
     executable: process.execPath,
     args: app.isPackaged ? [] : [app.getAppPath()],
     folder: `${app.getName()} Apps`,
-    identity: app.isPackaged ? 'dev.wins.jaz.app' : 'dev.wins.jaz.dev.app',
+    identity: app.isPackaged ? 'com.designinsaeit.dicoding.app' : 'com.designinsaeit.dicoding.dev.app',
     iconDir: join(userData, 'desktop-app-icons'),
-    serverName: `jaz-apps-${createHash('sha256').update(userData).digest('hex').slice(0, 12)}`,
+    serverName: `dicoding-apps-${createHash('sha256').update(userData).digest('hex').slice(0, 12)}`,
     writeShortcut: (path, details) => shell.writeShortcutLink(path, details),
   }
   const appWindows = new Map<string, BrowserWindow>()

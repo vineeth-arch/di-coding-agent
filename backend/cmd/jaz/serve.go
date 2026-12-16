@@ -202,9 +202,16 @@ func loadConfig() (config, error) {
 	return config{Jaz: loaded.Jaz, MCPClients: loaded.Jaz.Connections.MCP}, nil
 }
 
+func defaultServeAddr() string {
+	if addr := strings.TrimSpace(os.Getenv("DICODING_ADDR")); addr != "" {
+		return addr
+	}
+	return "127.0.0.1:5399"
+}
+
 func parseServeConfig(args serveArgs) (serverconfig.Config, error) {
-	fs := flag.NewFlagSet("jaz", flag.ContinueOnError)
-	addr := fs.String("addr", "127.0.0.1:5299", "HTTP listen address")
+	fs := flag.NewFlagSet("di-coding", flag.ContinueOnError)
+	addr := fs.String("addr", defaultServeAddr(), "HTTP listen address")
 	publicURL := fs.String("public-url", "", "URL shown to Jaz clients")
 	allowedOrigins := fs.String("allowed-origins", "", "comma-separated browser client origins")
 	previewURLTemplate := fs.String("preview-url-template", "", "isolated preview origin URL containing {id}")

@@ -1,5 +1,5 @@
-appId: dev.wins.jaz
-productName: Jaz
+appId: com.designinsaeit.dicoding
+productName: DI Coding
 directories:
   output: dist
 files:
@@ -12,14 +12,9 @@ extraResources:
     to: bin
 mac:
   minimumSystemVersion: "13.0"
-  # Needs Xcode 26+ actool. Before macOS 26 the light icon comes from Assets.car (up to 1024 px) if that system
-  # reads this catalog, else from the generated icon.icns (16-256 px), which is also the DMG volume icon.
-  icon: src/assets/jaz.icon
+  icon: src/assets/jaz-icon-1024.png
   target:
     - target: dmg
-      arch:
-        - arm64
-    - target: zip
       arch:
         - arm64
   hardenedRuntime: true
@@ -33,9 +28,10 @@ mac:
     - from: resources/macos/jaz-keychain
       to: MacOS/jaz-keychain
   extendInfo:
-    NSScreenCaptureUsageDescription: Jaz uses screen capture to let your agents see and control desktop apps.
-    NSMicrophoneUsageDescription: Jaz uses the microphone for voice input.
-    NSFocusStatusUsageDescription: Jaz checks whether a Focus is on before showing a completion beside the notch.
+    CFBundleDisplayName: DI Coding
+    NSScreenCaptureUsageDescription: DI Coding uses screen capture to let your agents see and control desktop apps.
+    NSMicrophoneUsageDescription: DI Coding uses the microphone for voice input.
+    NSFocusStatusUsageDescription: DI Coding checks whether a Focus is on before showing a completion beside the notch.
 win:
   icon: src/assets/jaz.ico
   target:
@@ -58,9 +54,4 @@ dmg:
       y: 150
       type: link
       path: /Applications
-publish:
-  provider: github
-  owner: gluonfield
-  repo: jaz
-  releaseType: release
 npmRebuild: false

@@ -774,6 +774,28 @@ func (m *Manager) configuredAgent(name string) (AgentConfig, bool, error) {
 	return m.agents.AgentConfig(CanonicalAgentName(name))
 }
 
+// AgentConfig returns the configured definition for a named ACP agent.
+func (m *Manager) AgentConfig(name string) (AgentConfig, bool, error) {
+	return m.configuredAgent(name)
+}
+
+// StopAll cancels every active ACP job and returns how many active sessions were signaled.
+func (m *Manager) StopAll(ctx context.Context) int {
+	m.mu.RLock()
+	ids := make([]string, 0, len(m.jobsByID))
+	for id := range m.jobsByID {
+		ids = append(ids, id)
+	}
+	m.mu.RUnlock()
+	stopped := 0
+	for _, id := range ids {
+		if _, err := m.Stop(ctx, id); err == nil {
+			stopped++
+		}
+	}
+	return stopped
+}
+
 // Agents lists the names of configured ACP agents for session runtimes.
 func (m *Manager) Agents() []string {
 	names, err := m.agents.EnabledAgentNames()

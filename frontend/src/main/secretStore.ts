@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { app, safeStorage } from 'electron'
 
 export const ENC_V2_PREFIX = 'enc:v2:'
-export const MAC_KEYCHAIN_ACCESS_GROUP = 'JDDZ55DT74.dev.wins.jaz'
+export const MAC_KEYCHAIN_ACCESS_GROUP = 'com.designinsaeit.dicoding'
 
 const KEY_BYTES = 32
 const NONCE_BYTES = 12

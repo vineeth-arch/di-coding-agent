@@ -1,4 +1,5 @@
-import { Settings } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Settings, Wrench } from 'lucide-react'
 import type { ReactNode, PointerEvent as ReactPointerEvent } from 'react'
 
 // The panel beside the content, holding the current tab's list.
@@ -37,6 +38,16 @@ export function Sidebar({
 
       {mobile && (
         <div className="shrink-0 border-t border-border px-3 py-1.5">
+          <Link
+            to="/studio"
+            onClick={onDismiss}
+            className="group flex w-full items-center gap-2 rounded-lg px-3 py-2 text-[15px] font-medium text-ink transition-colors duration-150 hover:bg-list-hover"
+          >
+            <span className="grid size-[18px] shrink-0 place-items-center">
+              <Wrench size={18} className="text-ink-2" />
+            </span>
+            <span className="flex-1 text-left">DI Coding Studio</span>
+          </Link>
           <button
             type="button"
             onClick={onOpenSettings}

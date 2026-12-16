@@ -1,9 +1,9 @@
 import Foundation
 import Security
 
-private let service = "dev.wins.jaz.master-key"
+private let service = "com.designinsaeit.dicoding.master-key"
 private let account = "default"
-private let defaultAccessGroup = "JDDZ55DT74.dev.wins.jaz"
+private let defaultAccessGroup = "com.designinsaeit.dicoding"
 
 @main
 struct KeychainHelper {

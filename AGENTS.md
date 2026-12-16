@@ -59,3 +59,11 @@
 - Use generic OAuth connection storage and refresh for both first-party integrations such as Gmail/Calendar and user-added OAuth MCP servers such as Linear or n8n.
 - Expose connected accounts to agents through a Jaz-managed MCP surface with stable, readable tool names. Support multiple accounts per provider through connection aliases such as `personal` or `work`.
 - Treat Matrix as the first chat/social connector model: observe Matrix sync events into chat records, expose conversation/message actions, and materialize chat artifacts through the Jaz runtime rather than from the connector.
+
+## DI Coding Fork Conventions
+
+- Keep DI Coding modifications modular (`internal/quota`, `internal/failover`, `internal/registry`, `internal/devstudio`, and matching `internal/httpapi/*` + `frontend/src/renderer` studio routes) so upstream `gluonfield/jaz` merges remain low-conflict via `scripts/upstream-sync.sh`.
+- Strictly isolate DI Coding runtime state (`~/.dicoding`, `~/Library/Application Support/DI Coding`, Keychain service `com.designinsaeit.dicoding.master-key`, default loopback port `127.0.0.1:5399`) from any existing `Jaz.app` (`~/.jaz`, port `5299`) installation.
+- Paid API endpoints must remain strictly opt-in (`paid_api_enabled: false` by default) and must never auto-activate during automatic failover.
+- Continuously update `BUILD_STATUS.md` and `HANDOFF.md` at each milestone so another coding agent can resume immediately if a session hits a context or usage limit.
+

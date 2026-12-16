@@ -53,10 +53,11 @@ import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 // the renderer mounts so a dark launch doesn't flash white behind the content.
 const DARK_BG = '#141517'
 
-const APP_NAME = app.isPackaged ? 'Jaz' : 'Jaz Dev'
+const APP_NAME = app.isPackaged ? 'DI Coding' : 'DI Coding Dev'
 
 app.setName(APP_NAME)
-app.setAppUserModelId('dev.wins.jaz')
+app.setPath('userData', join(app.getPath('appData'), APP_NAME))
+app.setAppUserModelId('com.designinsaeit.dicoding')
 registerLocalBackendTransport()
 installMainDiagnostics()
 installBrowserControl()
@@ -76,7 +77,7 @@ if (!singleInstanceLock) {
 }
 
 if (app.isPackaged) {
-  app.setAsDefaultProtocolClient('jaz')
+  app.setAsDefaultProtocolClient('dicoding')
 }
 
 let mainWindow: BrowserWindow | null = null

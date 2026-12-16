@@ -14,6 +14,8 @@ const (
 	ProviderOpenRouter = "openrouter"
 	ProviderOpenAI     = "openai"
 	ProviderOllama     = "ollama"
+	ProviderLMStudio   = "lmstudio"
+	ProviderMLX        = "mlx"
 	ProviderMock       = "mock"
 
 	DefaultOpenRouterModel = "z-ai/glm-5.2"
@@ -43,16 +45,18 @@ type ModelProvider struct {
 	Capabilities           []string `json:"capabilities,omitempty"`
 	OpenAICompatible       bool     `json:"openai_compatible,omitempty"`
 	RequiresAPIKey         bool     `json:"requires_api_key,omitempty"`
+	PaidAPI                bool     `json:"paid_api,omitempty"`
 }
 
 type ModelProviderConfig struct {
-	Type         string
-	Label        string
-	BaseURL      string
-	APIKey       string
-	APIKeyEnv    string
-	DefaultModel string
-	Capabilities []string
+	Type           string
+	Label          string
+	BaseURL        string
+	APIKey         string
+	APIKeyEnv      string
+	DefaultModel   string
+	Capabilities   []string
+	PaidAPIEnabled bool
 	// Headers are sent with every request to this provider. Some inferences
 	// (e.g. OpenCode Go) require a custom header to route requests.
 	Headers map[string]string
@@ -70,6 +74,7 @@ func ModelProviders() []ModelProvider {
 			Implemented:            true,
 			Capabilities:           []string{CapabilityChatCompletions, CapabilityResponses},
 			RequiresAPIKey:         true,
+			PaidAPI:                true,
 		},
 		{
 			ID:                     ProviderOpenAI,
@@ -81,6 +86,7 @@ func ModelProviders() []ModelProvider {
 			Implemented:            true,
 			Capabilities:           []string{CapabilityChatCompletions, CapabilityResponses},
 			RequiresAPIKey:         true,
+			PaidAPI:                true,
 		},
 		{
 			ID:               ProviderOllama,
@@ -89,6 +95,29 @@ func ModelProviders() []ModelProvider {
 			Capabilities:     []string{CapabilityChatCompletions, CapabilityResponses},
 			OpenAICompatible: true,
 		},
+		{
+			ID:               ProviderLMStudio,
+			Label:            "LM Studio",
+			BaseURL:          "http://localhost:1234/v1",
+			Capabilities:     []string{CapabilityChatCompletions},
+			OpenAICompatible: true,
+		},
+		{
+			ID:               ProviderMLX,
+			Label:            "MLX Local",
+			BaseURL:          "http://localhost:8080/v1",
+			Capabilities:     []string{CapabilityChatCompletions},
+			OpenAICompatible: true,
+		},
+	}
+}
+
+func IsLocalProvider(id string, baseURL string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case ProviderOllama, ProviderLMStudio, ProviderMLX:
+		return true
+	default:
+		return BaseURLIsLoopback(baseURL)
 	}
 }
 

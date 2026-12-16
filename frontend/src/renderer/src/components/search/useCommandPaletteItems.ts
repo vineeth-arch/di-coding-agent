@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Server, Settings, SquarePen } from 'lucide-react'
+import { Activity, Cpu, FolderGit2, Puzzle, Repeat, Server, Settings, SquarePen, Wrench } from 'lucide-react'
 import { useMemo } from 'react'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
@@ -62,6 +62,66 @@ export function useCommandPaletteItems({
         run: () => {
           onOpenChange(false)
           onOpenConnect()
+        },
+      },
+      {
+        id: 'studio',
+        kind: 'command',
+        title: 'Developer Studio (Improve DI Coding)',
+        icon: Wrench,
+        run: () => {
+          onOpenChange(false)
+          navigate({ to: '/studio' })
+        },
+      },
+      {
+        id: 'providers-quota',
+        kind: 'command',
+        title: 'Providers, Models & Live Quotas',
+        icon: Activity,
+        run: () => {
+          onOpenChange(false)
+          navigate({ to: '/studio' })
+        },
+      },
+      {
+        id: 'projects',
+        kind: 'command',
+        title: 'Projects & Code Workspaces',
+        icon: FolderGit2,
+        run: () => {
+          onOpenChange(false)
+          navigate({ to: '/projects' })
+        },
+      },
+      {
+        id: 'workflows',
+        kind: 'command',
+        title: 'Workflows & Routines',
+        icon: Repeat,
+        run: () => {
+          onOpenChange(false)
+          navigate({ to: '/loops' })
+        },
+      },
+      {
+        id: 'registry-skills',
+        kind: 'command',
+        title: 'Skills & Plugins Registry',
+        icon: Puzzle,
+        run: () => {
+          onOpenChange(false)
+          onOpenSettings('plugins')
+        },
+      },
+      {
+        id: 'local-models',
+        kind: 'command',
+        title: 'Model Providers & Local AI',
+        icon: Cpu,
+        run: () => {
+          onOpenChange(false)
+          onOpenSettings('providers')
         },
       },
       {

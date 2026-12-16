@@ -81,6 +81,7 @@ type routeDeps struct {
 	MachineBridge    machinebridge.Controller `optional:"true"`
 	Projects         *projects.Service
 	Instructions     instructions.Store
+	DI               *DIModuleServices `optional:"true"`
 }
 
 func NewRoutes(deps routeDeps) server.Routes {
@@ -149,6 +150,7 @@ func NewRoutes(deps routeDeps) server.Routes {
 	routes = appendVaultRoutes(routes, deps.Vault)
 	routes = appendCloudRoutes(routes, deps.Cloud, deps.MachineBridge)
 	routes = append(routes, projectRoutes(deps.Projects, deps.Instructions, deps.Cloud, deps.MachineBridge)...)
+	routes = append(routes, diCodingRoutes(deps.DI)...)
 	return append(routes, server.Route{Pattern: "/v1/preview/", Handler: deps.Preview})
 }
 

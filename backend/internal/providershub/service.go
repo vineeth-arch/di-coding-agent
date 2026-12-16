@@ -1,0 +1,503 @@
+package providershub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gluonfield/jaz/backend/internal/acp"
+	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
+	"github.com/gluonfield/jaz/backend/internal/provider"
+	"github.com/gluonfield/jaz/backend/internal/storage"
+)
+
+const (
+	policyNamespace    = "dicoding"
+	policyKey          = "provider_policies"
+	appleSiliconRAMGB  = 24
+	localProbeTimeout  = 2 * time.Second
+)
+
+type ACPInspector interface {
+	Agents() []string
+	AgentConfig(name string) (acp.AgentConfig, bool, error)
+	DiscoverModels(ctx context.Context, agent string) (acp.AgentModelCatalog, error)
+}
+
+type ModelCatalogReader interface {
+	ProviderModels(id string) ([]modelcatalog.Model, error)
+}
+
+type Service struct {
+	root        string
+	acp         ACPInspector
+	catalog     ModelCatalogReader
+	providers   provider.Source
+	store       storage.SettingsStorage
+	httpClient  *http.Client
+	now         func() time.Time
+	mu          sync.RWMutex
+	lastRefresh map[string]time.Time
+}
+
+func NewService(
+	root string,
+	acpMgr ACPInspector,
+	catalog ModelCatalogReader,
+	providers provider.Source,
+	store storage.SettingsStorage,
+) *Service {
+	return &Service{
+		root:        root,
+		acp:         acpMgr,
+		catalog:     catalog,
+		providers:   providers,
+		store:       store,
+		httpClient:  &http.Client{Timeout: localProbeTimeout},
+		now:         time.Now,
+		lastRefresh: map[string]time.Time{},
+	}
+}
+
+func (s *Service) List(ctx context.Context) ([]ProviderView, error) {
+	policies := s.loadPolicies()
+	out := make([]ProviderView, 0, 16)
+
+	seenACP := map[string]struct{}{}
+	var acpNames []string
+	if s.acp != nil {
+		for _, name := range s.acp.Agents() {
+			canon := acp.CanonicalAgentName(name)
+			if canon != "" {
+				if _, ok := seenACP[canon]; !ok {
+					seenACP[canon] = struct{}{}
+					acpNames = append(acpNames, canon)
+				}
+			}
+		}
+		for _, name := range acp.SelectableAgentNames(acp.BuiltinAgents().Names()) {
+			if _, ok := seenACP[name]; !ok {
+				seenACP[name] = struct{}{}
+				acpNames = append(acpNames, name)
+			}
+		}
+	}
+	for idx, name := range acpNames {
+		out = append(out, s.inspectACP(ctx, name, policies, idx+1))
+	}
+
+	var providerCfgs map[string]provider.ModelProviderConfig
+	if s.providers != nil {
+		providerCfgs = s.providers.Providers()
+	}
+	resolved := provider.ResolveModelProviders(providerCfgs)
+	offset := len(out)
+	for idx, entry := range resolved {
+		if entry.ID == provider.ProviderMock {
+			continue
+		}
+		out = append(out, s.inspectModelProvider(ctx, entry, policies, offset+idx+1))
+	}
+
+	return out, nil
+}
+
+func (s *Service) TestConnection(ctx context.Context, id string) (ConnectionTestResult, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if id == "" {
+		return ConnectionTestResult{}, fmt.Errorf("provider id is required")
+	}
+	start := s.now()
+	views, err := s.List(ctx)
+	if err != nil {
+		return ConnectionTestResult{}, err
+	}
+	for _, view := range views {
+		if view.ID == id {
+			ok := view.Health == HealthReady
+			msg := fmt.Sprintf("%s is %s", view.Label, view.Health)
+			if view.Error != "" {
+				msg = view.Error
+			} else if ok && len(view.Models) > 0 {
+				msg = fmt.Sprintf("Connected (%d models discovered)", len(view.Models))
+			}
+			return ConnectionTestResult{
+				ID:          id,
+				OK:          ok,
+				Health:      view.Health,
+				LatencyMS:   s.now().Sub(start).Milliseconds(),
+				ModelsFound: len(view.Models),
+				Message:     msg,
+				TestedAt:    s.now().UTC(),
+			}, nil
+		}
+	}
+	return ConnectionTestResult{}, fmt.Errorf("unknown provider %q", id)
+}
+
+func (s *Service) SetPolicy(policy ProviderPolicy) (ProviderPolicy, error) {
+	policy.ID = strings.ToLower(strings.TrimSpace(policy.ID))
+	if policy.ID == "" {
+		return ProviderPolicy{}, fmt.Errorf("provider id is required")
+	}
+	policies := s.loadPolicies()
+	policies[policy.ID] = policy
+	if s.store != nil {
+		raw, err := json.Marshal(policies)
+		if err != nil {
+			return ProviderPolicy{}, err
+		}
+		if _, err := s.store.SaveSetting(policyNamespace, policyKey, raw); err != nil {
+			return ProviderPolicy{}, err
+		}
+	}
+	return policy, nil
+}
+
+func (s *Service) PaidAPIAllowed(id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if id == "" {
+		return false
+	}
+	policies := s.loadPolicies()
+	p, ok := policies[id]
+	return ok && p.PaidAPIEnabled
+}
+
+func (s *Service) inspectACP(ctx context.Context, name string, policies map[string]ProviderPolicy, defaultOrder int) ProviderView {
+	id := strings.ToLower(strings.TrimSpace(name))
+	policy := policyFor(id, policies, true, false, defaultOrder)
+	view := ProviderView{
+		ID:             id,
+		Label:          displayLabel(id, ""),
+		Kind:           KindSubscriptionCLI,
+		Mode:           ModeSubscription,
+		Enabled:        policy.Enabled,
+		PreferredOrder: policy.PreferredOrder,
+		Capabilities:   []string{"acp", "coding", "tools"},
+		ToolCompatible: true,
+		Models:         []ModelDescriptor{},
+	}
+	if id == acp.AgentOpenCode {
+		view.Kind = KindLocalRuntime
+		view.Mode = ModeLocal
+	}
+
+	cfg, ok, _ := s.acp.AgentConfig(id)
+	if !ok {
+		if builtinCfg, bOK := acp.BuiltinAgents().Agent(id); bOK {
+			cfg = builtinCfg
+			ok = true
+		}
+	}
+	if !ok {
+		view.Health = HealthError
+		view.Error = "agent configuration missing"
+		return view
+	}
+
+	auth := acp.ProbeAgentAuth(id, cfg, s.root, nil)
+	view.Authenticated = auth.Authenticated
+	view.AuthMethod = auth.AuthMode
+	if auth.AuthKind != "" && auth.AuthKind != acp.AuthKindNone {
+		view.AuthMethod = auth.AuthKind
+	}
+	if auth.APIKeyConfigured && !auth.Authenticated {
+		view.PaidAPI = true
+		view.PaidAPIEnabled = policy.PaidAPIEnabled
+		view.Mode = ModePaidAPI
+	}
+
+	if !policy.Enabled {
+		view.Health = HealthDisabled
+	} else if !auth.Authenticated {
+		view.Health = HealthUnauthenticated
+		view.Error = auth.Reason
+	} else {
+		view.Health = HealthReady
+	}
+
+	discoverCtx, cancel := context.WithTimeout(ctx, localProbeTimeout)
+	defer cancel()
+	if catalog, err := s.acp.DiscoverModels(discoverCtx, id); err == nil {
+		view.DefaultModel = catalog.DefaultModel
+		for _, m := range catalog.Models {
+			view.Models = append(view.Models, ModelDescriptor{
+				ID:               m.Value,
+				Label:            firstNonEmpty(m.Label, m.Value),
+				ContextLength:    m.ContextLength,
+				SupportsTools:    true,
+				LocalInference:   view.Mode == ModeLocal,
+				ReasoningEfforts: m.Reasoning.Efforts,
+			})
+		}
+	}
+	now := s.now().UTC()
+	view.LastRefresh = &now
+	return view
+}
+
+func (s *Service) inspectModelProvider(ctx context.Context, entry provider.ResolvedModelProvider, policies map[string]ProviderPolicy, defaultOrder int) ProviderView {
+	isLocal := provider.IsLocalProvider(entry.ID, entry.Meta.BaseURL)
+	paidAPI := entry.Meta.PaidAPI || (!isLocal && entry.Meta.RequiresAPIKey)
+	defaultEnabled := isLocal
+	policy := policyFor(entry.ID, policies, defaultEnabled, entry.Config.PaidAPIEnabled, defaultOrder)
+
+	kind := KindAPIProvider
+	mode := ModePaidAPI
+	if isLocal {
+		kind = KindLocalRuntime
+		mode = ModeLocal
+	}
+
+	view := ProviderView{
+		ID:             entry.ID,
+		Label:          firstNonEmpty(entry.Meta.Label, entry.ID),
+		Kind:           kind,
+		Mode:           mode,
+		PaidAPI:        paidAPI,
+		PaidAPIEnabled: policy.PaidAPIEnabled,
+		Enabled:        policy.Enabled,
+		PreferredOrder: policy.PreferredOrder,
+		BaseURL:        entry.Meta.BaseURL,
+		DefaultModel:   entry.Meta.DefaultModel,
+		Capabilities:   slices.Clone(entry.Meta.Capabilities),
+		Models:         []ModelDescriptor{},
+		MemoryBudgetGB: appleSiliconRAMGB,
+	}
+
+	if paidAPI && !policy.PaidAPIEnabled {
+		view.Health = HealthDisabled
+		view.AuthMethod = "api_key_opt_in_required"
+		view.Error = "Paid API access is disabled by default; enable opt-in explicitly to use API billing."
+		now := s.now().UTC()
+		view.LastRefresh = &now
+		return view
+	}
+
+	if paidAPI {
+		apiKey := strings.TrimSpace(entry.Config.APIKey)
+		if apiKey == "" && entry.Meta.APIKeyEnv != "" {
+			apiKey = strings.TrimSpace(os.Getenv(entry.Meta.APIKeyEnv))
+		}
+		view.AuthMethod = "api_key"
+		view.Authenticated = apiKey != ""
+		if !view.Authenticated {
+			view.Health = HealthUnauthenticated
+			view.Error = fmt.Sprintf("Missing %s", firstNonEmpty(entry.Meta.APIKeyEnv, "API key"))
+			now := s.now().UTC()
+			view.LastRefresh = &now
+			return view
+		}
+	} else {
+		view.AuthMethod = "local_loopback"
+		view.Authenticated = true
+	}
+
+	models, err := s.discoverLocalOrCatalogModels(ctx, entry)
+	if err != nil {
+		if isLocal {
+			view.Health = HealthOffline
+			view.Error = fmt.Sprintf("%s runtime is not running at %s", view.Label, entry.Meta.BaseURL)
+		} else {
+			view.Health = HealthError
+			view.Error = err.Error()
+		}
+	} else {
+		view.Health = HealthReady
+		view.Models = models
+		view.ToolCompatible = slices.ContainsFunc(models, func(m ModelDescriptor) bool { return m.SupportsTools })
+		if isLocal && len(models) > 1 {
+			view.ConcurrencyWarning = "M4 24 GB unified memory: keep one large (>14B) model loaded at a time; route summarization and file classification to <=8B models."
+		}
+	}
+
+	now := s.now().UTC()
+	view.LastRefresh = &now
+	return view
+}
+
+func (s *Service) discoverLocalOrCatalogModels(ctx context.Context, entry provider.ResolvedModelProvider) ([]ModelDescriptor, error) {
+	if provider.IsLocalProvider(entry.ID, entry.Meta.BaseURL) {
+		return s.probeOpenAICompatible(ctx, entry.ID, entry.Meta.BaseURL)
+	}
+	if s.catalog == nil {
+		return nil, nil
+	}
+	raw, err := s.catalog.ProviderModels(entry.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ModelDescriptor, 0, len(raw))
+	for _, m := range raw {
+		out = append(out, ModelDescriptor{
+			ID:               m.Value,
+			Label:            firstNonEmpty(m.Label, m.Value),
+			ContextLength:    m.ContextLength,
+			SupportsTools:    true,
+			LocalInference:   false,
+			ReasoningEfforts: m.Reasoning.Efforts,
+		})
+	}
+	return out, nil
+}
+
+func (s *Service) probeOpenAICompatible(ctx context.Context, providerID, baseURL string) ([]ModelDescriptor, error) {
+	endpoint, err := provider.ModelsURL(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, localProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, endpoint)
+	}
+	var payload struct {
+		Data []struct {
+			ID            string `json:"id"`
+			Name          string `json:"name"`
+			ContextLength int    `json:"context_length"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	out := make([]ModelDescriptor, 0, len(payload.Data))
+	for _, item := range payload.Data {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			continue
+		}
+		ramGB, role := estimateLocalModelProfile(id)
+		supportsTools, source := inferToolSupport(reqCtx, s.httpClient, providerID, baseURL, id)
+		out = append(out, ModelDescriptor{
+			ID:                id,
+			Label:             firstNonEmpty(item.Name, id),
+			ContextLength:     item.ContextLength,
+			SupportsTools:     supportsTools,
+			ToolSupportSource: source,
+			EstimatedRAMGB:    ramGB,
+			RecommendedRole:   role,
+			LocalInference:    true,
+		})
+	}
+	return out, nil
+}
+
+func inferToolSupport(ctx context.Context, client *http.Client, providerID, baseURL, modelID string) (bool, string) {
+	if providerID == provider.ProviderOllama {
+		showURL := strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1") + "/api/show"
+		body, _ := json.Marshal(map[string]string{"model": modelID})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, showURL, strings.NewReader(string(body)))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+			if resp, err := client.Do(req); err == nil {
+				defer resp.Body.Close()
+				var show struct {
+					Capabilities []string `json:"capabilities"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&show) == nil && len(show.Capabilities) > 0 {
+					return slices.Contains(show.Capabilities, "tools"), "ollama_show"
+				}
+			}
+		}
+	}
+	lower := strings.ToLower(modelID)
+	for _, marker := range []string{"qwen", "llama3", "llama-3", "mistral", "deepseek", "devstral", "codestral", "gpt-oss", "command"} {
+		if strings.Contains(lower, marker) {
+			return true, "heuristic_family"
+		}
+	}
+	return false, "unverified"
+}
+
+func estimateLocalModelProfile(modelID string) (float64, string) {
+	lower := strings.ToLower(modelID)
+	switch {
+	case strings.Contains(lower, "70b"), strings.Contains(lower, "72b"):
+		return 42, "exceeds_24gb_unified_memory"
+	case strings.Contains(lower, "32b"), strings.Contains(lower, "30b"), strings.Contains(lower, "34b"):
+		return 19, "heavy_coding_solo_only"
+	case strings.Contains(lower, "14b"), strings.Contains(lower, "22b"):
+		return 10, "balanced_coding"
+	case strings.Contains(lower, "7b"), strings.Contains(lower, "8b"), strings.Contains(lower, "9b"):
+		return 5.5, "fast_summarization_and_classification"
+	case strings.Contains(lower, "3b"), strings.Contains(lower, "1.5b"), strings.Contains(lower, "1b"), strings.Contains(lower, "mini"), strings.Contains(lower, "flash"):
+		return 2.2, "lightweight_compression_and_tagging"
+	default:
+		return 0, "general_local"
+	}
+}
+
+func (s *Service) loadPolicies() map[string]ProviderPolicy {
+	out := map[string]ProviderPolicy{}
+	if s.store == nil {
+		return out
+	}
+	setting, err := s.store.LoadSetting(policyNamespace, policyKey)
+	if err != nil {
+		if errors.Is(err, storage.ErrSettingNotFound) {
+			return out
+		}
+		return out
+	}
+	_ = json.Unmarshal(setting.Value, &out)
+	return out
+}
+
+func policyFor(id string, policies map[string]ProviderPolicy, defaultEnabled, defaultPaidAPI bool, defaultOrder int) ProviderPolicy {
+	if p, ok := policies[id]; ok {
+		return p
+	}
+	return ProviderPolicy{
+		ID:             id,
+		Enabled:        defaultEnabled,
+		PaidAPIEnabled: defaultPaidAPI,
+		PreferredOrder: defaultOrder,
+	}
+}
+
+func displayLabel(id, title string) string {
+	if strings.TrimSpace(title) != "" {
+		return title
+	}
+	switch id {
+	case acp.AgentCodex:
+		return "OpenAI Codex"
+	case acp.AgentClaude:
+		return "Anthropic Claude Code"
+	case acp.AgentAntigravity:
+		return "Google Antigravity"
+	case acp.AgentGrok:
+		return "xAI Grok"
+	case acp.AgentOpenCode:
+		return "OpenCode"
+	default:
+		return id
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}

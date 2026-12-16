@@ -1,0 +1,164 @@
+package failover
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gluonfield/jaz/backend/internal/providershub"
+	"github.com/gluonfield/jaz/backend/internal/quota"
+	"github.com/gluonfield/jaz/backend/internal/storage"
+)
+
+type memSettings struct{ m map[string]storage.Setting }
+
+func (s *memSettings) LoadSetting(ns, k string) (storage.Setting, error) {
+	v, ok := s.m[ns+"/"+k]
+	if !ok {
+		return storage.Setting{}, storage.ErrSettingNotFound
+	}
+	return v, nil
+}
+func (s *memSettings) SaveSetting(ns, k string, val json.RawMessage) (storage.Setting, error) {
+	if s.m == nil {
+		s.m = map[string]storage.Setting{}
+	}
+	v := storage.Setting{Namespace: ns, Key: k, Value: val}
+	s.m[ns+"/"+k] = v
+	return v, nil
+}
+func (s *memSettings) DeleteSetting(ns, k string) error { delete(s.m, ns+"/"+k); return nil }
+func (s *memSettings) ListSettings(string) ([]storage.Setting, error) {
+	return nil, nil
+}
+
+type fakeDirectory struct{ views []providershub.ProviderView }
+
+func (f fakeDirectory) List(context.Context) ([]providershub.ProviderView, error) {
+	return f.views, nil
+}
+
+type fakeQuota struct{ snap quota.DashboardSnapshot }
+
+func (f fakeQuota) Snapshot(context.Context, bool) quota.DashboardSnapshot { return f.snap }
+
+type fakeRuntime struct {
+	paused   []string
+	switched []string
+}
+
+func (f *fakeRuntime) PauseAndQuiesce(_ context.Context, id string) error {
+	f.paused = append(f.paused, id)
+	return nil
+}
+func (f *fakeRuntime) SwitchAgent(_ context.Context, id, providerID, _ string) error {
+	f.switched = append(f.switched, id+"->"+providerID)
+	return nil
+}
+
+func TestClassifyFailureSeparatesAuthFromQuota(t *testing.T) {
+	auth := ClassifyFailure("401 unauthorized: invalid_api_key", 401, "")
+	if auth.Category != FailureAuthError || auth.EligibleFallback {
+		t.Fatalf("auth error must not trigger quota fallback: %+v", auth)
+	}
+	q := ClassifyFailure("weekly limit reached: insufficient_quota", 429, "")
+	if q.Category != FailureQuotaExhausted || !q.EligibleFallback {
+		t.Fatalf("expected quota_exhausted fallback, got %+v", q)
+	}
+}
+
+func TestConsequentialCommandUncertainPausesHandoff(t *testing.T) {
+	svc := NewService(&memSettings{}, fakeDirectory{}, fakeQuota{}, &fakeRuntime{})
+	res, err := svc.ExecuteHandoff(context.Background(), HandoffRequest{
+		TriggerError: "quota_exhausted",
+		Checkpoint: TaskCheckpoint{
+			SessionID:         "sess_1",
+			OriginalObjective: "Deploy app",
+			CurrentProvider:   "codex",
+		},
+		ActiveToolOps: []ToolOperation{{ID: "t1", Tool: "bash", Command: "git push origin main", Status: "uncertain", Consequential: true}},
+	})
+	if err != nil {
+		t.Fatalf("ExecuteHandoff: %v", err)
+	}
+	if !res.PausedForReconcile || res.SelectedProvider != "" {
+		t.Fatalf("expected pause for reconciliation without switching provider, got %+v", res)
+	}
+}
+
+func TestDisposableGitRepoSafeHandoffRetainsChangesAndSkipsPaidAPI(t *testing.T) {
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "test@designinsaeit.local")
+	runGit("config", "user.name", "DI Coding Test")
+	if err := os.WriteFile(filepath.Join(repo, "app.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "app.go")
+	runGit("commit", "-m", "init")
+
+	// Simulate partial work by first agent before quota exhaustion.
+	if err := os.WriteFile(filepath.Join(repo, "feature.go"), []byte("package main\nfunc Feature() int { return 42 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	remCodex := 0.0
+	remClaude := 82.0
+	rt := &fakeRuntime{}
+	svc := NewService(
+		&memSettings{},
+		fakeDirectory{views: []providershub.ProviderView{
+			{ID: "codex", Enabled: true, Health: providershub.HealthReady, Mode: providershub.ModeSubscription, ToolCompatible: true},
+			{ID: "openai", Enabled: true, Health: providershub.HealthReady, Mode: providershub.ModePaidAPI, PaidAPI: true, PaidAPIEnabled: false, ToolCompatible: true},
+			{ID: "claude", Enabled: true, Health: providershub.HealthReady, Mode: providershub.ModeSubscription, ToolCompatible: true, DefaultModel: "sonnet"},
+		}},
+		fakeQuota{snap: quota.DashboardSnapshot{Providers: []quota.ProviderQuota{
+			{Provider: "codex", Session: &quota.WindowQuota{RemainingPercent: &remCodex}},
+			{Provider: "claude", Session: &quota.WindowQuota{RemainingPercent: &remClaude}},
+		}}},
+		rt,
+	)
+
+	res, err := svc.ExecuteHandoff(context.Background(), HandoffRequest{
+		ProjectDir:    repo,
+		TriggerError:  "usage limit reached: 100% used",
+		RequiredTools: []string{"bash"},
+		Checkpoint: TaskCheckpoint{
+			SessionID:         "sess_repo",
+			OriginalObjective: "Implement Feature() and verify tests",
+			CurrentProvider:   "codex",
+			CompletedTasks:    []string{"Created feature.go"},
+			OpenTasks:         []string{"Add unit test for Feature()"},
+			NextAction:        "Create feature_test.go and run go test",
+			ConversationMessages: []ConversationMessage{
+				{Role: "user", Content: "Build Feature with key sk-1234567890abcdef"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ExecuteHandoff: %v", err)
+	}
+	if !res.OK || res.SelectedProvider != "claude" {
+		t.Fatalf("expected safe fallback to claude (skipping paid openai), got %+v", res)
+	}
+	if !res.Checkpoint.UncommittedChanges || len(res.Checkpoint.FilesChanged) == 0 {
+		t.Fatalf("expected uncommitted feature.go recorded in checkpoint: %+v", res.Checkpoint)
+	}
+	if strings.Contains(res.BoundedContextPrompt, "sk-1234567890abcdef") {
+		t.Fatal("secret leaked into cross-provider handoff prompt")
+	}
+	if len(rt.switched) != 1 || rt.switched[0] != "sess_repo->claude" {
+		t.Fatalf("expected runtime SwitchAgent call, got %v", rt.switched)
+	}
+}

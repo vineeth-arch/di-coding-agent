@@ -59,11 +59,14 @@ func (m *writeMutex) tryMaintenanceLock() bool {
 }
 
 func DefaultRoot() string {
+	if root := os.Getenv("DICODING_HOME"); root != "" {
+		return root
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".jaz"
+		return ".dicoding"
 	}
-	return filepath.Join(home, ".jaz")
+	return filepath.Join(home, ".dicoding")
 }
 
 func New(root string) (*Store, error) {

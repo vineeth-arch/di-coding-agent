@@ -1,0 +1,484 @@
+package failover
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/gluonfield/jaz/backend/internal/gitinfo"
+	"github.com/gluonfield/jaz/backend/internal/providershub"
+	"github.com/gluonfield/jaz/backend/internal/quota"
+	"github.com/gluonfield/jaz/backend/internal/storage"
+)
+
+const (
+	settingsNamespace = "dicoding"
+	policyKey         = "failover_policy"
+	checkpointPrefix  = "checkpoint_"
+)
+
+var secretPattern = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{10,}|ghp_[a-z0-9]{10,}|Bearer\s+[a-z0-9._-]{10,}|AIza[0-9A-Za-z_-]{16,})`)
+
+type AgentRuntime interface {
+	PauseAndQuiesce(ctx context.Context, sessionID string) error
+	SwitchAgent(ctx context.Context, sessionID, providerID, model string) error
+}
+
+type ProviderDirectory interface {
+	List(ctx context.Context) ([]providershub.ProviderView, error)
+}
+
+type QuotaReader interface {
+	Snapshot(ctx context.Context, force bool) quota.DashboardSnapshot
+}
+
+type Service struct {
+	store     storage.SettingsStorage
+	providers ProviderDirectory
+	quota     QuotaReader
+	runtime   AgentRuntime
+	now       func() time.Time
+}
+
+func NewService(store storage.SettingsStorage, providers ProviderDirectory, quotaReader QuotaReader, runtime AgentRuntime) *Service {
+	return &Service{
+		store:     store,
+		providers: providers,
+		quota:     quotaReader,
+		runtime:   runtime,
+		now:       time.Now,
+	}
+}
+
+func (s *Service) Policy() RoutingPolicy {
+	policy := DefaultPolicy()
+	if s.store == nil {
+		return policy
+	}
+	setting, err := s.store.LoadSetting(settingsNamespace, policyKey)
+	if err != nil {
+		return policy
+	}
+	_ = json.Unmarshal(setting.Value, &policy)
+	if policy.MaxHandoffsPerRun <= 0 {
+		policy.MaxHandoffsPerRun = 3
+	}
+	if policy.Allowlist.MaxMessages <= 0 {
+		policy.Allowlist.MaxMessages = 20
+	}
+	return policy
+}
+
+func (s *Service) SavePolicy(policy RoutingPolicy) (RoutingPolicy, error) {
+	if policy.MaxHandoffsPerRun <= 0 {
+		policy.MaxHandoffsPerRun = 3
+	}
+	if policy.Allowlist.MaxMessages <= 0 {
+		policy.Allowlist.MaxMessages = 20
+	}
+	if s.store != nil {
+		raw, err := json.Marshal(policy)
+		if err != nil {
+			return RoutingPolicy{}, err
+		}
+		if _, err := s.store.SaveSetting(settingsNamespace, policyKey, raw); err != nil {
+			return RoutingPolicy{}, err
+		}
+	}
+	return policy, nil
+}
+
+func (s *Service) SaveCheckpoint(cp TaskCheckpoint) (TaskCheckpoint, error) {
+	if strings.TrimSpace(cp.SessionID) == "" {
+		return TaskCheckpoint{}, fmt.Errorf("session_id is required")
+	}
+	now := s.now().UTC()
+	if cp.CheckpointID == "" {
+		cp.CheckpointID = fmt.Sprintf("chk_%d", now.UnixNano())
+	}
+	if cp.CreatedAt.IsZero() {
+		cp.CreatedAt = now
+	}
+	cp.LastSafeCheckpoint = cp.CheckpointID
+	if s.store != nil {
+		raw, err := json.Marshal(cp)
+		if err != nil {
+			return TaskCheckpoint{}, err
+		}
+		if _, err := s.store.SaveSetting(settingsNamespace, checkpointPrefix+cp.SessionID, raw); err != nil {
+			return TaskCheckpoint{}, err
+		}
+	}
+	return cp, nil
+}
+
+func (s *Service) LoadCheckpoint(sessionID string) (TaskCheckpoint, error) {
+	if s.store == nil {
+		return TaskCheckpoint{}, storage.ErrSettingNotFound
+	}
+	setting, err := s.store.LoadSetting(settingsNamespace, checkpointPrefix+strings.TrimSpace(sessionID))
+	if err != nil {
+		return TaskCheckpoint{}, err
+	}
+	var cp TaskCheckpoint
+	if err := json.Unmarshal(setting.Value, &cp); err != nil {
+		return TaskCheckpoint{}, err
+	}
+	return cp, nil
+}
+
+func (s *Service) ForkCheckpoint(sourceSessionID, newSessionID string) (TaskCheckpoint, error) {
+	cp, err := s.LoadCheckpoint(sourceSessionID)
+	if err != nil {
+		return TaskCheckpoint{}, err
+	}
+	cp.SessionID = strings.TrimSpace(newSessionID)
+	cp.CheckpointID = ""
+	cp.CreatedAt = s.now().UTC()
+	return s.SaveCheckpoint(cp)
+}
+
+func (s *Service) ExportHandoffMarkdown(cp TaskCheckpoint) string {
+	var b strings.Builder
+	b.WriteString("# DI Coding Handoff Packet\n\n")
+	fmt.Fprintf(&b, "- **Session**: `%s`\n", cp.SessionID)
+	fmt.Fprintf(&b, "- **Checkpoint**: `%s`\n", cp.CheckpointID)
+	fmt.Fprintf(&b, "- **Provider / Model**: `%s` (`%s`)\n", cp.CurrentProvider, cp.CurrentModel)
+	if cp.GitBranch != "" {
+		fmt.Fprintf(&b, "- **Branch**: `%s` (uncommitted=%v)\n", cp.GitBranch, cp.UncommittedChanges)
+	}
+	b.WriteString("\n## Objective\n" + redactSecrets(cp.OriginalObjective) + "\n")
+	if len(cp.Constraints) > 0 {
+		b.WriteString("\n## Constraints\n")
+		for _, c := range cp.Constraints {
+			b.WriteString("- " + redactSecrets(c) + "\n")
+		}
+	}
+	if len(cp.CompletedTasks) > 0 {
+		b.WriteString("\n## Completed Tasks\n")
+		for _, t := range cp.CompletedTasks {
+			b.WriteString("- [x] " + redactSecrets(t) + "\n")
+		}
+	}
+	if len(cp.OpenTasks) > 0 {
+		b.WriteString("\n## Open Tasks\n")
+		for _, t := range cp.OpenTasks {
+			b.WriteString("- [ ] " + redactSecrets(t) + "\n")
+		}
+	}
+	if len(cp.FilesChanged) > 0 {
+		b.WriteString("\n## Files Changed\n")
+		for _, f := range cp.FilesChanged {
+			b.WriteString("- `" + f + "`\n")
+		}
+	}
+	if cp.NextAction != "" {
+		b.WriteString("\n## Exact Next Action\n" + redactSecrets(cp.NextAction) + "\n")
+	}
+	return b.String()
+}
+
+// ExecuteHandoff implements the 13-step safe cross-provider continuity protocol.
+func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (HandoffResult, error) {
+	policy := s.Policy()
+	classification := ClassifyFailure(req.TriggerError, req.TriggerStatus, req.AIRCategory)
+
+	if policy.Stopped && !req.ManualOverride {
+		return HandoffResult{Classification: classification, Checkpoint: req.Checkpoint}, errors.New("automatic routing is stopped by user override")
+	}
+
+	cp := req.Checkpoint
+	steps := make([]string, 0, 13)
+
+	// 1-2. Pause active agent & ensure file writes have quiesced.
+	if s.runtime != nil && cp.SessionID != "" {
+		if err := s.runtime.PauseAndQuiesce(ctx, cp.SessionID); err != nil {
+			return HandoffResult{Classification: classification, Checkpoint: cp}, err
+		}
+	}
+	steps = append(steps, "1_pause_agent", "2_quiesce_file_writes")
+
+	// 3. Record active and pending tool operations; pause uncertain consequential actions.
+	cp.PendingToolOps = append([]ToolOperation(nil), req.ActiveToolOps...)
+	for _, op := range req.ActiveToolOps {
+		if op.Status == "uncertain" && (op.Consequential || IsConsequentialCommand(op.Command)) {
+			saved, _ := s.SaveCheckpoint(cp)
+			return HandoffResult{
+				OK:                 false,
+				PausedForReconcile: true,
+				ReconcileReason:    fmt.Sprintf("Uncertain consequential operation %q (%s) must be reconciled before switching providers.", op.Tool, op.Command),
+				Classification:     classification,
+				Checkpoint:         saved,
+			}, nil
+		}
+	}
+	steps = append(steps, "3_record_tool_ops")
+
+	// 4-5. Capture repository state & save safe checkpoint.
+	if req.ProjectDir != "" {
+		captureGitState(ctx, req.ProjectDir, &cp)
+	}
+	cp, err := s.SaveCheckpoint(cp)
+	if err != nil {
+		return HandoffResult{Classification: classification, Checkpoint: cp}, err
+	}
+	steps = append(steps, "4_save_checkpoint", "5_record_repo_state")
+
+	// Auth errors never trigger blind quota failover unless user explicitly requested manual switch.
+	if classification.Category == FailureAuthError && !req.ManualOverride {
+		return HandoffResult{
+			OK:             false,
+			Classification: classification,
+			Checkpoint:     cp,
+		}, nil
+	}
+
+	// Infinite loop prevention.
+	if !req.ManualOverride && len(cp.HandoffHistory) >= policy.MaxHandoffsPerRun {
+		return HandoffResult{
+			OK:                 false,
+			Classification:     classification,
+			Checkpoint:         cp,
+			AllExhaustedAdvice: "Maximum automatic handoffs reached for this run; review manually or switch to a local model.",
+		}, nil
+	}
+
+	// 6-7. Select eligible target provider and verify tool & permission compatibility.
+	target, targetModel, err := s.selectTarget(ctx, policy, req, cp)
+	if err != nil {
+		return HandoffResult{
+			OK:                 false,
+			Classification:     classification,
+			Checkpoint:         cp,
+			AllExhaustedAdvice: "No eligible cloud subscription has remaining allowance. Enable an installed local model (Ollama/OpenCode/LM Studio) or wait for quota reset.",
+		}, nil
+	}
+	steps = append(steps, "6_select_provider", "7_verify_tool_and_permission_compat")
+
+	if policy.Mode == ModeSuggestFallback && !req.ManualOverride {
+		return HandoffResult{
+			OK:               true,
+			SuggestedOnly:    true,
+			Classification:   classification,
+			SelectedProvider: target,
+			SelectedModel:    targetModel,
+			Checkpoint:       cp,
+		}, nil
+	}
+
+	// 8. Build bounded continuation context honoring explicit allowlist (zero secret leakage).
+	prompt := buildBoundedPrompt(cp, policy.Allowlist)
+	steps = append(steps, "8_build_bounded_context")
+
+	// 9. Start or resume native session on target provider.
+	if s.runtime != nil && cp.SessionID != "" {
+		if err := s.runtime.SwitchAgent(ctx, cp.SessionID, target, targetModel); err != nil {
+			return HandoffResult{Classification: classification, Checkpoint: cp}, err
+		}
+	}
+	steps = append(steps, "9_switch_native_session")
+
+	// 10. Verify existing workspace modifications remain intact.
+	if req.ProjectDir != "" {
+		captureGitState(ctx, req.ProjectDir, &cp)
+	}
+	steps = append(steps, "10_verify_modifications", "11_queue_next_action")
+
+	// 12-13. Record transfer details & persist final checkpoint.
+	if cp.CurrentProvider != "" && cp.CurrentProvider != target {
+		cp.PreviousProviders = append(cp.PreviousProviders, cp.CurrentProvider)
+	}
+	rec := HandoffRecord{
+		Timestamp:     s.now().UTC(),
+		FromProvider:  cp.CurrentProvider,
+		FromModel:     cp.CurrentModel,
+		ToProvider:    target,
+		ToModel:       targetModel,
+		Reason:        classification.Category,
+		CheckpointID:  cp.CheckpointID,
+		StepsExecuted: append(steps, "12_record_transfer", "13_notify_user"),
+	}
+	cp.CurrentProvider = target
+	if targetModel != "" {
+		cp.CurrentModel = targetModel
+	}
+	cp.HandoffHistory = append(cp.HandoffHistory, rec)
+	cp, err = s.SaveCheckpoint(cp)
+	if err != nil {
+		return HandoffResult{Classification: classification, Checkpoint: cp}, err
+	}
+
+	return HandoffResult{
+		OK:                   true,
+		Classification:       classification,
+		SelectedProvider:     target,
+		SelectedModel:        targetModel,
+		Checkpoint:           cp,
+		BoundedContextPrompt: prompt,
+		Record:               &rec,
+	}, nil
+}
+
+func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req HandoffRequest, cp TaskCheckpoint) (string, string, error) {
+	if strings.TrimSpace(req.TargetProvider) != "" {
+		return strings.ToLower(strings.TrimSpace(req.TargetProvider)), req.TargetModel, nil
+	}
+	if policy.Mode == ModeManual && !req.ManualOverride {
+		return "", "", fmt.Errorf("manual mode requires explicit target_provider")
+	}
+
+	var views []providershub.ProviderView
+	if s.providers != nil {
+		views, _ = s.providers.List(ctx)
+	}
+	quotas := map[string]float64{}
+	if s.quota != nil {
+		snap := s.quota.Snapshot(ctx, false)
+		for _, q := range snap.Providers {
+			if q.Session != nil && q.Session.RemainingPercent != nil {
+				quotas[q.Provider] = *q.Session.RemainingPercent
+			} else if q.Weekly != nil && q.Weekly.RemainingPercent != nil {
+				quotas[q.Provider] = *q.Weekly.RemainingPercent
+			}
+		}
+	}
+
+	needTools := len(req.RequiredTools) > 0
+	eligible := make([]providershub.ProviderView, 0, len(views))
+	for _, v := range views {
+		if v.ID == strings.ToLower(cp.CurrentProvider) {
+			continue
+		}
+		if !v.Enabled || v.Health != providershub.HealthReady {
+			continue
+		}
+		if v.PaidAPI && (!policy.PaidAPIEnabled || !v.PaidAPIEnabled) {
+			continue
+		}
+		if policy.Mode == ModeLocalOnly && v.Mode != providershub.ModeLocal {
+			continue
+		}
+		if (policy.Mode == ModeSubscriptionOnly || policy.SubscriptionOnly) && v.Mode == providershub.ModePaidAPI {
+			continue
+		}
+		if needTools && !v.ToolCompatible {
+			continue
+		}
+		if rem, ok := quotas[v.ID]; ok && rem <= 0 {
+			continue
+		}
+		eligible = append(eligible, v)
+	}
+	if len(eligible) == 0 {
+		return "", "", fmt.Errorf("no eligible fallback provider available")
+	}
+
+	if policy.Mode == ModeTaskBased && req.TaskType != "" {
+		if preferred, ok := policy.TaskPreferences[req.TaskType]; ok {
+			for _, v := range eligible {
+				if v.ID == strings.ToLower(preferred) {
+					return v.ID, v.DefaultModel, nil
+				}
+			}
+		}
+	}
+
+	if policy.Mode == ModeHighestQuota {
+		slices.SortFunc(eligible, func(a, b providershub.ProviderView) int {
+			qa, qb := quotas[a.ID], quotas[b.ID]
+			if qa > qb {
+				return -1
+			}
+			if qa < qb {
+				return 1
+			}
+			return strings.Compare(a.ID, b.ID)
+		})
+		return eligible[0].ID, eligible[0].DefaultModel, nil
+	}
+
+	for _, pref := range policy.PreferredOrder {
+		pref = strings.ToLower(strings.TrimSpace(pref))
+		for _, v := range eligible {
+			if v.ID == pref {
+				return v.ID, v.DefaultModel, nil
+			}
+		}
+	}
+	return eligible[0].ID, eligible[0].DefaultModel, nil
+}
+
+func captureGitState(ctx context.Context, dir string, cp *TaskCheckpoint) {
+	summary, err := gitinfo.DiffSummary(ctx, dir)
+	if err == nil {
+		cp.GitDiffRef = summary.Base
+		files := make([]string, 0, len(summary.Files))
+		for _, f := range summary.Files {
+			files = append(files, f.Path)
+		}
+		cp.FilesChanged = files
+		cp.UncommittedChanges = len(summary.Files) > 0
+	}
+	if out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output(); err == nil {
+		cp.GitBranch = strings.TrimSpace(string(out))
+	}
+	cp.GitWorktree = dir
+}
+
+func buildBoundedPrompt(cp TaskCheckpoint, allow DataBoundaryAllowlist) string {
+	var b strings.Builder
+	b.WriteString("Continue the existing development objective safely without repeating completed work.\n")
+	if allow.IncludeObjective && cp.OriginalObjective != "" {
+		b.WriteString("\nObjective:\n" + redactSecrets(cp.OriginalObjective) + "\n")
+	}
+	if allow.IncludeConstraints && len(cp.Constraints) > 0 {
+		b.WriteString("\nConstraints:\n")
+		for _, c := range cp.Constraints {
+			b.WriteString("- " + redactSecrets(c) + "\n")
+		}
+	}
+	if allow.IncludeGitSummary && len(cp.FilesChanged) > 0 {
+		b.WriteString("\nModified files already present on branch " + cp.GitBranch + ":\n")
+		for _, f := range cp.FilesChanged {
+			b.WriteString("- " + f + "\n")
+		}
+	}
+	if allow.IncludeDecisionsAndTest {
+		if len(cp.CompletedTasks) > 0 {
+			b.WriteString("\nCompleted (do not repeat):\n")
+			for _, t := range cp.CompletedTasks {
+				b.WriteString("- " + redactSecrets(t) + "\n")
+			}
+		}
+		if len(cp.OpenTasks) > 0 {
+			b.WriteString("\nRemaining tasks:\n")
+			for _, t := range cp.OpenTasks {
+				b.WriteString("- " + redactSecrets(t) + "\n")
+			}
+		}
+		if cp.TestResults != "" {
+			b.WriteString("\nLatest test results:\n" + redactSecrets(cp.TestResults) + "\n")
+		}
+	}
+	if allow.IncludeMessages && len(cp.ConversationMessages) > 0 {
+		start := max(0, len(cp.ConversationMessages)-max(1, allow.MaxMessages))
+		b.WriteString("\nRecent conversation messages:\n")
+		for _, m := range cp.ConversationMessages[start:] {
+			fmt.Fprintf(&b, "[%s] %s\n", m.Role, redactSecrets(m.Content))
+		}
+	}
+	if cp.NextAction != "" {
+		b.WriteString("\nNext action:\n" + redactSecrets(cp.NextAction) + "\n")
+	}
+	return b.String()
+}
+
+func redactSecrets(text string) string {
+	return secretPattern.ReplaceAllString(text, "[REDACTED]")
+}

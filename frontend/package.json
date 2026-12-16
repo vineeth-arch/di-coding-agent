@@ -1,9 +1,9 @@
 {
-  "name": "jaz-desktop",
-  "productName": "Jaz",
-  "version": "0.0.323",
+  "name": "di-coding-desktop",
+  "productName": "DI Coding",
+  "version": "0.1.0",
   "private": true,
-  "description": "Jaz desktop control plane",
+  "description": "DI Coding — Design Insaeit Agent",
   "author": "Augustinas Malinauskas",
   "main": "out/main/index.js",
   "scripts": {

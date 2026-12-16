@@ -119,6 +119,7 @@ func HTTPModule() fx.Option {
 		NewAppsHandler,
 		fx.Annotate(vaultcore.NewService, fx.From(new(*sqlitestore.Store))),
 		vaultapi.NewHandler,
+		NewDIModuleServices,
 		NewMachineBridge,
 		NewRoutes,
 		NewThreadRoutes,

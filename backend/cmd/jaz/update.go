@@ -43,6 +43,9 @@ func runUpdate(args []string, out io.Writer) error {
 		updateUsage(out)
 		return nil
 	}
+	if os.Getenv("DICODING_ALLOW_UPSTREAM_BINARY_UPDATE") != "1" {
+		return errors.New("automatic upstream Jaz updates are disabled in DI Coding; use scripts/upstream-sync.sh to review and merge upstream releases safely")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("current executable: %w", err)

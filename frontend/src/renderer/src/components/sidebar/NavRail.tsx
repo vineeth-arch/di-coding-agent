@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, linkOptions, useRouterState } from '@tanstack/react-router'
-import { LayoutGrid, MessageSquare, PanelsTopLeft, Settings } from 'lucide-react'
+import { FolderGit2, LayoutGrid, MessageSquare, PanelsTopLeft, Repeat, Settings, Wrench } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { AppIcon } from '@/components/apps/AppIcon'
 import { tabClass, tabTip } from '@/components/sidebar/tabStyle'
@@ -19,8 +19,11 @@ import { useWindowEvent } from '@/lib/hooks/useWindowEvent'
 // The sections beside Chat. Bots keeps the thread panel for its own list;
 // the rest take the whole content card.
 export const SECTIONS = [
-  { to: '/bots', label: 'Bots', Icon: BotsGlyph },
-  { to: '/apps', label: 'Apps', Icon: LayoutGrid },
+  { to: '/bots', label: 'Agents & Bots', Icon: BotsGlyph },
+  { to: '/projects', label: 'Projects', Icon: FolderGit2 },
+  { to: '/loops', label: 'Workflows', Icon: Repeat },
+  { to: '/apps', label: 'Live Apps', Icon: LayoutGrid },
+  { to: '/studio', label: 'Developer Studio', Icon: Wrench },
 ] as const
 
 // The rail holds two groups on the same ground: Chats with Bots, then Apps

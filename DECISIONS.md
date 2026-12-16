@@ -1,0 +1,8 @@
+# Architecture & Engineering Decisions — DI Coding
+
+1. **ADR-001 — Fork `gluonfield/jaz` `v0.0.323` with strict runtime isolation**: Keep upstream history intact under `upstream` remote; isolate DI Coding on port `5399`, `~/.dicoding`, `com.designinsaeit.dicoding`, and Keychain service `com.designinsaeit.dicoding.master-key` so existing `Jaz.app` (`5299`, `~/.jaz`) runs untouched side by side.
+2. **ADR-002 — Disable upstream auto-updaters; use `scripts/upstream-sync.sh`**: Prevent `electron-updater` and `jaz update` from replacing customized DI Coding binaries with upstream Jaz releases; provide an explicit branch-tested review workflow instead.
+3. **ADR-003 — CodexBar CLI (`0.87.0`) as live quota source**: Invoke `codexbar usage --json`, `codexbar cost --json`, and `codexbar guard --json` with strict provenance tagging (`subscription_live` vs `local_counted` vs `unknown`/`stale`) rather than scraping private provider endpoints or fabricating quota numbers.
+4. **ADR-004 — Paid APIs disabled by default**: Provider resolution and automatic failover only route across subscription-backed and local providers unless the user explicitly opts in per provider.
+5. **ADR-005 — Protected security boundaries in Developer Studio**: "Improve DI Coding" executes in an isolated Git worktree and rejects autonomous modifications to authentication, credential storage, security policy, or permission enforcement modules.
+6. **ADR-006 — Ad-hoc local signing when Developer ID is absent**: Local Apple Silicon builds check Keychain for a valid Developer ID certificate and fall back cleanly to ad-hoc signing (`CSC_IDENTITY_AUTO_DISCOVERY=false`), documenting notarization status transparently.

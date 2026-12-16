@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as StudioRouteImport } from './routes/studio'
 import { Route as NewRouteImport } from './routes/new'
 import { Route as LauncherRouteImport } from './routes/launcher'
 import { Route as FeedRouteImport } from './routes/feed'
@@ -25,6 +26,11 @@ import { Route as BotsBotIdRouteImport } from './routes/bots.$botId'
 import { Route as AppsAppIdRouteImport } from './routes/apps.$appId'
 import { Route as AppsServerIdToolRouteImport } from './routes/apps.$serverId.$tool'
 
+const StudioRoute = StudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NewRoute = NewRouteImport.update({
   id: '/new',
   path: '/new',
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/feed': typeof FeedRoute
   '/launcher': typeof LauncherRoute
   '/new': typeof NewRoute
+  '/studio': typeof StudioRoute
   '/apps/$appId': typeof AppsAppIdRoute
   '/bots/$botId': typeof BotsBotIdRoute
   '/loops/$loopId': typeof LoopsLoopIdRoute
@@ -123,6 +130,7 @@ export interface FileRoutesByTo {
   '/feed': typeof FeedRoute
   '/launcher': typeof LauncherRoute
   '/new': typeof NewRoute
+  '/studio': typeof StudioRoute
   '/apps/$appId': typeof AppsAppIdRoute
   '/bots/$botId': typeof BotsBotIdRoute
   '/loops/$loopId': typeof LoopsLoopIdRoute
@@ -141,6 +149,7 @@ export interface FileRoutesById {
   '/feed': typeof FeedRoute
   '/launcher': typeof LauncherRoute
   '/new': typeof NewRoute
+  '/studio': typeof StudioRoute
   '/apps/$appId': typeof AppsAppIdRoute
   '/bots/$botId': typeof BotsBotIdRoute
   '/loops/$loopId': typeof LoopsLoopIdRoute
@@ -160,6 +169,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/launcher'
     | '/new'
+    | '/studio'
     | '/apps/$appId'
     | '/bots/$botId'
     | '/loops/$loopId'
@@ -177,6 +187,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/launcher'
     | '/new'
+    | '/studio'
     | '/apps/$appId'
     | '/bots/$botId'
     | '/loops/$loopId'
@@ -194,6 +205,7 @@ export interface FileRouteTypes {
     | '/feed'
     | '/launcher'
     | '/new'
+    | '/studio'
     | '/apps/$appId'
     | '/bots/$botId'
     | '/loops/$loopId'
@@ -212,6 +224,7 @@ export interface RootRouteChildren {
   FeedRoute: typeof FeedRoute
   LauncherRoute: typeof LauncherRoute
   NewRoute: typeof NewRoute
+  StudioRoute: typeof StudioRoute
   AppsAppIdRoute: typeof AppsAppIdRoute
   BotsBotIdRoute: typeof BotsBotIdRoute
   LoopsLoopIdRoute: typeof LoopsLoopIdRoute
@@ -227,6 +240,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/new': {
       id: '/new'
       path: '/new'
@@ -340,6 +360,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeedRoute: FeedRoute,
   LauncherRoute: LauncherRoute,
   NewRoute: NewRoute,
+  StudioRoute: StudioRoute,
   AppsAppIdRoute: AppsAppIdRoute,
   BotsBotIdRoute: BotsBotIdRoute,
   LoopsLoopIdRoute: LoopsLoopIdRoute,
