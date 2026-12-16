@@ -12,7 +12,7 @@ extraResources:
     to: bin
 mac:
   minimumSystemVersion: "13.0"
-  icon: src/assets/jaz-icon-1024.png
+  icon: build/icon.icns
   target:
     - target: dmg
       arch:
