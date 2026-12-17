@@ -110,17 +110,20 @@ type AutoFailover interface {
 	TryAutoFailover(ctx context.Context, session storage.Session, errText string, failed bool) (continuationPrompt, switchedTo, pausedReason string, handled bool)
 	Handover(ctx context.Context, session storage.Session, choice acp.SpawnRequest) (continuationPrompt string, err error)
 	TurnSucceeded(sessionID string)
+	// LimitApproaching is a handoff trigger for a turn that ended normally
+	// while its plan limit is nearly out (opt-in); empty when none.
+	LimitApproaching(session storage.Session) string
 }
 
 type Server struct {
-	Store            storage.Store
-	Cloud            CloudBridge
-	MachineStatus    func(string) (machinebridge.BridgeStatus, error)
-	Routes           Routes
-	ThreadRoutes     ThreadRoutes
-	PublicRoutes     PublicRoutes
-	ACP              ACPManager
-	AutoFailover     AutoFailover
+	Store         storage.Store
+	Cloud         CloudBridge
+	MachineStatus func(string) (machinebridge.BridgeStatus, error)
+	Routes        Routes
+	ThreadRoutes  ThreadRoutes
+	PublicRoutes  PublicRoutes
+	ACP           ACPManager
+	AutoFailover  AutoFailover
 	// TurnFinished, when set, observes every finished turn (DI services).
 	TurnFinished     func(sessionID string, failed bool)
 	ACPAdapters      ACPAdapterStatusReader

@@ -7,19 +7,40 @@ import (
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/failover"
+	"github.com/gluonfield/jaz/backend/internal/quota"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
 
 type autoFailoverHook struct {
 	store    storage.Store
 	failover *failover.Service
+	quota    limitSource
 }
 
-func newAutoFailoverHook(store storage.Store, fo *failover.Service) *autoFailoverHook {
+// limitSource is the cached plan-limit alert for a thread's agent.
+type limitSource interface {
+	CachedAlert(agent, modelProvider string) quota.AlertLevel
+}
+
+func newAutoFailoverHook(store storage.Store, fo *failover.Service, limits limitSource) *autoFailoverHook {
 	if store == nil || fo == nil {
 		return nil
 	}
-	return &autoFailoverHook{store: store, failover: fo}
+	return &autoFailoverHook{store: store, failover: fo, quota: limits}
+}
+
+// LimitApproaching returns a handoff trigger when proactive handoff is on and
+// the thread's provider is at the handoff level or worse; empty otherwise.
+func (h *autoFailoverHook) LimitApproaching(session storage.Session) string {
+	if !h.eligible(session) || h.quota == nil || !h.failover.Policy().ProactiveHandoff || session.RuntimeRef == nil {
+		return ""
+	}
+	agent := session.RuntimeRef.Agent
+	switch h.quota.CachedAlert(agent, session.ModelProvider) {
+	case quota.AlertHandoff, quota.AlertExhausted:
+		return "Plan limit approaching: " + agent + " session limit is at the handoff level, so this thread switches provider before it runs out."
+	}
+	return ""
 }
 
 // eligible reports whether the policy lets this thread switch provider on its own.

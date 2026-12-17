@@ -147,6 +147,10 @@ func (s *Server) failoverTrigger(session storage.Session, job acp.Job) string {
 			return job.Reply
 		}
 		s.AutoFailover.TurnSucceeded(job.ID)
+		// Switch between turns, never mid-turn, while the limit still holds.
+		if trigger := s.AutoFailover.LimitApproaching(session); trigger != "" {
+			return trigger
+		}
 	}
 	return ""
 }

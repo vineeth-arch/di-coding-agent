@@ -137,14 +137,18 @@ func DefaultAllowlist() DataBoundaryAllowlist {
 }
 
 type RoutingPolicy struct {
-	Mode              RoutingMode           `json:"mode"`
-	SubscriptionOnly  bool                  `json:"subscription_only"`
-	PaidAPIEnabled    bool                  `json:"paid_api_enabled"`
-	PreferredOrder    []string              `json:"preferred_order"`
-	TaskPreferences   map[string]string     `json:"task_preferences,omitempty"`
-	MaxHandoffsPerRun int                   `json:"max_handoffs_per_run"`
-	Stopped           bool                  `json:"stopped"`
-	Allowlist         DataBoundaryAllowlist `json:"allowlist"`
+	Mode              RoutingMode       `json:"mode"`
+	SubscriptionOnly  bool              `json:"subscription_only"`
+	PaidAPIEnabled    bool              `json:"paid_api_enabled"`
+	PreferredOrder    []string          `json:"preferred_order"`
+	TaskPreferences   map[string]string `json:"task_preferences,omitempty"`
+	MaxHandoffsPerRun int               `json:"max_handoffs_per_run"`
+	Stopped           bool              `json:"stopped"`
+	// ProactiveHandoff switches provider after a turn ends once the thread's
+	// plan limit reaches the handoff level, before it runs out mid-task. Off
+	// by default: it changes agents without a failure.
+	ProactiveHandoff bool                  `json:"proactive_handoff"`
+	Allowlist        DataBoundaryAllowlist `json:"allowlist"`
 }
 
 func DefaultPolicy() RoutingPolicy {

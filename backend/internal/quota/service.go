@@ -33,9 +33,58 @@ type Service struct {
 	localUsage LocalUsageSource
 	now        func() time.Time
 
-	mu        sync.RWMutex
-	cached    *DashboardSnapshot
-	cachedAt  time.Time
+	mu       sync.RWMutex
+	cached   *DashboardSnapshot
+	cachedAt time.Time
+
+	// Providers signed in beyond the fixed list, found with `--provider all`
+	// (slow, so it runs in the background at most every 30 minutes).
+	discoverMu   sync.Mutex
+	discovered   []string
+	discoveredAt time.Time
+	discovering  bool
+}
+
+const discoverEvery = 30 * time.Minute
+
+// tracked is the fixed provider list plus any discovered ones; a stale
+// discovery is refreshed in the background so a snapshot never waits on it.
+func (s *Service) tracked(now time.Time) []string {
+	s.discoverMu.Lock()
+	defer s.discoverMu.Unlock()
+	if !s.discovering && now.Sub(s.discoveredAt) > discoverEvery {
+		s.discovering = true
+		go s.discover()
+	}
+	out := slices.Clone(trackedSubscriptionProviders)
+	for _, id := range s.discovered {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (s *Service) discover() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	raw, err := s.runner.UsageJSON(ctx, "all")
+	var ids []string
+	if err == nil {
+		parsed, _ := parseUsagePayload(raw, s.now().UTC(), DefaultThresholds()) // only window presence matters
+		for _, p := range parsed {
+			if p.Session != nil || p.Weekly != nil {
+				ids = append(ids, p.Provider)
+			}
+		}
+	}
+	s.discoverMu.Lock()
+	defer s.discoverMu.Unlock()
+	s.discovering = false
+	s.discoveredAt = s.now().UTC()
+	if len(ids) > 0 { // a failed run keeps the last known list
+		s.discovered = ids
+	}
 }
 
 func NewService(runner Runner, store storage.SettingsStorage, localUsage LocalUsageSource) *Service {
@@ -105,6 +154,10 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) DashboardSnap
 
 	version, available := s.runner.Available()
 	byProvider := map[string]ProviderQuota{}
+	tracked := trackedSubscriptionProviders
+	if available {
+		tracked = s.tracked(now)
+	}
 
 	if available {
 		queryCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -112,7 +165,7 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) DashboardSnap
 
 		var wg sync.WaitGroup
 		var mapMu sync.Mutex
-		for _, id := range trackedSubscriptionProviders {
+		for _, id := range tracked {
 			wg.Add(1)
 			go func(providerID string) {
 				defer wg.Done()
@@ -145,7 +198,7 @@ func (s *Service) Snapshot(ctx context.Context, forceRefresh bool) DashboardSnap
 
 	s.mergeLocalUsage(byProvider, now)
 
-	for _, id := range trackedSubscriptionProviders {
+	for _, id := range tracked {
 		if _, ok := byProvider[id]; !ok {
 			byProvider[id] = ProviderQuota{
 				Provider:     id,
@@ -336,6 +389,23 @@ func minRemaining(windows ...*WindowQuota) (float64, bool) {
 		}
 	}
 	return minVal, found
+}
+
+// CachedAlert is the last snapshot's alert for an agent's provider, without
+// refreshing: turn completion must not wait on the CodexBar CLI.
+func (s *Service) CachedAlert(agent, modelProvider string) AlertLevel {
+	id := canonicalProviderForAgent(agent, modelProvider)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.cached == nil || id == "" {
+		return AlertUnknown
+	}
+	for _, p := range s.cached.Providers {
+		if p.Provider == id {
+			return p.Alert
+		}
+	}
+	return AlertUnknown
 }
 
 func canonicalProviderForAgent(agent, modelProvider string) string {

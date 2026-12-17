@@ -149,7 +149,7 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		ProvidersHub: ph,
 		Quota:        qs,
 		Failover:     fo,
-		AutoFailover: newAutoFailoverHook(deps.Store, fo),
+		AutoFailover: newAutoFailoverHook(deps.Store, fo, qs),
 		Registry:     reg,
 		DevStudio:    ds,
 		ACP:          deps.ACP,

@@ -369,6 +369,17 @@ function QuotaAndFailoverPanel({ onNotice }: { onNotice: (msg: string) => void }
                 onChange={(e) => savePolicyMut.mutate({ ...policy, subscription_only: e.target.checked })}
               />
             </label>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg px-3 py-2 text-[12px]">
+              <span className="flex flex-col">
+                <span>Switch before a limit runs out</span>
+                <span className="text-[11px] text-ink-3">After a turn ends at the handoff level, move the thread to the next provider.</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(policy.proactive_handoff)}
+                onChange={(e) => savePolicyMut.mutate({ ...policy, proactive_handoff: e.target.checked })}
+              />
+            </label>
           </div>
         </section>
       )}

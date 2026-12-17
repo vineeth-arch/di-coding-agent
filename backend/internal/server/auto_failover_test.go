@@ -76,6 +76,8 @@ func (a testAutoFailoverAdapter) ShouldAttempt(session storage.Session, text str
 
 func (a testAutoFailoverAdapter) TurnSucceeded(sessionID string) { a.failover.ResetHandoffs(sessionID) }
 
+func (a testAutoFailoverAdapter) LimitApproaching(storage.Session) string { return "" }
+
 func (a testAutoFailoverAdapter) Handover(context.Context, storage.Session, acp.SpawnRequest) (string, error) {
 	return "", nil
 }

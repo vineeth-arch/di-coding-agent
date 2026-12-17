@@ -75,3 +75,20 @@ test('shows live session and weekly limits for the session agent', async () => {
   expect(html).toContain('Resets in 5d 15h')
   quotaData = undefined
 })
+
+test('chip reads the lowest limit left; warnings fire once per crossing', async () => {
+  quotaData = {
+    codexbar_available: true,
+    providers: [{ provider: 'claude', alert: 'ok', session: { label: 'Session', remaining_percent: 87 }, weekly: { label: 'Weekly', remaining_percent: 18 } }],
+  }
+  const { lowestLeft, leftTone, limitWarning } = await import('./TokenStats')
+  expect(lowestLeft(quotaData.providers[0])).toBe(18)
+  expect(lowestLeft(undefined)).toBeUndefined()
+  expect([leftTone(80), leftTone(30), leftTone(10)]).toEqual(['bg-ok', 'bg-running', 'bg-danger'])
+  expect(limitWarning(undefined, 'notice')).toEqual({ warn: true, store: 'notice' })
+  expect(limitWarning('notice', 'notice')).toBeNull()
+  expect(limitWarning('notice', 'handoff')).toEqual({ warn: true, store: 'handoff' })
+  expect(limitWarning('handoff', 'ok')).toEqual({ warn: false, store: 'ok' })
+  expect(limitWarning('ok', 'unknown')).toBeNull()
+  quotaData = undefined
+})

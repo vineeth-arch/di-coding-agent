@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -140,5 +141,26 @@ func TestQuotaParsesPerModelExtraWindows(t *testing.T) {
 	}
 	if len(p.Extra) != 1 || p.Extra[0].Label != "Fable only" || *p.Extra[0].RemainingPercent != 80 {
 		t.Fatalf("extra windows wrong: %+v", p.Extra)
+	}
+}
+
+func TestQuotaDiscoversSignedInProvidersBeyondTheFixedList(t *testing.T) {
+	payload := `[{"provider":"gemini","usage":{"primary":{"usedPercent":40,"windowMinutes":300}}},
+		{"provider":"cursor","error":{"message":"not signed in"}}]`
+	svc := NewService(fakeRunner{available: true, version: "1", usageJSON: []byte(payload)}, &fakeSettingStore{}, nil)
+	svc.tracked(time.Now()) // kicks off discovery
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		svc.discoverMu.Lock()
+		done := !svc.discovering
+		svc.discoverMu.Unlock()
+		if done || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := svc.tracked(time.Now())
+	if !slices.Contains(got, "gemini") || slices.Contains(got, "cursor") || !slices.Contains(got, "claude") {
+		t.Fatalf("tracked = %v, want fixed list plus gemini, without cursor", got)
 	}
 }

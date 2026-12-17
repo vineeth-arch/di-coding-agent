@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChartNoAxesColumn } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Popover } from '@/components/ui/Popover'
+import { useToast } from '@/components/ui/toast'
 import { fetchDIQuota, type QuotaSnapshot, type QuotaWindow } from '@/lib/api/dicoding'
 import type { Session } from '@/lib/api/types'
 import { formatTokens } from '@/lib/format/tokens'
@@ -23,14 +24,18 @@ export function TokenStats({ session }: { session: Session }) {
   const total = usage ? totalUsageTokens(usage) : 0
   const context = usage?.context_tokens ?? 0
   const agent = session.runtime_ref?.agent?.trim().toLowerCase() ?? ''
-  // Live subscription limits (CodexBar); fetched only while the popover is open.
+  // Live subscription limits (CodexBar), polled while the window is in front
+  // so the titlebar chip and limit warnings stay current.
   const quotaQ = useQuery({
     queryKey: ['di-quota', 'titlebar'],
     queryFn: () => fetchDIQuota(false),
-    enabled: open && agent !== '',
+    enabled: agent !== '',
     staleTime: 30_000,
-    refetchInterval: open ? 60_000 : false,
+    refetchInterval: 60_000,
   })
+  const provider = agent ? quotaQ.data?.providers.find((item) => item.provider === (QUOTA_PROVIDER[agent] ?? agent)) : undefined
+  const lowest = lowestLeft(provider)
+  useLimitWarning(provider)
   const hasTokens = input + output + cached + cacheWrite + reasoning + total + context > 0
   if (!hasTokens && !agent) return null
 
@@ -42,14 +47,28 @@ export function TokenStats({ session }: { session: Session }) {
       onClose={() => setOpen(false)}
       placement="below"
       trigger={
-        <IconButton
-          size="sm"
-          title="Token usage"
-          aria-label="Token usage"
-          onClick={() => setOpen((value) => !value)}
-        >
-          <ChartNoAxesColumn size={15} />
-        </IconButton>
+        lowest === undefined ? (
+          <IconButton
+            size="sm"
+            title="Token usage"
+            aria-label="Token usage"
+            onClick={() => setOpen((value) => !value)}
+          >
+            <ChartNoAxesColumn size={15} />
+          </IconButton>
+        ) : (
+          <button
+            type="button"
+            title={`Token usage · lowest plan limit ${lowest}% left`}
+            aria-label={`Token usage, lowest plan limit ${lowest}% left`}
+            onClick={() => setOpen((value) => !value)}
+            className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-ink-2 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
+          >
+            <ChartNoAxesColumn size={15} />
+            <span className={`size-1.5 rounded-full ${leftTone(lowest)}`} aria-hidden />
+            <span className="font-mono text-[11px] tabular-nums">{lowest}%</span>
+          </button>
+        )
       }
     >
       <div className="flex min-w-[220px] flex-col gap-1 px-2 py-1.5">
@@ -144,10 +163,69 @@ function limitLabel(w: QuotaWindow): string {
   return w.label
 }
 
+const windowLeft = (w: QuotaWindow) => w.remaining_percent ?? (w.used_percent !== undefined ? 100 - w.used_percent : undefined)
+
+export const leftTone = (left: number | undefined) =>
+  left === undefined ? 'bg-ink-3' : left >= 50 ? 'bg-ok' : left >= 20 ? 'bg-running' : 'bg-danger'
+
+// Lowest "% left" across the provider's windows, for the titlebar chip.
+export function lowestLeft(p?: ProviderQuota): number | undefined {
+  const lefts = (p ? [p.session, p.weekly, ...(p.extra ?? [])] : [])
+    .filter((w): w is QuotaWindow => !!w)
+    .map(windowLeft)
+    .filter((v): v is number => v !== undefined)
+  return lefts.length ? Math.round(Math.min(...lefts)) : undefined
+}
+
+// Backend alert levels (thresholds editable in Studio), mildest first.
+const LEVELS = ['ok', 'notice', 'checkpoint', 'handoff', 'exhausted'] as const
+const LEVEL_TEXT: Record<string, string> = {
+  notice: 'is getting low',
+  checkpoint: 'is low — a good point to checkpoint',
+  handoff: 'is nearly out — consider handing off',
+  exhausted: 'is used up',
+}
+
+// Warn once per crossing into a worse level; a better level (a window reset)
+// is stored silently so the next drop warns again.
+export function limitWarning(prev: string | undefined, level: string): { warn: boolean; store: string } | null {
+  const now = LEVELS.indexOf(level as (typeof LEVELS)[number])
+  if (now < 0 || level === prev) return null
+  const before = LEVELS.indexOf((prev ?? 'ok') as (typeof LEVELS)[number])
+  return { warn: now > Math.max(before, 0), store: level }
+}
+
+const WARNED_KEY = 'dicoding.limitWarned.v1'
+
+function useLimitWarning(p?: ProviderQuota) {
+  const toast = useToast()
+  const provider = p?.provider
+  const level = p?.alert
+  useEffect(() => {
+    if (!provider || !level) return
+    let warned: Record<string, string>
+    try {
+      warned = JSON.parse(globalThis.localStorage?.getItem(WARNED_KEY) ?? '{}') ?? {}
+    } catch {
+      warned = {}
+    }
+    const step = limitWarning(warned[provider], level)
+    if (!step) return
+    // Shared storage across windows: the first window to see the crossing claims it.
+    globalThis.localStorage?.setItem(WARNED_KEY, JSON.stringify({ ...warned, [provider]: step.store }))
+    if (!step.warn) return
+    const message = `${provider[0].toUpperCase()}${provider.slice(1)} plan limit ${LEVEL_TEXT[level]}`
+    toast(message, level === 'notice' ? 'ok' : 'danger')
+    if (typeof Notification !== 'undefined' && Notification.permission !== 'denied') {
+      new Notification('Plan limit', { body: message })
+    }
+  }, [provider, level, toast])
+}
+
 function LimitRow({ window: w }: { window: QuotaWindow }) {
-  const left = w.remaining_percent ?? (w.used_percent !== undefined ? 100 - w.used_percent : undefined)
+  const left = windowLeft(w)
   const leftRounded = left === undefined ? undefined : Math.round(left)
-  const tone = left === undefined ? 'bg-ink-3' : left >= 50 ? 'bg-ok' : left >= 20 ? 'bg-running' : 'bg-danger'
+  const tone = leftTone(left)
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-baseline justify-between gap-4 text-[11px] leading-tight">
