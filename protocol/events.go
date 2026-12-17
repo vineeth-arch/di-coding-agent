@@ -122,7 +122,14 @@ type ProviderSubagentEvent struct {
 	ReasoningEffort string                 `json:"reasoning_effort,omitempty"`
 	StartedAtMs     int64                  `json:"started_at_ms,omitempty"`
 	CompletedAtMs   int64                  `json:"completed_at_ms,omitempty"`
+	// Steps counts the subagent's own tool calls; RecentSteps holds the latest
+	// titles, oldest first, capped at MaxSubagentSteps. Zero/empty reports no change.
+	Steps       int      `json:"steps,omitempty"`
+	RecentSteps []string `json:"recent_steps,omitempty"`
 }
+
+// MaxSubagentSteps caps ProviderSubagentEvent.RecentSteps.
+const MaxSubagentSteps = 50
 
 // ProviderSubagentStatus is where a provider's subagent stands: running, or
 // ended as completed, failed or cancelled. Empty reports no change.

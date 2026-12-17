@@ -580,9 +580,11 @@ export type ProviderSubagentEvent = {
   prompt?: string
   provider?: string
   reasoning_effort?: string
+  recent_steps?: Array<string>
   role?: string
   started_at_ms?: number
   status?: ProviderSubagentStatus
+  steps?: number
   summary?: string
   task?: string
   thread_id?: string

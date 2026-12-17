@@ -2053,6 +2053,12 @@
           "reasoning_effort": {
             "type": "string"
           },
+          "recent_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "role": {
             "type": "string"
           },
@@ -2061,6 +2067,9 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProviderSubagentStatus"
+          },
+          "steps": {
+            "type": "integer"
           },
           "summary": {
             "type": "string"
