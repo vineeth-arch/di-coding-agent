@@ -3,6 +3,9 @@ package server
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -43,5 +46,37 @@ func TestSessionActivityAndMarkdown(t *testing.T) {
 		w.Header().Get("Content-Disposition") != `inline; filename="My thread.md"` ||
 		!strings.Contains(w.Body.String(), "## Assistant") || !strings.Contains(w.Body.String(), "in progress") {
 		t.Fatalf("%v\n%s", w.Header(), w.Body)
+	}
+}
+
+func TestContextFiles(t *testing.T) {
+	home, proj := t.TempDir(), t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.WriteFile(filepath.Join(proj, "CLAUDE.md"), []byte("x"), 0o644))
+	must(os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("x"), 0o644))
+	must(os.MkdirAll(filepath.Join(proj, ".claude", "CLAUDE.md"), 0o755)) // directory, ignored
+	must(os.MkdirAll(filepath.Join(home, ".claude"), 0o755))
+	must(os.WriteFile(filepath.Join(home, ".claude", "CLAUDE.md"), []byte("x"), 0o644))
+	mem := filepath.Join(home, ".claude", "projects", nonAlnum.ReplaceAllString(proj, "-"), "memory")
+	must(os.MkdirAll(mem, 0o755))
+	must(os.WriteFile(filepath.Join(mem, "MEMORY.md"), []byte("x"), 0o644))
+
+	got := contextFiles(home, []string{proj, proj, filepath.Join(proj, "missing"), "", "relative"})
+	want := []threads.ContextFile{
+		{Path: filepath.Join(proj, "CLAUDE.md"), Source: "project"},
+		{Path: filepath.Join(proj, "AGENTS.md"), Source: "project"},
+		{Path: filepath.Join(home, ".claude", "CLAUDE.md"), Source: "user"},
+		{Path: filepath.Join(mem, "MEMORY.md"), Source: "memory"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
+	}
+	if got := contextFiles(home, nil); got == nil || len(got) != 1 {
+		t.Fatalf("no dirs: %+v", got)
 	}
 }

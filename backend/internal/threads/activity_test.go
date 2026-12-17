@@ -1,6 +1,10 @@
 package threads
 
 import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,5 +54,56 @@ func TestBuildActivityPlansAndUses(t *testing.T) {
 	}
 	if e := BuildActivity(nil, nil); e.Plans == nil || e.Plugins == nil || e.Tools == nil {
 		t.Fatal("nil arrays")
+	}
+}
+
+func TestSessionActivityFixtureKeys(t *testing.T) {
+	raw, err := os.ReadFile("testdata/session_activity.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a SessionActivity
+	if err := json.Unmarshal(raw, &a); err != nil {
+		t.Fatal(err)
+	}
+	var want, got map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &want)
+	out, _ := json.Marshal(a)
+	_ = json.Unmarshal(out, &got)
+	for k := range want {
+		if _, ok := got[k]; !ok {
+			t.Errorf("fixture key %q lost on round trip", k)
+		}
+	}
+}
+
+func TestBuildActivityEmptyFilesAreArrays(t *testing.T) {
+	out, _ := json.Marshal(BuildActivity(nil, nil))
+	for _, k := range []string{`"files_read":[]`, `"context_files":[]`} {
+		if !strings.Contains(string(out), k) {
+			t.Errorf("missing %s in %s", k, out)
+		}
+	}
+}
+
+func TestBuildActivityFilesRead(t *testing.T) {
+	tool := func(name, in string) storage.Block {
+		return storage.Block{Type: storage.BlockTypeTool, Name: name, InputJSON: in}
+	}
+	records := []storage.Message{{Blocks: []storage.Block{
+		tool("Read", `{"file_path":" /a.go "}`),
+		tool("Read", `{"file_path":"/a.go"}`),
+		tool("read_file", `{"path":"/b.go"}`),
+		tool("Read", `{"file_path":"  "}`),
+		tool("Read", `{}`),
+		tool("Read", `not json`),
+		tool("mcp__fs__read_text_file", `{"path":"/c.go"}`),
+		tool("mcp__fs__write_file", `{"path":"/d.go"}`),
+		tool("Edit", `{"file_path":"/e.go"}`),
+	}}}
+	got := BuildActivity(records, nil).FilesRead
+	want := []ActivityFile{{"/a.go", 2}, {"/b.go", 1}, {"/c.go", 1}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v want %+v", got, want)
 	}
 }

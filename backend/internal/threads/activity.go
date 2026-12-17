@@ -18,6 +18,8 @@ type SessionActivity struct {
 	Plans          []ActivityPlan `json:"plans"`
 	Plugins        []ActivityUse  `json:"plugins"`
 	Tools          []ActivityUse  `json:"tools"`
+	FilesRead      []ActivityFile `json:"files_read"`
+	ContextFiles   []ContextFile  `json:"context_files"`
 	StoppedReason  string         `json:"stopped_reason,omitempty"`
 	PlansCompacted bool           `json:"plans_compacted,omitempty"`
 }
@@ -31,6 +33,21 @@ type ActivityPlan struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// ActivityFile is a file the agent read and how many times.
+type ActivityFile struct {
+	Path  string `json:"path"`
+	Count int    `json:"count"`
+}
+
+// ContextFile is an instruction or memory file present for the thread.
+// Source is "project", "user" or "memory".
+type ContextFile struct {
+	Path   string `json:"path"`
+	Source string `json:"source"`
+}
+
+const maxFilesRead = 200
+
 type ActivityUse struct {
 	Name   string `json:"name"`
 	Kind   string `json:"kind"` // tool | skill | mcp
@@ -41,9 +58,10 @@ type ActivityUse struct {
 // BuildActivity derives plans, plugins and tools from every record and event.
 // The stored tool blocks carry no error flag, so Failed stays 0.
 func BuildActivity(records []storage.Message, events []sessionevents.Event) SessionActivity {
-	a := SessionActivity{Plans: []ActivityPlan{}, Plugins: []ActivityUse{}, Tools: []ActivityUse{}}
+	a := SessionActivity{Plans: []ActivityPlan{}, Plugins: []ActivityUse{}, Tools: []ActivityUse{}, FilesRead: []ActivityFile{}, ContextFiles: []ContextFile{}}
 	plans := map[string]ActivityPlan{}
 	tools, plugins := map[string]*ActivityUse{}, map[string]*ActivityUse{}
+	reads := map[string]int{}
 	bump := func(m map[string]*ActivityUse, name, kind string) {
 		if m[name] == nil {
 			m[name] = &ActivityUse{Name: name, Kind: kind}
@@ -63,6 +81,11 @@ func BuildActivity(records []storage.Message, events []sessionevents.Event) Sess
 		}
 		if plugin != "" {
 			bump(plugins, plugin, pkind)
+		}
+		// collectToolUses merges stored blocks with ACP event tool calls, so
+		// reads made by ACP agents are counted too.
+		if p := readPath(b); p != "" {
+			reads[p]++
 		}
 		if title, entries := toolPlan(b); len(entries) > 0 {
 			plans[title] = newPlan("tool-"+b.ID, title, entries, u.at)
@@ -109,7 +132,43 @@ func BuildActivity(records []storage.Message, events []sessionevents.Event) Sess
 		return a.Plans[i].ID > a.Plans[j].ID
 	})
 	a.Tools, a.Plugins = sortedUses(tools), sortedUses(plugins)
+	for p, n := range reads {
+		a.FilesRead = append(a.FilesRead, ActivityFile{Path: p, Count: n})
+	}
+	sort.Slice(a.FilesRead, func(i, j int) bool {
+		if a.FilesRead[i].Count != a.FilesRead[j].Count {
+			return a.FilesRead[i].Count > a.FilesRead[j].Count
+		}
+		return a.FilesRead[i].Path < a.FilesRead[j].Path
+	})
+	if len(a.FilesRead) > maxFilesRead {
+		a.FilesRead = a.FilesRead[:maxFilesRead]
+	}
 	return a
+}
+
+// readPath returns the file a read-style tool block opened, or "".
+func readPath(b storage.Block) string {
+	name := strings.TrimSpace(b.Name)
+	isRead := name == "Read" || name == "read_file" || name == "view_file"
+	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
+		_, fn, _ := strings.Cut(rest, "__")
+		isRead = strings.HasPrefix(fn, "read")
+	}
+	if !isRead {
+		return ""
+	}
+	var in struct {
+		FilePath string `json:"file_path"`
+		Path     string `json:"path"`
+	}
+	if json.Unmarshal([]byte(b.InputJSON), &in) != nil {
+		return ""
+	}
+	if p := strings.TrimSpace(in.FilePath); p != "" {
+		return p
+	}
+	return strings.TrimSpace(in.Path)
 }
 
 func sortedUses(m map[string]*ActivityUse) []ActivityUse {
