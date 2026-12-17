@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"testing"
 	"time"
 
@@ -54,7 +55,7 @@ func TestProviderSubagentPluralMetadata(t *testing.T) {
 		t.Fatalf("subagents = %#v", got)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Fatalf("subagents[%d] = %#v, want %#v", i, got[i], want[i])
 		}
 	}
