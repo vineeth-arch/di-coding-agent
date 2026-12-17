@@ -69,6 +69,15 @@ func eventToolUse(tc sessionevents.ACPToolCall, eventAt time.Time) toolUse {
 			input = tc.Title
 		}
 	}
+	if name == "" && tc.Kind == "read" {
+		// ACP reads often carry only a title ("Read src/x.go") and a location.
+		name = "Read"
+		if len(tc.Locations) > 0 && tc.Locations[0].Path != "" && !strings.Contains(input, `"file_path"`) && !strings.Contains(input, `"path"`) {
+			if raw, err := json.Marshal(map[string]string{"file_path": tc.Locations[0].Path}); err == nil {
+				input = string(raw)
+			}
+		}
+	}
 	if name == "" {
 		name = tc.Title
 	}

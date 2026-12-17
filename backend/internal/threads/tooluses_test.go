@@ -56,3 +56,32 @@ func TestActivityAndMarkdownUseEventToolCalls(t *testing.T) {
 		t.Errorf("tool call should render once with its input:\n%s", md)
 	}
 }
+
+// Review fixes: ACP reads without a tool name, verb titles vs connectors, duplicate plans.
+func TestActivityACPReadsTitlesAndPlanDedupe(t *testing.T) {
+	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	todos := []any{map[string]any{"content": "Fix causes", "status": "pending"}}
+	ev := sessionevents.Event{Seq: 1, At: t0, ACP: &sessionevents.ACPEvent{
+		ToolCalls: []sessionevents.ACPToolCall{
+			{ID: "r1", Kind: "read", Title: "Read src/main.go", Locations: []protocol.ACPToolLocation{{Path: "/repo/src/main.go"}}, Status: "completed", StartedAt: t0},
+			{ID: "e1", Title: "Edit: main.go", Status: "completed", StartedAt: t0},
+			{ID: "m1", Title: "github: list_issues", Status: "completed", StartedAt: t0},
+			{ID: "p1", ToolName: "TodoWrite", RawInput: map[string]any{"todos": todos}, Status: "completed", StartedAt: t0},
+		},
+		Plan: []sessionevents.PlanEntry{{Content: "Fix causes", Status: "pending"}},
+	}}
+	a := BuildActivity(nil, []sessionevents.Event{ev})
+	if len(a.FilesRead) != 1 || a.FilesRead[0].Path != "/repo/src/main.go" {
+		t.Fatalf("files_read = %+v", a.FilesRead)
+	}
+	var plugins []string
+	for _, p := range a.Plugins {
+		plugins = append(plugins, p.Name)
+	}
+	if strings.Join(plugins, ",") != "github" {
+		t.Fatalf("plugins = %v, want only github", plugins)
+	}
+	if len(a.Plans) != 1 {
+		t.Fatalf("plans = %+v, want one deduped plan", a.Plans)
+	}
+}

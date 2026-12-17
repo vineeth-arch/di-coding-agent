@@ -122,6 +122,15 @@ func BuildActivity(records []storage.Message, events []sessionevents.Event) Sess
 			}
 		}
 	}
+	// ACP agents emit both a TodoWrite call and a plan event for the same list; keep one.
+	if ev, ok := plans["Plan"]; ok {
+		for key, p := range plans {
+			if key != "Plan" && planSignature(p.Markdown) == planSignature(ev.Markdown) {
+				delete(plans, "Plan")
+				break
+			}
+		}
+	}
 	for _, p := range plans {
 		a.Plans = append(a.Plans, p)
 	}
@@ -145,6 +154,21 @@ func BuildActivity(records []storage.Message, events []sessionevents.Event) Sess
 		a.FilesRead = a.FilesRead[:maxFilesRead]
 	}
 	return a
+}
+
+// planSignature is a plan's step text without checkbox state, for de-duplication.
+func planSignature(md string) string {
+	var steps []string
+	for _, line := range strings.Split(md, "\n") {
+		line = strings.TrimSpace(line)
+		for _, box := range []string{"- [x] ", "- [X] ", "- [ ] ", "- [~] "} {
+			line = strings.TrimPrefix(line, box)
+		}
+		if line != "" {
+			steps = append(steps, line)
+		}
+	}
+	return strings.Join(steps, "\n")
 }
 
 // readPath returns the file a read-style tool block opened, or "".
@@ -212,7 +236,9 @@ func NormalizeTool(name, inputJSON string) (tool, plugin, pluginKind string) {
 		return "Subagent", "", "" // Codex subagent lifecycle markers (started, interacted, …)
 	}
 	// Title-style names: "server: tool" is an MCP call (Codex), else keep the verb.
-	if server, fn, ok := strings.Cut(name, ": "); ok && server != "" && fn != "" && !strings.ContainsAny(server, " /") && !strings.ContainsAny(fn, " /") {
+	// Codex MCP titles use a lowercase server id and a dotless tool ("github: list_issues");
+	// verb titles like "Edit: main.go" or "Search: foo" must not become connectors.
+	if server, fn, ok := strings.Cut(name, ": "); ok && server != "" && fn != "" && !strings.ContainsAny(server, " /") && !strings.ContainsAny(fn, " /.") && server == strings.ToLower(server) {
 		return clip(server+"/"+fn, 40), clip(server, 40), "mcp"
 	}
 	if f := strings.Fields(name); len(f) > 0 {
