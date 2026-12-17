@@ -5,17 +5,18 @@ import { Popover } from '@/components/ui/Popover'
 import { SidePanelControl } from '@/components/session/SidePanelControl'
 import type { useSidePanelState } from '@/components/session/SidePanelState'
 import { SidePanelTabs } from '@/components/session/SidePanelTabs'
+import { EnvironmentPopover } from '@/components/session/EnvironmentPopover'
 import { TokenStats } from '@/components/session/TokenStats'
 import { CloudThreadControls } from '@/components/session/CloudThreadControls'
 import { ThreadShareButton } from '@/components/share/ThreadShareButton'
 import { ThreadModelPicker } from '@/components/session/ThreadModelPicker'
-import type { PluginView, Session } from '@/lib/api/types'
+import type { ChatMessage, PluginView, Session, SessionEvent } from '@/lib/api/types'
 import { useTitlebarActions, useTitlebarSlot } from '@/lib/titlebar'
 
 // An owner's titlebar identity, given whether the Overview panel is open and how to toggle it.
 export type TitlebarHeader = (details: { open: boolean; onToggle: () => void }) => ReactNode
 
-export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, header, overviewLabel, pluginViews, swarmAvailable, running }: {
+export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, header, overviewLabel, pluginViews, swarmAvailable, running, messages, events }: {
   session: Session
   isMobile: boolean
   panel: ReturnType<typeof useSidePanelState>
@@ -25,8 +26,11 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
   pluginViews?: PluginView[]
   swarmAvailable?: boolean
   running?: boolean
+  // Thread content for the Environment popover's Outputs; hidden when absent.
+  messages?: ChatMessage[]
+  events?: SessionEvent[]
 }) {
-  const { open, mode, tabs, activeTab, selectTab, reorderTabs, closeTab, addTab, openDiff, openView, duplicateTab, toggleMode } = panel
+  const { open, mode, tabs, activeTab, selectTab, reorderTabs, closeTab, addTab, openDiff, openView, openFile, duplicateTab, toggleMode } = panel
   const activeId = activeTab?.id
   const [viewsOpen, setViewsOpen] = useState(false)
   const openOverview = useMemo(
@@ -51,9 +55,10 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
     }}>{view.title}</button>)}</div></Popover> : null
     const swarm = swarmAvailable ? <IconButton size="sm" aria-label="Swarm overview" title="Swarm overview" aria-pressed={open && mode === 'tabs' && activeId === 'swarm'} onClick={() => addTab('swarm')}><Network size={15} /></IconButton> : null
     const share = <ThreadShareButton id={session.id} ownerUserId={session.owner_user_id} changedAt={session.updated_at} />
+    const environment = <EnvironmentPopover session={session} messages={messages} events={events} onOpenDiff={openDiff} onAddTab={addTab} onOpenFile={openFile} />
     const control = <SidePanelControl open={open} mode={mode} overviewLabel={overviewLabel} onToggle={toggleMode} />
     if (!isMobile) {
-      return <div className="flex items-center gap-1">{share}{views}{swarm}{open ? null : control}</div>
+      return <div className="flex items-center gap-1">{environment}{share}{views}{swarm}{open ? null : control}</div>
     }
     return (
       <div className="flex min-w-0 items-center gap-1" style={{ width: open && mode === 'tabs' ? '100%' : undefined }}>
@@ -67,13 +72,14 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
           onAdd={addTab}
           onDuplicate={duplicateTab}
         /> : null}
+        {environment}
         {share}
         {views}
         {swarm}
         {control}
       </div>
     )
-  }, [session.id, session.owner_user_id, session.updated_at, pluginViews, swarmAvailable, viewsOpen, openView, open, mode, isMobile, tabs, activeId, sideChatAvailable, overviewLabel, selectTab, reorderTabs, closeTab, addTab, duplicateTab, toggleMode])
+  }, [session, messages, events, openFile, openDiff, pluginViews, swarmAvailable, viewsOpen, openView, open, mode, isMobile, tabs, activeId, sideChatAvailable, overviewLabel, selectTab, reorderTabs, closeTab, addTab, duplicateTab, toggleMode])
   useTitlebarActions(actions)
   return null
 }
