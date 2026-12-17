@@ -1,93 +1,200 @@
-# Design Insaeit Agent
+<div align="center">
 
-A unified, local-first macOS Apple Silicon application built as a modular fork of [`gluonfield/jaz`](https://github.com/gluonfield/jaz) (`v0.0.323`), engineered for cross-provider coding continuity, live subscription quota tracking, safe automatic failover, universal skill/plugin management, isolated multi-agent workflows, and self-modification inside Developer Studio.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.svg">
+  <img src="docs/readme/hero-light.svg" alt="Design Insaeit Agent: every coding agent you pay for, in one local thread" width="100%">
+</picture>
 
-- **Application**: `Design Insaeit Agent.app` (`com.designinsaeit.dicoding`)
-- **Isolated Data Root**: `~/.dicoding` (overrides: `DICODING_HOME`)
-- **Isolated Loopback Backend**: `http://127.0.0.1:5399` (overrides: `DICODING_ADDR`)
-- **macOS Keychain Service**: `com.designinsaeit.dicoding.master-key`
+<br>
+<br>
 
-> Existing `/Applications/Jaz.app` (`~/.jaz`, port `5299`) remains completely untouched.
+[![Release](https://img.shields.io/github/v/release/vineeth-arch/di-coding-agent?style=flat-square&color=eb6c36&label=release)](https://github.com/vineeth-arch/di-coding-agent/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/vineeth-arch/di-coding-agent/total?style=flat-square&color=4f5d75)](https://github.com/vineeth-arch/di-coding-agent/releases)
+[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-2d3142?style=flat-square&logo=apple)](#install)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2e5aa8?style=flat-square)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/vineeth-arch/di-coding-agent?style=flat-square&color=eb6c36)](https://github.com/vineeth-arch/di-coding-agent/stargazers)
 
----
+**[Download for Mac](https://github.com/vineeth-arch/di-coding-agent/releases/latest)** &nbsp;·&nbsp;
+[Features](#what-you-get) &nbsp;·&nbsp;
+[How it works](#how-it-works) &nbsp;·&nbsp;
+[Install](#install) &nbsp;·&nbsp;
+[Build from source](#build-from-source)
 
-## Launch Instructions
-
-### Run Packaged Application
-Open:
-```bash
-open "frontend/dist/mac-arm64/Design Insaeit Agent.app"
-```
-Or install/update from the latest versioned DMG at `frontend/dist/Design Insaeit Agent-<version>-arm64.dmg`.
-Every build via `./scripts/build-macos.sh` automatically increments the patch version (`0.1.0` → `0.1.1` → `0.1.2`…) while keeping the app name (`Design Insaeit Agent.app`), bundle ID (`com.designinsaeit.dicoding`), and data directories (`~/.dicoding`, `~/Library/Application Support/Design Insaeit Agent`) constant so macOS replaces the app in place without resetting settings or history.
-
-### Run in Development Mode
-```bash
-./scripts/dev.sh
-```
-
-### Rebuild Locally
-```bash
-./scripts/bootstrap.sh
-./scripts/build-macos.sh
-```
+</div>
 
 ---
 
-## Upstream Update & Rollback Workflow
+You pay for Claude. You pay for ChatGPT. Maybe Gemini too. Each one ships its own coding agent, its own terminal, its own memory, and its own usage limit that runs out at the worst moment.
 
-Automatic upstream updates are disabled (`electron-updater` and `jaz update` will never overwrite Design Insaeit Agent).
+**Design Insaeit Agent puts all of them in one desktop app.** Claude Code, Codex, Antigravity, Grok and local models share the same threads, the same skills and the same project context. When one hits its limit, the work moves to the next without losing the plan, the diff or the conversation. Everything runs on your Mac, on a loopback port, with your data in a folder you own.
 
-Check upstream changes (dry-run):
+<br>
+
+## What you get
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### One window, every agent
+Run Claude Code, OpenAI Codex, Google Antigravity, xAI Grok and local models (Ollama, LM Studio, MLX, OpenCode) side by side. You sign in with your own subscriptions. Paid API calls stay off until you turn them on.
+
+</td>
+<td width="50%" valign="top">
+
+### Limits you can see coming
+Live subscription quota for each provider, with reset countdowns and alerts at 25%, 15% and 10%. Powered by [CodexBar](https://github.com/steipete/CodexBar). It shows `Unknown` instead of making up a number.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Failover that keeps your work
+When a provider runs dry, a safe handoff moves the transcript, plan and diff to the next agent. Duplicate actions are blocked and loops are guarded. The thread just keeps going.
+
+</td>
+<td valign="top">
+
+### "In this chat," at a glance
+A resizable side panel shows to-do progress ("2 of 5"), connectors, auto-loaded context files, files read, skills, and a live view of every subagent with its current step.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Your skills, everywhere
+Imports skills and MCP servers from `~/.claude`, `~/.codex`, `~/.gemini`, `~/.agents` and OpenCode into one registry without touching the originals. Every import is snapshotted and can be rolled back.
+
+</td>
+<td valign="top">
+
+### Environment in one click
+Working folders, git branch, instruction and memory files, connectors that need re-auth, outputs, and the `+added −deleted` change count, all in one popover.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Drive it from your phone
+A responsive web client over your own Tailscale network. Start a task at your desk and check on it from the sofa.
+
+</td>
+<td valign="top">
+
+### Updates itself
+New releases install from this repo's GitHub Releases: download, verify, swap, relaunch. Upstream builds can never overwrite it.
+
+</td>
+</tr>
+</table>
+
+Also from [Jaz](https://github.com/gluonfield/jaz), the open-source foundation: isolated git worktrees for parallel agents, swarms, canvas pages, boards, long-term memory, chat bots, voice and native computer use.
+
+<br>
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/architecture-dark.svg">
+  <img src="docs/readme/architecture-light.svg" alt="Architecture: desktop and phone clients talk to one local Go backend, which drives every agent CLI and keeps threads and quota on disk" width="100%">
+</picture>
+
+A single Go backend runs on `127.0.0.1:5399` and speaks the [Agent Client Protocol](https://agentclientprotocol.com) to each agent's own CLI, so you keep each vendor's native sign-in. Threads live in `~/.dicoding`, secrets live in the macOS Keychain, and nothing listens on a public interface unless you expose it yourself.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/failover-dark.svg">
+  <img src="docs/readme/failover-light.svg" alt="Failover: quota is watched; when the limit is hit, a safe handoff moves transcript, plan and diff to Codex, which continues the same thread" width="100%">
+</picture>
+
+<br>
+
+## Why not just use the terminals?
+
+| | Separate agent CLIs | Design Insaeit Agent |
+|---|---|---|
+| Switching providers | Copy-paste context by hand | One thread, automatic handoff |
+| Usage limits | Find out when it fails | Live quota with early warnings |
+| Skills and MCP servers | Configured once per tool | One registry, shared by all |
+| Parallel work | Juggle terminals and branches | Isolated worktrees, live subagent view |
+| Your data | Spread across vendors | Local, in `~/.dicoding` |
+
+<br>
+
+## Install
+
+**Requirements:** macOS 13 or later on Apple Silicon, plus at least one agent CLI you're signed in to (for example [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex)). [CodexBar](https://github.com/steipete/CodexBar) is optional and powers live quota.
+
+1. Download the latest `.dmg` from **[Releases](https://github.com/vineeth-arch/di-coding-agent/releases/latest)**.
+2. Drag **Design Insaeit Agent** into Applications.
+3. The app isn't signed with an Apple Developer ID yet, so macOS will block the first launch. Clear the quarantine flag once:
+
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/Design Insaeit Agent.app"
+   ```
+
+   Or right-click the app in Finder and choose **Open**.
+
+After that, the app updates itself whenever a new release is published.
+
+<br>
+
+## Build from source
+
 ```bash
-./scripts/upstream-sync.sh upstream/main
+git clone https://github.com/vineeth-arch/di-coding-agent.git
+cd di-coding-agent
+./scripts/bootstrap.sh      # Go, Bun and native dependencies
+./scripts/dev.sh            # run in development mode
+./scripts/build-macos.sh    # build frontend/dist/Design Insaeit Agent-<version>-arm64.dmg
 ```
 
-Create an isolated candidate branch, merge upstream, run tests, and build:
-```bash
-./scripts/upstream-sync.sh upstream/main --apply
-```
+| Path | What lives there |
+|---|---|
+| `backend/` | Go server: agents (ACP), quota, failover, registry, Dev Studio |
+| `frontend/` | Electron + React 19 desktop app and the mobile web build |
+| `protocol/` | Shared wire types; regenerate with `go run ./cmd/protocolgen` |
+| `~/.dicoding` | Your threads, settings and registry (override with `DICODING_HOME`) |
 
-Rollback to a prior state:
-```bash
-git checkout main
-git branch -D upstream-sync-<timestamp>
-```
+Tests: `cd backend && go test ./...` and `cd frontend && bun run typecheck && bun test`.
 
----
+<details>
+<summary><b>Configuration and troubleshooting</b></summary>
 
-## Configuration Backup & Restore
+<br>
 
-- Registry imports automatically snapshot `~/.dicoding/canonical` into `~/.dicoding/backups/registry/<backup_id>/` before writing.
-- Rollback via UI (**Design Insaeit Agent Studio > Skills & MCP Registry > Rollback**) or API:
-  `POST /v1/di/registry/backups/{id}/rollback`
-- Full local state backup: archive `~/.dicoding/` and `~/Library/Application Support/Design Insaeit Agent/`.
+- **Port `5399` already in use:** set `DICODING_ADDR=127.0.0.1:5499` before launching.
+- **Quota shows `Unknown`:** install CodexBar and sign in for that provider (`codexbar usage --format json --provider <name>`).
+- **Back up everything:** archive `~/.dicoding/` and `~/Library/Application Support/Design Insaeit Agent/`.
+- **Roll back a skills import:** in the app, go to Studio → Skills & MCP Registry → Rollback, or call `POST /v1/di/registry/backups/{id}/rollback`.
+- **Phone access:** build the web client with `bun run build:web`, then serve it over a trusted VPN such as Tailscale. Never expose it to the open internet.
+- **Pull in upstream Jaz changes safely:** `./scripts/upstream-sync.sh upstream/main` (dry run), then add `--apply` to merge on a candidate branch with tests.
 
----
+</details>
 
-## Mobile Remote Control (iPhone & Android)
+<br>
 
-1. Design Insaeit Agent preserves `jaz-ios` REST/SSE/push contracts on `127.0.0.1:5399` (localhost-bound by default).
-2. A responsive mobile web build is produced at `frontend/dist-web/` (`bun run build:web`).
-3. For phone/Android access over a trusted VPN (e.g. Tailscale), pass `--public-url` and `--allowed-origins` explicitly; never expose unauthenticated terminal access to the public internet.
-4. Note: Mac-hosted execution requires the MacBook Air to remain awake and network-connected.
+## Contributing
 
----
+Issues and pull requests are welcome. Good first stops are [`ARCHITECTURE.md`](ARCHITECTURE.md) for how the pieces fit and [`SECURITY.md`](SECURITY.md) for the boundaries agents must never cross. If this saves you from one more copy-paste between agents, a ⭐ helps other people find it.
 
-## Troubleshooting
+<div align="center">
 
-- **Port `5399` already in use**: Set `DICODING_ADDR=127.0.0.1:5499` before launching `./scripts/dev.sh` or the backend binary.
-- **Quota shows `Unknown`**: Ensure `codexbar` is installed and signed in for the target provider (`codexbar usage --format json --provider <name>`). Design Insaeit Agent never fabricates missing quota values.
-- **Unsigned/Ad-hoc macOS Gatekeeper warning**: Local builds without an Apple Developer ID certificate are ad-hoc signed. Open via Finder right-click -> Open, or inspect `SECURITY.md` and code-signing notes in `TEST_REPORT.md`.
+<br>
 
----
+<a href="https://star-history.com/#vineeth-arch/di-coding-agent&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=vineeth-arch/di-coding-agent&type=Date&theme=dark">
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=vineeth-arch/di-coding-agent&type=Date" width="600">
+  </picture>
+</a>
 
-## Extending Design Insaeit Agent with Codex or Claude Code
+</div>
 
-1. Open **Developer Studio** inside the app (`/studio`) or create a new Git worktree:
-   `git worktree add ../di-coding-feat -b feat/my-change`
-2. Backend modules live in `backend/internal/{providershub,quota,failover,registry,devstudio}` with HTTP handlers in `backend/internal/httpapi/*` wired via `backend/internal/app/dicoding.go`.
-3. Frontend Studio routes live in `frontend/src/renderer/src/routes/studio.tsx` and `frontend/src/renderer/src/lib/api/dicoding.ts`.
-4. Verify before merging:
-   - `cd backend && go test ./internal/providershub/... ./internal/quota/... ./internal/failover/... ./internal/registry/... ./internal/devstudio/... ./internal/app/...`
-   - `cd frontend && bun run typecheck && bun run build:bundle`
+<br>
+
+## License
+
+Changes in this repository are released under the [MIT License](LICENSE). Design Insaeit Agent is a fork of [Jaz](https://github.com/gluonfield/jaz) by gluonfield; code that comes from Jaz stays under the [Apache License 2.0](LICENSE-APACHE). See [`NOTICE`](NOTICE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
