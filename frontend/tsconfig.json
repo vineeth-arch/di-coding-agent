@@ -3,6 +3,7 @@
     "paths": {
       "@shared/*": ["./src/shared/*"],
       "@main/*": ["./src/main/*"],
+      "@preload/*": ["./src/preload/*"],
       "@/*": ["./src/renderer/src/*"]
     }
   },

@@ -9,14 +9,15 @@ export default defineConfig(({ mode }) => ({
     outDir: resolve('dist-web'),
     emptyOutDir: true,
   },
+  preview: { allowedHosts: ['.ts.net'] },
   server: {
     port: Number(process.env.WEB_RENDERER_PORT ?? 5181),
     strictPort: true,
     proxy: {
-      '/health': 'http://127.0.0.1:5299',
-      '/jazmem': 'http://127.0.0.1:5299',
-      '/mcp': 'http://127.0.0.1:5299',
-      '/v1': 'http://127.0.0.1:5299',
+      '/health': 'http://127.0.0.1:5399',
+      '/jazmem': 'http://127.0.0.1:5399',
+      '/mcp': 'http://127.0.0.1:5399',
+      '/v1': 'http://127.0.0.1:5399',
     },
   },
 }))
