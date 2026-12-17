@@ -131,7 +131,7 @@ export function EnvironmentPopover({ session, messages, events, onOpenDiff, onAd
         {model.changes ? <Row label="Changes" onClick={() => {
           close()
           onOpenDiff('')
-        }} hint={<span className="tabular-nums"><span className="text-success">+{model.changes.added}</span> <span className="text-danger">{'−'}{model.changes.deleted}</span></span>} /> : null}
+        }} hint={<span className="tabular-nums"><span className="text-ok">+{model.changes.added}</span> <span className="text-danger">{'−'}{model.changes.deleted}</span></span>} /> : null}
       </div>
     </Popover>
   )
