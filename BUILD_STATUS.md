@@ -36,3 +36,9 @@
 - v0.1.6/v0.1.7 DMGs shipped an unsigned bundle (no `Contents/_CodeSignature`; main binary still the linker-signed `Electron` stub). With a custom `mac.sign` hook, `CSC_IDENTITY_AUTO_DISCOVERY=false` makes electron-builder skip signing silently, and quarantined downloads report "damaged".
 - `scripts/build-macos.sh` now ad-hoc signs (`mac.identity=-`, hardened runtime off since ad-hoc has no Team ID for library validation) and fails the build unless `codesign --verify --deep --strict` passes.
 - Ad-hoc still needs `xattr -dr com.apple.quarantine` or Settings → Privacy & Security → Open Anyway on download; only Developer ID + notarization removes that.
+
+## 2026-12-17 — Developer ID signing + notarization in Release CI
+- macOS job fails in seconds if `APPLE_CERTIFICATE_P12_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_API_KEY_P8_BASE64` (secrets) or `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` (variables) are missing.
+- After packaging it requires a strict `codesign` pass, a `Developer ID Application` authority, a stapled ticket and `spctl` acceptance; a custom `mac.sign` hook otherwise lets electron-builder skip signing silently.
+- Only the DMG is uploaded for macOS (the fork updater reads the DMG; no zip target exists).
+- Blocked before signing: the v0.1.7 run failed in macOS `Test frontend` (browserPasswords, island, updaterUI, systemPermissions, assistant), Windows `build:backend` (Telegram ldflags), and backend `go test`.
