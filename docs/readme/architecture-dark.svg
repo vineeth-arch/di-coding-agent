@@ -2,94 +2,94 @@
 <title id="architecture-dark-title">How Design Insaeit Agent fits together</title>
 <desc id="architecture-dark-desc">Architecture: the desktop app and a phone browser talk to one local Go backend on your Mac, which drives Claude Code, Codex, Antigravity and Grok, and local models, and keeps threads and quota data on disk.</desc>
 <defs>
-<marker id="architecture-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
-<marker id="architecture-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
-<marker id="architecture-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6a95d8"/></marker>
+<marker id="architecture-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#c4bce6"/></marker>
+<marker id="architecture-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#ff3d8b"/></marker>
+<marker id="architecture-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#a99bff"/></marker>
 
 </defs>
-<rect width="1280" height="580" rx="12" fill="#2d3142"/>
-<text x="40" y="44" fill="#8e98ac" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" letter-spacing="0.14em">ARCHITECTURE</text>
-<text x="40" y="76" fill="#f5f5f5" font-size="28" font-weight="400" font-family="'Instrument Serif', Georgia, 'Times New Roman', serif" text-anchor="start">One local backend. Every agent.</text>
-<rect x="40" y="176" width="240" height="304" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
-<rect x="56" y="180" width="68" height="12" rx="2" fill="#2d3142"/>
-<text x="90" y="189" fill="rgba(245,245,245,0.45)" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.14em">CLIENTS</text>
-<rect x="936" y="128" width="288" height="352" rx="8" fill="rgba(245,245,245,0.02)" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
-<rect x="952" y="132" width="60" height="12" rx="2" fill="#2d3142"/>
-<text x="982" y="141" fill="rgba(245,245,245,0.45)" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.14em">AGENTS</text>
-<path d="M260,240 H362 Q370,240 370,248 V280 Q370,288 378,288 H480" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
-<path d="M260,400 H362 Q370,400 370,392 V328 Q370,320 378,320 H480" fill="none" stroke="#6a95d8" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#architecture-dark-arrow-link)"/>
-<rect x="392" y="268" width="72" height="12" rx="2" fill="#2d3142"/>
-<text x="428" y="277" fill="#8e98ac" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP · SSE</text>
-<rect x="400" y="328" width="56" height="12" rx="2" fill="#2d3142"/>
-<text x="428" y="337" fill="#6a95d8" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">TAILNET</text>
-<path d="M520,352 V448" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
-<path d="M680,352 V448" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
-<rect x="448" y="392" width="56" height="12" rx="2" fill="#2d3142"/>
-<text x="476" y="401" fill="#8e98ac" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">THREADS</text>
-<rect x="698" y="392" width="44" height="12" rx="2" fill="#2d3142"/>
-<text x="720" y="401" fill="#8e98ac" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">USAGE</text>
-<path d="M720,272 H832 Q840,272 840,264 V196 Q840,188 848,188 H960" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
-<path d="M720,288 H864 Q872,288 872,280 V276 Q872,268 880,268 H960" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
-<path d="M720,320 H864 Q872,320 872,328 V340 Q872,348 880,348 H960" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
-<path d="M720,336 H832 Q840,336 840,344 V420 Q840,428 848,428 H960" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
-<rect x="888" y="168" width="32" height="12" rx="2" fill="#2d3142"/>
-<text x="904" y="177" fill="#8e98ac" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">ACP</text>
-<rect x="60" y="208" width="200" height="64" rx="6" fill="#2d3142"/>
-<rect x="60" y="208" width="200" height="64" rx="6" fill="rgba(245,245,245,0.06)" stroke="#8e98ac" stroke-width="1"/>
-<rect x="68" y="216" width="28" height="12" rx="2" fill="none" stroke="#8e98ac" stroke-opacity="0.5" stroke-width="0.8"/>
-<text x="82" y="225" fill="#8e98ac" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
-<text x="160" y="244" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Desktop app</text>
-<text x="160" y="260" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">electron · react 19</text>
-<rect x="60" y="368" width="200" height="64" rx="6" fill="#2d3142"/>
-<rect x="60" y="368" width="200" height="64" rx="6" fill="rgba(245,245,245,0.06)" stroke="#8e98ac" stroke-width="1"/>
-<rect x="68" y="376" width="48" height="12" rx="2" fill="none" stroke="#8e98ac" stroke-opacity="0.5" stroke-width="0.8"/>
-<text x="92" y="385" fill="#8e98ac" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">REMOTE</text>
-<text x="160" y="404" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Phone / browser</text>
-<text x="160" y="420" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">mobile web</text>
-<rect x="480" y="256" width="240" height="96" rx="6" fill="#2d3142"/>
-<rect x="480" y="256" width="240" height="96" rx="6" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1.2"/>
-<rect x="488" y="264" width="36" height="12" rx="2" fill="none" stroke="#f08a59" stroke-opacity="0.5" stroke-width="0.8"/>
-<text x="506" y="273" fill="#f08a59" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
-<text x="600" y="308" fill="#f5f5f5" font-size="16" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Local backend</text>
-<text x="600" y="324" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">go · 127.0.0.1:5399</text>
-<rect x="448" y="448" width="144" height="64" rx="6" fill="#2d3142"/>
-<rect x="448" y="448" width="144" height="64" rx="6" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
-<rect x="456" y="456" width="36" height="12" rx="2" fill="none" stroke="#bfc0c0" stroke-opacity="0.5" stroke-width="0.8"/>
-<text x="474" y="465" fill="#bfc0c0" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">DISK</text>
-<text x="520" y="484" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Threads</text>
-<text x="520" y="500" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">~/.dicoding</text>
-<rect x="608" y="448" width="144" height="64" rx="6" fill="#2d3142"/>
-<rect x="608" y="448" width="144" height="64" rx="6" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
-<rect x="616" y="456" width="42" height="12" rx="2" fill="none" stroke="#bfc0c0" stroke-opacity="0.5" stroke-width="0.8"/>
-<text x="637" y="465" fill="#bfc0c0" font-size="7" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.08em">QUOTA</text>
-<text x="680" y="484" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Quota watch</text>
-<text x="680" y="500" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">codexbar</text>
-<rect x="960" y="160" width="240" height="56" rx="6" fill="#2d3142"/>
-<rect x="960" y="160" width="240" height="56" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
-<text x="1080" y="192" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Claude Code</text>
-<text x="1080" y="208" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">subscription</text>
-<rect x="960" y="240" width="240" height="56" rx="6" fill="#2d3142"/>
-<rect x="960" y="240" width="240" height="56" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
-<text x="1080" y="272" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Codex</text>
-<text x="1080" y="288" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">subscription</text>
-<rect x="960" y="320" width="240" height="56" rx="6" fill="#2d3142"/>
-<rect x="960" y="320" width="240" height="56" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
-<text x="1080" y="352" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Antigravity · Grok</text>
-<text x="1080" y="368" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">subscription</text>
-<rect x="960" y="400" width="240" height="56" rx="6" fill="#2d3142"/>
-<rect x="960" y="400" width="240" height="56" rx="6" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
-<text x="1080" y="432" fill="#f5f5f5" font-size="12" font-weight="600" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">Local models</text>
-<text x="1080" y="448" fill="#bfc0c0" font-size="9" font-weight="400" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ollama · lm studio</text>
-<line x1="40" y1="520" x2="1240" y2="520" stroke="rgba(245,245,245,0.10)" stroke-width="0.8"/>
-<text x="40" y="540" fill="#bfc0c0" font-size="8" font-weight="500" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" letter-spacing="0.14em">LEGEND</text>
-<rect x="140" y="530" width="20" height="12" rx="2" fill="rgba(240,138,89,0.08)" stroke="#f08a59" stroke-width="1"/>
-<text x="168" y="540" fill="#bfc0c0" font-size="12" font-weight="400" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="start">Core</text>
-<rect x="300" y="530" width="20" height="12" rx="2" fill="rgba(245,245,245,0.06)" stroke="#8e98ac" stroke-width="1"/>
-<text x="328" y="540" fill="#bfc0c0" font-size="12" font-weight="400" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="start">Client</text>
-<rect x="460" y="530" width="20" height="12" rx="2" fill="rgba(245,245,245,0.05)" stroke="#bfc0c0" stroke-width="1"/>
-<text x="488" y="540" fill="#bfc0c0" font-size="12" font-weight="400" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="start">Local store</text>
-<rect x="620" y="530" width="20" height="12" rx="2" fill="rgba(245,245,245,0.03)" stroke="rgba(245,245,245,0.30)" stroke-width="1"/>
-<text x="648" y="540" fill="#bfc0c0" font-size="12" font-weight="400" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="start">Agent CLI</text>
-<line x1="780" y1="536" x2="804" y2="536" stroke="#6a95d8" stroke-width="1" stroke-dasharray="5,4"/>
-<text x="812" y="540" fill="#bfc0c0" font-size="12" font-weight="400" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="start">Remote, over your tailnet</text>
+<rect width="1280" height="580" rx="12" fill="#140b33"/>
+<text x="40" y="44" fill="#ff3d8b" font-size="12" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start" letter-spacing="0.12em">HOW IT WORKS</text>
+<text x="40" y="76" fill="#f3f0ff" font-size="32" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start" letter-spacing="-0.02em">One local backend. Every agent.</text>
+<rect x="40" y="176" width="240" height="304" rx="8" fill="rgba(225,218,255,0.02)" stroke="rgba(225,218,255,0.10)" stroke-width="0.8"/>
+<rect x="56" y="180" width="68" height="12" rx="2" fill="#140b33"/>
+<text x="90" y="189" fill="rgba(225,218,255,0.55)" font-size="8" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" letter-spacing="0.14em">CLIENTS</text>
+<rect x="936" y="128" width="288" height="352" rx="8" fill="rgba(225,218,255,0.02)" stroke="rgba(225,218,255,0.10)" stroke-width="0.8"/>
+<rect x="952" y="132" width="60" height="12" rx="2" fill="#140b33"/>
+<text x="982" y="141" fill="rgba(225,218,255,0.55)" font-size="8" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" letter-spacing="0.14em">AGENTS</text>
+<path d="M260,240 H362 Q370,240 370,248 V280 Q370,288 378,288 H480" fill="none" stroke="#c4bce6" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+<path d="M260,400 H362 Q370,400 370,392 V328 Q370,320 378,320 H480" fill="none" stroke="#a99bff" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#architecture-dark-arrow-link)"/>
+<rect x="392" y="268" width="72" height="12" rx="2" fill="#140b33"/>
+<text x="428" y="277" fill="#9a92c2" font-size="8" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">HTTP · SSE</text>
+<rect x="400" y="328" width="56" height="12" rx="2" fill="#140b33"/>
+<text x="428" y="337" fill="#a99bff" font-size="8" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">TAILNET</text>
+<path d="M520,352 V448" fill="none" stroke="#c4bce6" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+<path d="M680,352 V448" fill="none" stroke="#c4bce6" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+<rect x="448" y="392" width="56" height="12" rx="2" fill="#140b33"/>
+<text x="476" y="401" fill="#9a92c2" font-size="8" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">THREADS</text>
+<rect x="698" y="392" width="44" height="12" rx="2" fill="#140b33"/>
+<text x="720" y="401" fill="#9a92c2" font-size="8" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">USAGE</text>
+<path d="M720,272 H832 Q840,272 840,264 V196 Q840,188 848,188 H960" fill="none" stroke="#c4bce6" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+<path d="M720,288 H864 Q872,288 872,280 V276 Q872,268 880,268 H960" fill="none" stroke="#c4bce6" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+<path d="M720,320 H864 Q872,320 872,328 V340 Q872,348 880,348 H960" fill="none" stroke="#c4bce6" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+<path d="M720,336 H832 Q840,336 840,344 V420 Q840,428 848,428 H960" fill="none" stroke="#c4bce6" stroke-width="1.2" marker-end="url(#architecture-dark-arrow)"/>
+<rect x="888" y="168" width="32" height="12" rx="2" fill="#140b33"/>
+<text x="904" y="177" fill="#9a92c2" font-size="8" font-weight="500" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" letter-spacing="0.06em">ACP</text>
+<rect x="60" y="208" width="200" height="64" rx="6" fill="#140b33"/>
+<rect x="60" y="208" width="200" height="64" rx="6" fill="rgba(225,218,255,0.06)" stroke="#9a92c2" stroke-width="1"/>
+<rect x="68" y="216" width="28" height="12" rx="2" fill="none" stroke="#9a92c2" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="82" y="225" fill="#9a92c2" font-size="7" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="160" y="244" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Desktop app</text>
+<text x="160" y="260" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">electron · react 19</text>
+<rect x="60" y="368" width="200" height="64" rx="6" fill="#140b33"/>
+<rect x="60" y="368" width="200" height="64" rx="6" fill="rgba(225,218,255,0.06)" stroke="#9a92c2" stroke-width="1"/>
+<rect x="68" y="376" width="48" height="12" rx="2" fill="none" stroke="#9a92c2" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="92" y="385" fill="#9a92c2" font-size="7" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REMOTE</text>
+<text x="160" y="404" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Phone / browser</text>
+<text x="160" y="420" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">mobile web</text>
+<rect x="480" y="256" width="240" height="96" rx="6" fill="#140b33"/>
+<rect x="480" y="256" width="240" height="96" rx="6" fill="rgba(255,61,139,0.08)" stroke="#ff3d8b" stroke-width="1.2"/>
+<rect x="488" y="264" width="36" height="12" rx="2" fill="none" stroke="#ff3d8b" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="506" y="273" fill="#ff3d8b" font-size="7" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+<text x="600" y="308" fill="#f3f0ff" font-size="16" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Local backend</text>
+<text x="600" y="324" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">go · 127.0.0.1:5399</text>
+<rect x="448" y="448" width="144" height="64" rx="6" fill="#140b33"/>
+<rect x="448" y="448" width="144" height="64" rx="6" fill="rgba(225,218,255,0.05)" stroke="#c4bce6" stroke-width="1"/>
+<rect x="456" y="456" width="36" height="12" rx="2" fill="none" stroke="#c4bce6" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="474" y="465" fill="#c4bce6" font-size="7" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DISK</text>
+<text x="520" y="484" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Threads</text>
+<text x="520" y="500" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">~/.dicoding</text>
+<rect x="608" y="448" width="144" height="64" rx="6" fill="#140b33"/>
+<rect x="608" y="448" width="144" height="64" rx="6" fill="rgba(225,218,255,0.05)" stroke="#c4bce6" stroke-width="1"/>
+<rect x="616" y="456" width="42" height="12" rx="2" fill="none" stroke="#c4bce6" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="637" y="465" fill="#c4bce6" font-size="7" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">QUOTA</text>
+<text x="680" y="484" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Quota watch</text>
+<text x="680" y="500" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">codexbar</text>
+<rect x="960" y="160" width="240" height="56" rx="6" fill="#140b33"/>
+<rect x="960" y="160" width="240" height="56" rx="6" fill="rgba(225,218,255,0.03)" stroke="rgba(225,218,255,0.30)" stroke-width="1"/>
+<text x="1080" y="192" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Claude Code</text>
+<text x="1080" y="208" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">subscription</text>
+<rect x="960" y="240" width="240" height="56" rx="6" fill="#140b33"/>
+<rect x="960" y="240" width="240" height="56" rx="6" fill="rgba(225,218,255,0.03)" stroke="rgba(225,218,255,0.30)" stroke-width="1"/>
+<text x="1080" y="272" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Codex</text>
+<text x="1080" y="288" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">subscription</text>
+<rect x="960" y="320" width="240" height="56" rx="6" fill="#140b33"/>
+<rect x="960" y="320" width="240" height="56" rx="6" fill="rgba(225,218,255,0.03)" stroke="rgba(225,218,255,0.30)" stroke-width="1"/>
+<text x="1080" y="352" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Antigravity · Grok</text>
+<text x="1080" y="368" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">subscription</text>
+<rect x="960" y="400" width="240" height="56" rx="6" fill="#140b33"/>
+<rect x="960" y="400" width="240" height="56" rx="6" fill="rgba(225,218,255,0.03)" stroke="rgba(225,218,255,0.30)" stroke-width="1"/>
+<text x="1080" y="432" fill="#f3f0ff" font-size="12" font-weight="600" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="middle">Local models</text>
+<text x="1080" y="448" fill="#c4bce6" font-size="9" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">ollama · lm studio</text>
+<line x1="40" y1="520" x2="1240" y2="520" stroke="rgba(225,218,255,0.10)" stroke-width="0.8"/>
+<text x="40" y="540" fill="#c4bce6" font-size="8" font-weight="700" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start" letter-spacing="0.14em">LEGEND</text>
+<rect x="140" y="530" width="20" height="12" rx="2" fill="rgba(255,61,139,0.08)" stroke="#ff3d8b" stroke-width="1"/>
+<text x="168" y="540" fill="#c4bce6" font-size="12" font-weight="400" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start">Core</text>
+<rect x="300" y="530" width="20" height="12" rx="2" fill="rgba(225,218,255,0.06)" stroke="#9a92c2" stroke-width="1"/>
+<text x="328" y="540" fill="#c4bce6" font-size="12" font-weight="400" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start">Client</text>
+<rect x="460" y="530" width="20" height="12" rx="2" fill="rgba(225,218,255,0.05)" stroke="#c4bce6" stroke-width="1"/>
+<text x="488" y="540" fill="#c4bce6" font-size="12" font-weight="400" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start">Local store</text>
+<rect x="620" y="530" width="20" height="12" rx="2" fill="rgba(225,218,255,0.03)" stroke="rgba(225,218,255,0.30)" stroke-width="1"/>
+<text x="648" y="540" fill="#c4bce6" font-size="12" font-weight="400" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start">Agent CLI</text>
+<line x1="780" y1="536" x2="804" y2="536" stroke="#a99bff" stroke-width="1" stroke-dasharray="5,4"/>
+<text x="812" y="540" fill="#c4bce6" font-size="12" font-weight="400" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" text-anchor="start">Remote, over your tailnet</text>
 </svg>
