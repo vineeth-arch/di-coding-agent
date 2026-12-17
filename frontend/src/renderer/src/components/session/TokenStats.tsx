@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query'
 import { ChartNoAxesColumn } from 'lucide-react'
 import { useState } from 'react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Popover } from '@/components/ui/Popover'
+import { fetchDIQuota, type QuotaSnapshot, type QuotaWindow } from '@/lib/api/dicoding'
 import type { Session } from '@/lib/api/types'
 import { formatTokens } from '@/lib/format/tokens'
 import { useContextWindow } from '@/lib/models'
@@ -20,7 +22,17 @@ export function TokenStats({ session }: { session: Session }) {
   const reasoning = usage?.reasoning_output_tokens ?? 0
   const total = usage ? totalUsageTokens(usage) : 0
   const context = usage?.context_tokens ?? 0
-  if (input + output + cached + cacheWrite + reasoning + total + context === 0) return null
+  const agent = session.runtime_ref?.agent?.trim().toLowerCase() ?? ''
+  // Live subscription limits (CodexBar); fetched only while the popover is open.
+  const quotaQ = useQuery({
+    queryKey: ['di-quota', 'titlebar'],
+    queryFn: () => fetchDIQuota(false),
+    enabled: open && agent !== '',
+    staleTime: 30_000,
+    refetchInterval: open ? 60_000 : false,
+  })
+  const hasTokens = input + output + cached + cacheWrite + reasoning + total + context > 0
+  if (!hasTokens && !agent) return null
 
   const pct = contextWindow && context > 0 ? Math.min(100, Math.round((context / contextWindow) * 100)) : null
 
@@ -40,7 +52,10 @@ export function TokenStats({ session }: { session: Session }) {
         </IconButton>
       }
     >
-      <div className="flex min-w-[200px] flex-col gap-1 px-2 py-1.5">
+      <div className="flex min-w-[220px] flex-col gap-1 px-2 py-1.5">
+        {agent ? (
+          <LimitsSection agent={agent} snapshot={quotaQ.data} loading={quotaQ.isPending} failed={quotaQ.isError} />
+        ) : null}
         {total > 0 ? <StatRow label="Total" value={formatTokens(total)} /> : null}
         <StatRow label="Input" value={formatTokens(input)} />
         <StatRow label="Cache read" value={formatTokens(cached)} />
@@ -80,6 +95,75 @@ function StatRow({ label, value }: { label: string; value: string }) {
     <div className="flex items-baseline justify-between gap-4 text-[11px] leading-tight">
       <span className="text-ink-2">{label}</span>
       <span className="font-mono text-ink">{value}</span>
+    </div>
+  )
+}
+
+type ProviderQuota = QuotaSnapshot['providers'][number]
+
+// Agent runtime ids to CodexBar provider ids. ponytail: identity map plus the
+// one alias we know; extend when another agent bills against a different plan.
+const QUOTA_PROVIDER: Record<string, string> = { 'claude-code': 'claude' }
+
+function LimitsSection({
+  agent,
+  snapshot,
+  loading,
+  failed,
+}: {
+  agent: string
+  snapshot?: QuotaSnapshot
+  loading: boolean
+  failed: boolean
+}) {
+  const id = QUOTA_PROVIDER[agent] ?? agent
+  const p: ProviderQuota | undefined = snapshot?.providers.find((item) => item.provider === id)
+  const windows = p ? [p.session, p.weekly, ...(p.extra ?? [])].filter((w): w is QuotaWindow => !!w) : []
+  let note = ''
+  if (loading) note = 'Loading limits…'
+  else if (failed) note = 'Limits unavailable'
+  else if (snapshot && !snapshot.codexbar_available) note = 'Install CodexBar for live limits'
+  else if (p?.error) note = p.error
+  else if (windows.length === 0) note = 'No subscription limits for this agent'
+  return (
+    <div className="mb-1 flex flex-col gap-1.5 border-b border-border pb-2">
+      <div className="flex items-baseline justify-between text-[10px] uppercase tracking-wide text-ink-3">
+        <span>Plan limits</span>
+        {p?.availability === 'stale' ? <span className="normal-case tracking-normal">stale</span> : null}
+      </div>
+      {note ? <div className="text-[11px] leading-tight text-ink-3">{note}</div> : null}
+      {windows.map((w) => (
+        <LimitRow key={w.label} window={w} />
+      ))}
+    </div>
+  )
+}
+
+function limitLabel(w: QuotaWindow): string {
+  if (w.window_minutes === 300 || w.label === 'Session') return 'Session (5h)'
+  return w.label
+}
+
+function LimitRow({ window: w }: { window: QuotaWindow }) {
+  const left = w.remaining_percent ?? (w.used_percent !== undefined ? 100 - w.used_percent : undefined)
+  const leftRounded = left === undefined ? undefined : Math.round(left)
+  const tone = left === undefined ? 'bg-ink-3' : left >= 50 ? 'bg-ok' : left >= 20 ? 'bg-running' : 'bg-danger'
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-baseline justify-between gap-4 text-[11px] leading-tight">
+        <span className="text-ink-2">{limitLabel(w)}</span>
+        <span className="font-mono text-ink">{leftRounded === undefined ? '—' : `${leftRounded}% left`}</span>
+      </div>
+      {leftRounded !== undefined ? (
+        <div className="h-1 overflow-hidden rounded-full bg-surface-2">
+          <div className={`h-full rounded-full ${tone}`} style={{ width: `${leftRounded}%` }} />
+        </div>
+      ) : null}
+      {w.reset_countdown ? (
+        <div className="text-[10px] leading-tight text-ink-3" title={w.reset_description}>
+          Resets in {w.reset_countdown}
+        </div>
+      ) : null}
     </div>
   )
 }

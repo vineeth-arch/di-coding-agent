@@ -19,8 +19,6 @@ import {
   avatarPixels,
   formatElapsed,
   groupSubagents,
-  maxSteps,
-  progressFraction,
   stepsOmitted,
   subagentElapsedMs,
   totalSteps,
@@ -121,6 +119,13 @@ function ThreadsSection({ threads }: { threads: SpawnedThreadView[] }) {
       open={open}
       onToggle={() => setOpen((value) => !value)}
     >
+      <OverallProgress
+        className="mt-2"
+        states={threads.map((thread) => {
+          const state = threadStatus(thread.state)
+          return state === 'idle' ? 'completed' : state
+        })}
+      />
       <ul className="mt-2 flex flex-col">
         {threads.map((thread) => (
           <ThreadRow key={thread.key} thread={thread} />
@@ -217,7 +222,6 @@ function SubagentsSection({ subagents }: { subagents: ProviderSubagentView[] }) 
   const [runningOpen, setRunningOpen] = useState(true)
   const [finishedOpen, setFinishedOpen] = useState(true)
   const now = useNow(groups.running.length > 0)
-  const max = maxSteps(subagents)
   const wall = wallClockMs(subagents, now)
   return (
     <div className="flex flex-col gap-3">
@@ -228,6 +232,7 @@ function SubagentsSection({ subagents }: { subagents: ProviderSubagentView[] }) 
         <StatCard label="Steps" value={String(totalSteps(subagents))} />
         <StatCard label="Time" value={wall === null ? '–' : formatElapsed(wall)} />
       </div>
+      <OverallProgress states={subagents.map(subagentStatus)} />
       {groups.running.length ? (
         <OverviewDisclosureSection
           title="Running"
@@ -235,7 +240,7 @@ function SubagentsSection({ subagents }: { subagents: ProviderSubagentView[] }) 
           open={runningOpen}
           onToggle={() => setRunningOpen((value) => !value)}
         >
-          <SubagentList items={groups.running} max={max} now={now} />
+          <SubagentList items={groups.running} now={now} />
         </OverviewDisclosureSection>
       ) : null}
       {groups.finished.length ? (
@@ -245,7 +250,7 @@ function SubagentsSection({ subagents }: { subagents: ProviderSubagentView[] }) 
           open={finishedOpen}
           onToggle={() => setFinishedOpen((value) => !value)}
         >
-          <SubagentList items={groups.finished} max={max} now={now} />
+          <SubagentList items={groups.finished} now={now} />
         </OverviewDisclosureSection>
       ) : null}
     </div>
@@ -272,11 +277,11 @@ function StatCard({ label, value }: { label: string; value: string }) {
   )
 }
 
-function SubagentList({ items, max, now }: { items: ProviderSubagentView[]; max: number; now: number }) {
+function SubagentList({ items, now }: { items: ProviderSubagentView[]; now: number }) {
   return (
     <ul className="mt-2 flex flex-col gap-2">
       {items.map((subagent) => (
-        <SubagentCard key={subagent.key} subagent={subagent} max={max} now={now} />
+        <SubagentCard key={subagent.key} subagent={subagent} now={now} />
       ))}
     </ul>
   )
@@ -294,7 +299,7 @@ function PixelAvatar({ id }: { id: string }) {
   )
 }
 
-function SubagentCard({ subagent, max, now }: { subagent: ProviderSubagentView; max: number; now: number }) {
+function SubagentCard({ subagent, now }: { subagent: ProviderSubagentView; now: number }) {
   const reduceMotion = useReducedMotion()
   const [stepsOpen, setStepsOpen] = useState(false)
   const state = subagentStatus(subagent)
@@ -312,7 +317,6 @@ function SubagentCard({ subagent, max, now }: { subagent: ProviderSubagentView; 
   const last = recent.at(-1)
   const previous = recent.slice(-4, -1).reverse()
   const omitted = stepsOmitted(subagent)
-  const fraction = progressFraction(steps, max)
   return (
     <li className={`min-w-0 rounded-xl border bg-surface px-3 py-2.5 ${running ? 'border-ok/40' : 'border-border/60'}`}>
       <div className="flex items-start gap-2.5">
@@ -362,14 +366,7 @@ function SubagentCard({ subagent, max, now }: { subagent: ProviderSubagentView; 
           <p className="line-clamp-2 text-ink-3">{subagentSummary(subagent.summary) ?? status.label}</p>
         )}
       </div>
-      {hasSteps ? (
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
-          <div
-            className={`h-full rounded-full ${running ? 'bg-ok' : 'bg-primary'}`}
-            style={{ width: `${Math.round(fraction * 100)}%` }}
-          />
-        </div>
-      ) : null}
+      <StageTrack state={state} steps={steps || recent.length} />
       {recent.length ? (
         <div className="mt-2">
           <button
@@ -427,4 +424,113 @@ function subagentSummary(summary: string | undefined): string | undefined {
 
 function firstText(...values: Array<string | undefined>): string {
   return values.find((value) => value?.trim())?.trim() ?? ''
+}
+
+// Where a run stands, as one bar: finished share solid, running share animated.
+const SEGMENT_CLASS: Record<ProviderSubagentStatus, string> = {
+  completed: 'bg-ok',
+  running: 'bg-primary',
+  failed: 'bg-danger',
+  cancelled: 'bg-ink-3/50',
+}
+
+export function OverallProgress({ states, className = '' }: { states: ProviderSubagentStatus[]; className?: string }) {
+  const reduceMotion = useReducedMotion()
+  const total = states.length
+  if (total === 0) return null
+  const count = (s: ProviderSubagentStatus) => states.filter((x) => x === s).length
+  const done = count('completed')
+  const running = count('running')
+  const failed = count('failed')
+  const ended = total - running
+  const pct = Math.round((ended / total) * 100)
+  const order: ProviderSubagentStatus[] = ['completed', 'failed', 'cancelled', 'running']
+  const label = running
+    ? `${ended} of ${total} finished · ${running} working`
+    : failed
+      ? `All finished · ${failed} failed`
+      : 'All done'
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      <div className="flex items-baseline justify-between text-[11px] tabular-nums">
+        <span className={running ? 'text-ink-2' : failed ? 'text-danger' : 'text-ok'}>{label}</span>
+        <span className="font-mono text-ink-3">{pct}%</span>
+      </div>
+      <div
+        className="flex h-1.5 gap-px overflow-hidden rounded-full bg-surface-2"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={ended}
+        aria-label={`${done} done, ${running} working, ${failed} failed of ${total}`}
+      >
+        {order.flatMap((s) =>
+          states
+            .filter((x) => x === s)
+            .map((_, i) => (
+              <span
+                key={`${s}-${i}`}
+                className={`h-full flex-1 ${SEGMENT_CLASS[s]} ${s === 'running' && !reduceMotion ? 'animate-pulse' : ''}`}
+              />
+            )),
+        )}
+      </div>
+    </div>
+  )
+}
+
+const STAGES = ['Started', 'Working', 'Done'] as const
+
+// Per-run stage: a three-step track (Started, Working, Done) over a bar that
+// sweeps while the run works and fills when it ends. Providers report no
+// total step count, so a running bar is indeterminate rather than a guess.
+function StageTrack({ state, steps }: { state: ProviderSubagentStatus; steps: number }) {
+  const reduceMotion = useReducedMotion()
+  const running = state === 'running'
+  const reached = running ? (steps > 0 ? 1 : 0) : 2
+  const endLabel = state === 'failed' ? 'Failed' : state === 'cancelled' ? 'Cancelled' : 'Done'
+  const fill = state === 'failed' ? 'bg-danger' : state === 'cancelled' ? 'bg-ink-3/50' : 'bg-ok'
+  return (
+    <div className="mt-2 flex flex-col gap-1" aria-label={running ? `Working, step ${steps}` : endLabel}>
+      <div className="relative h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+        {running ? (
+          reduceMotion ? (
+            <div className="h-full w-2/5 rounded-full bg-primary" />
+          ) : (
+            <motion.div
+              className="absolute inset-y-0 w-2/5 rounded-full bg-primary"
+              initial={{ left: '-40%' }}
+              animate={{ left: '100%' }}
+              transition={{ duration: 1.4, ease: 'easeInOut', repeat: Infinity }}
+            />
+          )
+        ) : (
+          <div className={`h-full w-full rounded-full ${fill}`} />
+        )}
+      </div>
+      <ol className="flex justify-between text-[10px] text-ink-3" aria-hidden>
+        {STAGES.map((stage, i) => {
+          const label = i === 2 ? endLabel : stage
+          const active = i === reached
+          const passed = i < reached
+          return (
+            <li key={stage} className="flex items-center gap-1">
+              <span
+                className={`size-1.5 rounded-full ${
+                  passed || (active && !running)
+                    ? i === 2
+                      ? fill
+                      : 'bg-ok'
+                    : active
+                      ? `bg-primary ${reduceMotion ? '' : 'animate-pulse'}`
+                      : 'bg-surface-2'
+                }`}
+              />
+              <span className={active ? 'text-ink-2' : ''}>{label}</span>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
 }

@@ -35,6 +35,16 @@ export type ProviderView = {
   concurrency_warning?: string
 }
 
+export type QuotaWindow = {
+  label: string
+  used_percent?: number
+  remaining_percent?: number
+  resets_at?: string
+  reset_countdown?: string
+  reset_description?: string
+  window_minutes?: number
+}
+
 export type QuotaSnapshot = {
   codexbar_available: boolean
   codexbar_version?: string
@@ -56,13 +66,8 @@ export type QuotaSnapshot = {
       reset_countdown?: string
       reset_description?: string
     }
-    weekly?: {
-      label: string
-      used_percent?: number
-      remaining_percent?: number
-      reset_countdown?: string
-      reset_description?: string
-    }
+    weekly?: QuotaWindow
+    extra?: QuotaWindow[]
     forecast?: {
       will_last_to_reset: boolean
       summary?: string

@@ -123,6 +123,10 @@ type codexBarUsageItem struct {
 		Primary        *codexBarWindow `json:"primary,omitempty"`
 		Secondary      *codexBarWindow `json:"secondary,omitempty"`
 		Tertiary       *codexBarWindow `json:"tertiary,omitempty"`
+		ExtraWindows   []struct {
+			Title  string          `json:"title"`
+			Window *codexBarWindow `json:"window"`
+		} `json:"extraRateWindows,omitempty"`
 		ProviderCost   *struct {
 			Used float64 `json:"used"`
 		} `json:"providerCost,omitempty"`
@@ -241,6 +245,15 @@ func parseUsagePayload(raw []byte, now time.Time, thresholds ThresholdConfig) ([
 			pq.Session = convertWindow(primaryLabel, item.Usage.Primary, now)
 			pq.Weekly = convertWindow(secondaryLabel, item.Usage.Secondary, now)
 			pq.Tertiary = convertWindow(tertiaryLabel, item.Usage.Tertiary, now)
+			// Per-model caps such as Claude "Fable only"; rows without a window length are status text.
+			for _, ex := range item.Usage.ExtraWindows {
+				if ex.Window == nil || ex.Window.WindowMinutes == 0 || strings.TrimSpace(ex.Title) == "" {
+					continue
+				}
+				if w := convertWindow(strings.TrimSpace(ex.Title), ex.Window, now); w != nil {
+					pq.Extra = append(pq.Extra, *w)
+				}
+			}
 			if item.Usage.ProviderCost != nil && item.Usage.ProviderCost.Used > 0 {
 				v := item.Usage.ProviderCost.Used
 				pq.EstimatedCost = &v

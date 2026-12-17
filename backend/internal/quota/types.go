@@ -82,6 +82,7 @@ type ProviderQuota struct {
 	Session         *WindowQuota       `json:"session,omitempty"`
 	Weekly          *WindowQuota       `json:"weekly,omitempty"`
 	Tertiary        *WindowQuota       `json:"tertiary,omitempty"`
+	Extra           []WindowQuota      `json:"extra,omitempty"`
 	Forecast        *Forecast          `json:"forecast,omitempty"`
 	LocalTokens     *LocalTokenUsage   `json:"local_tokens,omitempty"`
 	EstimatedCost   *float64           `json:"estimated_cost_usd,omitempty"`

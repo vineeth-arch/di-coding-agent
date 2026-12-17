@@ -5,6 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 mock.module('@/components/ui/Popover', () => ({
   Popover: ({ children }) => createElement('div', null, children),
 }))
+let quotaData
+mock.module('@tanstack/react-query', () => ({
+  useQuery: () => ({ data: quotaData, isPending: !quotaData, isError: false }),
+}))
 mock.module('@/lib/models', () => ({
   useContextWindow: () => 1_000_000,
 }))
@@ -46,4 +50,28 @@ test('input excludes cache reads, so a long cached thread shows what it actually
   // Activity total counts new input plus output.
   expect(html).toContain('684.60k')
   expect(html).toContain('Cache write counts inside Input.')
+})
+
+test('shows live session and weekly limits for the session agent', async () => {
+  quotaData = {
+    codexbar_available: true,
+    providers: [
+      {
+        provider: 'claude',
+        session: { label: 'Session', remaining_percent: 87, window_minutes: 300, reset_countdown: '4h 20m' },
+        weekly: { label: 'Weekly', remaining_percent: 48, reset_countdown: '5d 15h' },
+        extra: [{ label: 'Fable only', remaining_percent: 80 }],
+      },
+    ],
+  }
+  const { TokenStats } = await import('./TokenStats')
+  const html = renderToStaticMarkup(
+    createElement(TokenStats, { session: { usage: { input_tokens: 10 }, runtime_ref: { agent: 'claude' } } }),
+  )
+  expect(html).toContain('Session (5h)')
+  expect(html).toContain('87% left')
+  expect(html).toContain('48% left')
+  expect(html).toContain('Fable only')
+  expect(html).toContain('Resets in 5d 15h')
+  quotaData = undefined
 })

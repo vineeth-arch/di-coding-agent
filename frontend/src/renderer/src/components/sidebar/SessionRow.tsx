@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
-import { Archive, Cloud, CornerDownRight, Folder, FolderMinus, Pencil, Pin, Trash2 } from 'lucide-react'
+import { Archive, Circle, Cloud, CornerDownRight, Folder, FolderMinus, Pencil, Pin, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { SessionHoverDetails } from '@/components/sidebar/SessionHoverDetails'
 import { ActiveRowHighlight } from '@/components/sidebar/SidebarScroll'
@@ -24,6 +24,7 @@ import { useIsCloudViewer } from '@/lib/cloudSession'
 import { useContextMenuTrigger } from '@/lib/hooks/useContextMenuTrigger'
 import { invalidateSessionLists } from '@/lib/query/invalidate'
 import { RuntimeBadge } from './RuntimeBadge'
+import { MarkBadge, SESSION_MARKS, type SessionMark, setSessionMark, useSessionMark } from './sessionMarks'
 import { endThreadDrag, startThreadDrag, useMoveThread } from './threadDrop'
 
 // Auto-generated chat slugs (chat-2026-06-06-153125) carry no scannable
@@ -95,6 +96,7 @@ export function SessionRow({
   const readOnlyCloud = session.backend === 'cloud' && isViewer
   const title = sessionLabel(session)
   const state = stateDot(session)
+  const mark = useSessionMark(session.id)
   const runsInCloud = session.backend === 'cloud'
   const [rename, setRename] = useState<null | 'inline' | 'modal'>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
@@ -128,11 +130,18 @@ export function SessionRow({
           {({ isActive }) => (
             <>
               {isActive ? <ActiveRowHighlight layoutId="sidebar-session" /> : null}
-              {!session.pinned && (reserveIconSpace || icon) && (
-                <span className="grid size-[18px] shrink-0 place-items-center">
-                  {icon}
+              {mark ? (
+                <MarkSlot session={session} mark={mark} />
+              ) : !session.pinned && (reserveIconSpace || icon) ? (
+                <span className="relative grid size-[18px] shrink-0 place-items-center">
+                  <span className={readOnlyCloud ? '' : 'group-hover:invisible'}>{icon}</span>
+                  {readOnlyCloud ? null : (
+                    <span className="invisible absolute inset-0 grid place-items-center group-hover:visible">
+                      <MarkSlot session={session} mark={null} />
+                    </span>
+                  )}
                 </span>
-              )}
+              ) : null}
               {inlineEditing ? (
                 <RenameField session={session} onDone={() => setRename(null)} />
               ) : (
@@ -175,6 +184,68 @@ export function SessionRow({
       ) : null}
       {rename === 'modal' ? (
         <RenameDialog session={session} onClose={() => setRename(null)} />
+      ) : null}
+    </>
+  )
+}
+
+// The leading slot doubles as a personal status mark: click to pick Done,
+// In progress, Needs review, On hold or Blocked; empty rows reveal a faint
+// circle on hover.
+function MarkSlot({ session, mark }: { session: Session; mark: SessionMark | null }) {
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
+  const label = mark ? (SESSION_MARKS.find((m) => m.id === mark)?.label ?? mark) : 'Set status'
+  const choose = (next: SessionMark | null) => {
+    setPoint(null)
+    setSessionMark(session.id, next)
+  }
+  return (
+    <>
+      <button
+        type="button"
+        title={mark ? `${label} (click to change)` : 'Set status'}
+        aria-label={mark ? `Status: ${label}` : 'Set status'}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const r = e.currentTarget.getBoundingClientRect()
+          setPoint({ x: r.left, y: r.bottom + 4 })
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-full text-ink-3/60 transition-transform duration-150 hover:scale-110 hover:text-ink-2 active:scale-95"
+      >
+        {mark ? <MarkBadge mark={mark} /> : <Circle size={14} strokeWidth={1.75} />}
+      </button>
+      {point ? (
+        // The menu portals out of the DOM but React still bubbles its clicks to the row's Link.
+        <span
+          className="contents"
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <ContextMenu point={point} onClose={() => setPoint(null)}>
+            {SESSION_MARKS.map((m) => (
+              <MenuRow key={m.id} onClick={() => choose(m.id)}>
+                <span className="flex items-center gap-2">
+                  <MarkBadge mark={m.id} />
+                  {m.label}
+                  {m.id === mark ? <span className="ml-auto pl-3 text-ink-3">✓</span> : null}
+                </span>
+              </MenuRow>
+            ))}
+            {mark ? (
+              <div className="mt-1 border-t border-border/60 pt-1">
+                <MenuRow onClick={() => choose(null)}>
+                  <span className="flex items-center gap-2 text-ink-2">
+                    <Circle size={14} />
+                    Clear status
+                  </span>
+                </MenuRow>
+              </div>
+            ) : null}
+          </ContextMenu>
+        </span>
       ) : null}
     </>
   )

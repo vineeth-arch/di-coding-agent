@@ -122,3 +122,23 @@ func TestQuotaMarksStaleSnapshotsSeparately(t *testing.T) {
 	}
 	t.Fatal("claude entry missing")
 }
+
+func TestQuotaParsesPerModelExtraWindows(t *testing.T) {
+	now := time.Date(2026, 12, 17, 4, 10, 0, 0, time.UTC)
+	payload := `[{"provider":"claude","source":"claude","usage":{"updatedAt":"2026-12-17T04:09:33Z",
+		"primary":{"usedPercent":13,"windowMinutes":300,"resetsAt":"2026-12-17T08:30:00Z"},
+		"secondary":{"usedPercent":52,"windowMinutes":10080,"resetsAt":"2026-12-22T20:00:00Z"},
+		"extraRateWindows":[{"title":"Fable only","window":{"usedPercent":20,"windowMinutes":10080,"resetsAt":"2026-12-22T20:00:00Z"}},
+			{"title":"Offline","window":{"usedPercent":0}}]}}]`
+	got, err := parseUsagePayload([]byte(payload), now, DefaultThresholds())
+	if err != nil || len(got) != 1 {
+		t.Fatalf("parse: %v %d", err, len(got))
+	}
+	p := got[0]
+	if *p.Session.RemainingPercent != 87 || *p.Weekly.RemainingPercent != 48 {
+		t.Fatalf("session/weekly remaining wrong: %v %v", *p.Session.RemainingPercent, *p.Weekly.RemainingPercent)
+	}
+	if len(p.Extra) != 1 || p.Extra[0].Label != "Fable only" || *p.Extra[0].RemainingPercent != 80 {
+		t.Fatalf("extra windows wrong: %+v", p.Extra)
+	}
+}
