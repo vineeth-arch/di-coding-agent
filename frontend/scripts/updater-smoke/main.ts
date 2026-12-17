@@ -1,5 +1,5 @@
 import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, ipcMain } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { autoUpdater } from '@main/forkUpdater'
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
