@@ -34,6 +34,8 @@ function stopActivityStream(): void {
 type HealthStatus = {
   ok: boolean
   authRequired: boolean
+  // False on a backend from an older build that is still holding the port.
+  current: boolean
 }
 
 type LocalBackendResult = {
@@ -205,12 +207,47 @@ function captureStartupOutput(chunk: Buffer): void {
   for (const line of lines) captureStartupLine(line)
 }
 
+// The process listening on the backend port (POSIX only; Windows keeps the old backend).
+function portListenerPID(): number | null {
+  if (process.platform === 'win32') return null
+  try {
+    const port = new URL(LOCAL_BACKEND_URL).port
+    const out = execFileSync('lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8', timeout: 3_000 })
+    const pid = Number(out.trim().split('\n')[0])
+    return Number.isInteger(pid) && pid > 1 ? pid : null
+  } catch {
+    return null
+  }
+}
+
+async function stopStaleBackend(): Promise<void> {
+  const pid = portListenerPID()
+  if (!pid) return
+  backendLog('replacing backend from an older build', { pid })
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+    return
+  }
+  const deadline = Date.now() + 5_000
+  while (Date.now() < deadline) {
+    if (!(await readHealth())) return
+    await sleep(200)
+  }
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // already gone
+  }
+  await sleep(300)
+}
+
 async function readHealth(): Promise<HealthStatus | null> {
   try {
     const res = await fetch(LOCAL_HEALTH_URL, { signal: AbortSignal.timeout(2_000) })
     if (!res.ok) return null
-    const body = (await res.json()) as { ok?: boolean; auth_required?: boolean }
-    return { ok: body.ok === true, authRequired: body.auth_required === true }
+    const body = (await res.json()) as { ok?: boolean; auth_required?: boolean; capabilities?: { thread_marks?: boolean } }
+    return { ok: body.ok === true, authRequired: body.auth_required === true, current: body.capabilities?.thread_marks === true }
   } catch {
     return null
   }
@@ -348,6 +385,12 @@ export async function startLocalBackend(): Promise<LocalBackendResult> {
   backendLog('start requested', { has_child: Boolean(child), child_pid: child?.pid })
   if (!child) await reapOrphan()
   let health = await readHealth()
+  // An older app's backend on the port would silently drop newer fields
+  // (thread marks vanish after a refresh), so replace it with ours.
+  if (health?.ok && !child && !health.current) {
+    await stopStaleBackend()
+    health = await readHealth()
+  }
   if (health?.ok) return localBackendStartResult(health, child ? 'spawned' : 'adopted')
 
   if (!child) {

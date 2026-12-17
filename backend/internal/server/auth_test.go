@@ -19,11 +19,15 @@ func TestAuthMiddlewareKeepsHealthPublic(t *testing.T) {
 	var body struct {
 		OK           bool `json:"ok"`
 		AuthRequired bool `json:"auth_required"`
+		Capabilities struct {
+			ThreadMarks bool `json:"thread_marks"`
+		} `json:"capabilities"`
 	}
 	if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if !body.OK || !body.AuthRequired {
+	// The desktop app replaces a backend on the port that lacks thread_marks.
+	if !body.OK || !body.AuthRequired || !body.Capabilities.ThreadMarks {
 		t.Fatalf("health = %#v", body)
 	}
 }

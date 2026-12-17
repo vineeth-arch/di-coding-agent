@@ -126,6 +126,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		AuthRequired: s.AuthKey != "",
 		Capabilities: healthCapabilities{
 			SessionFileRead: true,
+			ThreadMarks:     true,
 		},
 	})
 }
@@ -140,7 +141,7 @@ func (s *Server) handleServerDiscovery(w http.ResponseWriter, r *http.Request) {
 		Mode: "local",
 		Auth: auth,
 		Capabilities: discoveryCapabilities{
-			healthCapabilities: healthCapabilities{SessionFileRead: true},
+			healthCapabilities: healthCapabilities{SessionFileRead: true, ThreadMarks: true},
 			Pagination:         true, SSEResume: true, CreateWithInitialMessage: true, QueueMutations: true, GitDiff: true, MessageReactions: true,
 			ThreadSearch: true, MessageReplies: true, Voice: true, Swarm: true, ThreadPluginViews: true, Feed: true,
 		},
@@ -163,6 +164,9 @@ type serverDiscoveryResponse struct {
 
 type healthCapabilities struct {
 	SessionFileRead bool `json:"session_file_read"`
+	// ThreadMarks tells the desktop app this backend stores thread status
+	// marks; an older backend still holding the port gets replaced.
+	ThreadMarks bool `json:"thread_marks"`
 }
 
 type discoveryCapabilities struct {

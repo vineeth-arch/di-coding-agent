@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'bun:test'
 
 mock.module('@/components/ui/toast', () => ({ useToast: () => () => {} }))
-mock.module('@/lib/api/sessions', () => ({ setSessionMark: async () => ({}) }))
+let echo = (_id, mark) => ({ user_mark: mark })
+mock.module('@/lib/api/sessions', () => ({ setSessionMark: async (id, mark) => echo(id, mark) }))
 mock.module('@/lib/query/invalidate', () => ({ invalidateSessionLists: () => {} }))
 
 const store = new Map()
@@ -11,7 +12,7 @@ globalThis.localStorage = {
   removeItem: (key) => store.delete(key),
 }
 
-const { migrateLegacyMarks, threadIdFromPath } = await import('./sessionMarks')
+const { migrateLegacyMarks, threadIdFromPath, writeMark } = await import('./sessionMarks')
 
 test('moves valid browser-saved marks onto threads once, then drops the key', async () => {
   store.set('dicoding.sessionMarks.v1', JSON.stringify({ t1: 'done', t2: 'bogus', t3: 'blocked' }))
@@ -27,4 +28,11 @@ test('reads the open thread id from the route', () => {
   expect(threadIdFromPath('/sessions/abc123')).toBe('abc123')
   expect(threadIdFromPath('/sessions/abc123/files')).toBe('abc123')
   expect(threadIdFromPath('/new')).toBeNull()
+})
+
+test('a save the backend does not echo back fails loudly instead of vanishing', async () => {
+  await expect(writeMark({}, 't1', 'done')).resolves.toBeUndefined()
+  echo = () => ({}) // an older backend that drops user_mark
+  await expect(writeMark({}, 't1', 'done')).rejects.toThrow('out of date')
+  echo = (_id, mark) => ({ user_mark: mark })
 })

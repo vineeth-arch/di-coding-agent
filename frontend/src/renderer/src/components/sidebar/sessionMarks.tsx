@@ -66,11 +66,16 @@ export function useSessionMark(session: Pick<Session, 'id' | 'user_mark'>): Sess
   return pending.has(session.id) ? (pending.get(session.id) ?? null) : sessionMarkOf(session)
 }
 
-async function writeMark(queryClient: QueryClient, id: string, mark: SessionMark | null) {
+export async function writeMark(queryClient: QueryClient, id: string, mark: SessionMark | null) {
   pending.set(id, mark)
   notify()
   try {
-    await saveSessionMark(id, mark ?? '')
+    const saved = await saveSessionMark(id, mark ?? '')
+    // A backend that predates marks answers 200 without the field; say so
+    // instead of letting the mark vanish on the next refresh.
+    if ((saved?.user_mark ?? '') !== (mark ?? '')) {
+      throw new Error('The mark was not saved: the running backend is out of date. Quit other copies of the app and restart it.')
+    }
     await invalidateSessionLists(queryClient, { session: id })
   } finally {
     pending.delete(id)
