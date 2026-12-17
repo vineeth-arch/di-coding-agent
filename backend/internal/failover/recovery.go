@@ -34,7 +34,7 @@ func TranscriptOperations(messages []storage.Message) []ToolOperation {
 	return ops
 }
 
-func mergeOperations(current, stored []ToolOperation) []ToolOperation {
+func MergeOperations(current, stored []ToolOperation) []ToolOperation {
 	out := append([]ToolOperation(nil), current...)
 	for _, old := range stored {
 		index := slices.IndexFunc(out, func(op ToolOperation) bool { return op.ID == old.ID })
@@ -101,7 +101,7 @@ func (s *Service) ListCheckpoints() ([]TaskCheckpoint, error) {
 }
 
 func (s *Service) RefreshOperations(sessionID string, ops []ToolOperation) (TaskCheckpoint, error) {
-	return s.UpdateCheckpoint(sessionID, func(cp *TaskCheckpoint) { cp.PendingToolOps = mergeOperations(ops, cp.PendingToolOps) })
+	return s.UpdateCheckpoint(sessionID, func(cp *TaskCheckpoint) { cp.PendingToolOps = MergeOperations(ops, cp.PendingToolOps) })
 }
 
 // CaptureInterrupted preserves restart failures even when no provider switch
@@ -139,31 +139,34 @@ func (s *Service) CaptureInterrupted() error {
 			}
 			continue
 		}
-		_, err = s.UpdateCheckpoint(session.ID, func(cp *TaskCheckpoint) {
-			cp.CurrentProvider = session.ModelProvider
-			cp.CurrentModel = session.Model
-			if session.RuntimeRef != nil {
-				cp.CurrentProvider = session.RuntimeRef.Agent
-				cp.GitWorktree = session.RuntimeRef.ProjectPath
-				if cp.GitWorktree == "" {
-					cp.GitWorktree = session.RuntimeRef.Cwd
-				}
-			}
-			cp.PendingToolOps = TranscriptOperations(messages)
-			cp.NextAction = "Inspect the interrupted task and existing results before continuing. Never replay an uncertain operation."
-			for _, message := range messages {
-				if message.Content == "" {
-					continue
-				}
-				if cp.OriginalObjective == "" && message.Role == "user" {
-					cp.OriginalObjective = message.Content
-				}
-				cp.ConversationMessages = append(cp.ConversationMessages, ConversationMessage{Role: message.Role, Content: message.Content})
-			}
-		})
+		_, err = s.UpdateCheckpoint(session.ID, func(cp *TaskCheckpoint) { *cp = CheckpointFromTranscript(session, messages) })
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// CheckpointFromTranscript builds a read-only checkpoint from a session and its transcript.
+func CheckpointFromTranscript(session storage.Session, messages []storage.Message) TaskCheckpoint {
+	cp := TaskCheckpoint{SessionID: session.ID, CurrentProvider: session.ModelProvider, CurrentModel: session.Model}
+	if session.RuntimeRef != nil {
+		cp.CurrentProvider = session.RuntimeRef.Agent
+		cp.GitWorktree = session.RuntimeRef.ProjectPath
+		if cp.GitWorktree == "" {
+			cp.GitWorktree = session.RuntimeRef.Cwd
+		}
+	}
+	cp.PendingToolOps = TranscriptOperations(messages)
+	cp.NextAction = "Inspect the interrupted task and existing results before continuing. Never replay an uncertain operation."
+	for _, message := range messages {
+		if message.Content == "" {
+			continue
+		}
+		if cp.OriginalObjective == "" && message.Role == "user" {
+			cp.OriginalObjective = message.Content
+		}
+		cp.ConversationMessages = append(cp.ConversationMessages, ConversationMessage{Role: message.Role, Content: message.Content})
+	}
+	return cp
 }

@@ -285,7 +285,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		if stored, err := s.LoadCheckpoint(cp.SessionID); err == nil {
 			cp.HandoffHistory = stored.HandoffHistory
 			cp.LastSucceededAt = stored.LastSucceededAt
-			cp.PendingToolOps = mergeOperations(cp.PendingToolOps, stored.PendingToolOps)
+			cp.PendingToolOps = MergeOperations(cp.PendingToolOps, stored.PendingToolOps)
 		}
 	}
 	steps := make([]string, 0, 13)
@@ -303,10 +303,10 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		if err != nil {
 			return HandoffResult{}, fmt.Errorf("read tool operations before handoff: %w", err)
 		}
-		req.ActiveToolOps = mergeOperations(TranscriptOperations(messages), req.ActiveToolOps)
+		req.ActiveToolOps = MergeOperations(TranscriptOperations(messages), req.ActiveToolOps)
 	}
 	// 3. Record active and pending tool operations; pause uncertain consequential actions.
-	cp.PendingToolOps = mergeOperations(req.ActiveToolOps, cp.PendingToolOps)
+	cp.PendingToolOps = MergeOperations(req.ActiveToolOps, cp.PendingToolOps)
 	if reason := ReconcileReason(cp); reason != "" {
 		saved, err := s.saveCheckpoint(cp)
 		if err != nil {
