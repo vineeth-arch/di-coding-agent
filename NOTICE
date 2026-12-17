@@ -1,0 +1,10 @@
+Design Insaeit Agent
+Copyright (c) 2026 Design Insaeit and contributors
+
+Changes and additions made in this repository are licensed under the MIT
+License (see LICENSE).
+
+This project is a fork of Jaz (https://github.com/gluonfield/jaz), which is
+licensed under the Apache License, Version 2.0 (see LICENSE-APACHE). Code that
+originates from Jaz remains under the Apache License 2.0, and its copyright
+notices are retained. See THIRD_PARTY_NOTICES.md for other bundled works.
