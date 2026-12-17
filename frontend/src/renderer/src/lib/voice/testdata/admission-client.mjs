@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { build } from 'bun'
@@ -7,9 +8,9 @@ const sessionId = process.env.JAZ_VOICE_TEST_SESSION
 const scenario = process.env.JAZ_VOICE_TEST_SCENARIO
 const text = process.env.JAZ_VOICE_TEST_REPLY
 assert.ok(origin?.startsWith('http://127.0.0.1:'))
-const bundle = await build({ entrypoints: [new URL('../session.ts', import.meta.url).pathname], target: 'browser', format: 'cjs', define: { 'import.meta.env': '{"VITE_JAZ_API_URL":"origin"}' } })
+const bundle = await build({ entrypoints: [fileURLToPath(new URL('../session.ts', import.meta.url))], target: 'browser', format: 'cjs', define: { 'import.meta.env': '{"VITE_JAZ_API_URL":"origin"}' } })
 assert.equal(bundle.success, true)
-const desktopBundle = await build({ entrypoints: [new URL('../desktop.ts', import.meta.url).pathname], target: 'browser', format: 'cjs', define: { 'import.meta.env': '{"VITE_JAZ_API_URL":"origin"}' } })
+const desktopBundle = await build({ entrypoints: [fileURLToPath(new URL('../desktop.ts', import.meta.url))], target: 'browser', format: 'cjs', define: { 'import.meta.env': '{"VITE_JAZ_API_URL":"origin"}' } })
 assert.equal(desktopBundle.success, true)
 globalThis.window = { location: { origin } }
 globalThis.localStorage = { getItem: () => null }

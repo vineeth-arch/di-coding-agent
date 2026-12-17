@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -6,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import * as sections from './sections'
 
 const bundle = await build({
-  entrypoints: [new URL('./SettingsOverlay.tsx', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./SettingsOverlay.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'motion/react', 'lucide-react', '@/*', './*'],

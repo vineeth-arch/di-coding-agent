@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { fullRateInputTokens, inputTokens, peakDay, sumCategoryUsage, sumModelUsage, sumUsage, totalUsageTokens } from './usageDaily'
 
@@ -60,7 +61,7 @@ test('cost splits input into the full-rate slice and the cache write it paid for
 test('heatmap keeps every calendar date and weekday across historical timezone changes', () => {
   const result = globalThis.Bun.spawnSync({
     cmd: [globalThis.process.execPath, '-e', `
-      import { usageCells, formatUsageDate } from ${JSON.stringify(new globalThis.URL('./usageDaily.ts', import.meta.url).pathname)}
+      import { usageCells, formatUsageDate } from ${JSON.stringify(fileURLToPath(new globalThis.URL('./usageDaily.ts', import.meta.url)))}
       const days = ['2011-12-29', '2011-12-30', '2011-12-31'].map((date) => ({ date, usage: {} }))
       const cells = usageCells(days)
       process.stdout.write(JSON.stringify({

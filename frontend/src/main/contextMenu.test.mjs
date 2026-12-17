@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 
-const bundle = await build({ entrypoints: [new URL('./contextMenu.ts', import.meta.url).pathname], target: 'node', format: 'cjs', external: ['electron'] })
+const bundle = await build({ entrypoints: [fileURLToPath(new URL('./contextMenu.ts', import.meta.url))], target: 'node', format: 'cjs', external: ['electron'] })
 if (!bundle.success) throw new AggregateError(bundle.logs)
 const evaluate = new Function('require', 'module', 'exports', await bundle.outputs[0].text())
 const require = createRequire(import.meta.url)

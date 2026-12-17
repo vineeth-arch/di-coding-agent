@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import * as ReactQuery from '@tanstack/react-query'
@@ -15,8 +16,8 @@ const bundle = await build({
       builder.onResolve({ filter: /^connection-security-fixture$/ }, () => ({ path: 'fixture', namespace: 'security' }))
       builder.onResolve({ filter: /^\//, namespace: 'security' }, (args) => ({ path: args.path, namespace: 'file' }))
       builder.onLoad({ filter: /.*/, namespace: 'security' }, () => ({
-        contents: `export * from ${JSON.stringify(new URL('./client.ts', import.meta.url).pathname)}
-export * from ${JSON.stringify(new URL('./eventStream.ts', import.meta.url).pathname)}
+        contents: `export * from ${JSON.stringify(fileURLToPath(new URL('./client.ts', import.meta.url)))}
+export * from ${JSON.stringify(fileURLToPath(new URL('./eventStream.ts', import.meta.url)))}
 export { useBotEvents } from '@/lib/hooks/useBotEvents'
 export { botMood } from '@/lib/bots'
 export { keys } from '@/lib/query/keys'`,

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -18,7 +19,7 @@ const stubbed = [
   '@/lib/cloudSession',
 ]
 const bundle = await build({
-  entrypoints: [new URL('./AppShareModal.tsx', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./AppShareModal.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'lucide-react', '@tanstack/react-query', ...stubbed],

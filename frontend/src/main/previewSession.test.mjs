@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
 
-const bundle = await build({ entrypoints: [new URL('./previewSession.ts', import.meta.url).pathname], target: 'node', format: 'cjs', external: ['electron'] })
+const bundle = await build({ entrypoints: [fileURLToPath(new URL('./previewSession.ts', import.meta.url))], target: 'node', format: 'cjs', external: ['electron'] })
 if (!bundle.success) throw new AggregateError(bundle.logs)
 const evaluate = new Function('require', 'module', 'exports', '__dirname', await bundle.outputs[0].text())
 const require = createRequire(import.meta.url)

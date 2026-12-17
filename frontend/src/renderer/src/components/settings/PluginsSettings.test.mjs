@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -18,7 +19,7 @@ const siblingExternals = new Set([
 ])
 
 const bundle = await build({
-  entrypoints: [new URL('./PluginsSettings.tsx', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./PluginsSettings.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: [

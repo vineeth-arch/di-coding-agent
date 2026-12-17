@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -18,7 +19,7 @@ beforeAll(async () => {
   }
   globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
   const bundle = await build({
-    entrypoints: [new URL('./threadDrop.ts', import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL('./threadDrop.ts', import.meta.url))],
     target: 'browser',
     format: 'cjs',
     external: ['react', '@tanstack/react-query', '@/components/ui/toast'],

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -10,7 +11,7 @@ const { RouterProvider, createMemoryHistory, createRootRoute, createRouter } = r
 
 const otherMentions = ['@/components/acp/AgentAvatar', '@/components/bots/BotAvatar', '@/lib/api/bots', '@/lib/api/sessions', '@/lib/api/skills']
 const bundle = await build({
-  entrypoints: [new URL('./mentions.tsx', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./mentions.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'lucide-react', 'motion/react', '@tanstack/react-query', '@tanstack/react-router', ...otherMentions],

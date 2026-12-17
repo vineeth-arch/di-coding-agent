@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -5,7 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 const bundle = await build({
-  entrypoints: [new URL('./cloudSession.ts', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./cloudSession.ts', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: ['react', '@tanstack/*', '@/lib/connection', '@/lib/cloudAccount', '@/lib/api/cloudOrg', '@/lib/clientRuntime'],

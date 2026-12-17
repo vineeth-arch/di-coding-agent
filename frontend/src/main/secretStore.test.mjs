@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { prepareMacSigning } from '../../scripts/sign-mac.mjs'
 
 const result = await build({
-  entrypoints: [new URL('./secretStore.ts', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./secretStore.ts', import.meta.url))],
   target: 'node',
   format: 'cjs',
   external: ['electron'],

@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const bundle = await build({ entrypoints: [new URL('./session.ts', import.meta.url).pathname], target: 'browser', format: 'cjs' })
+const bundle = await build({ entrypoints: [fileURLToPath(new URL('./session.ts', import.meta.url))], target: 'browser', format: 'cjs' })
 if (!bundle.success) {
   throw new AggregateError(bundle.logs)
 }

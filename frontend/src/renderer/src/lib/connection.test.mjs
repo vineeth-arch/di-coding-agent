@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -16,12 +17,12 @@ const bundle = await build({
       builder.onResolve({ filter: /^\//, namespace: 'fixture' }, (args) => ({ path: args.path, namespace: 'file' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
         contents: [
-          `export * from ${JSON.stringify(new URL('./connection.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./api/client.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./api/cloudAuth.ts', import.meta.url).pathname)}`,
-          `export { DesktopNotifications } from ${JSON.stringify(new URL('../components/notifications/DesktopNotifications.tsx', import.meta.url).pathname)}`,
-          `export { currentCloudAccount, signOutCloudAccount, switchWorkspace, waitForWorkspaceSelection } from ${JSON.stringify(new URL('./cloudAccount.ts', import.meta.url).pathname)}`,
-          `export { useIsCloudOnly } from ${JSON.stringify(new URL('./cloudSession.ts', import.meta.url).pathname)}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./connection.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./api/client.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./api/cloudAuth.ts', import.meta.url)))}`,
+          `export { DesktopNotifications } from ${JSON.stringify(fileURLToPath(new URL('../components/notifications/DesktopNotifications.tsx', import.meta.url)))}`,
+          `export { currentCloudAccount, signOutCloudAccount, switchWorkspace, waitForWorkspaceSelection } from ${JSON.stringify(fileURLToPath(new URL('./cloudAccount.ts', import.meta.url)))}`,
+          `export { useIsCloudOnly } from ${JSON.stringify(fileURLToPath(new URL('./cloudSession.ts', import.meta.url)))}`,
         ].join('\n'),
         loader: 'ts',
       }))
@@ -1149,7 +1150,7 @@ test('hosted Cloud Web auto-targets same origin via /cloud-config.json, uses coo
 
 test('hosted cloud web build (VITE_JAZ_LOCAL_ENABLED=false, empty cloudUrl) defaults cloudUrl and apiBaseUrl to window.location.origin', async () => {
   const hostedBundle = await build({
-    entrypoints: [new URL('./clientRuntime.ts', import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL('./clientRuntime.ts', import.meta.url))],
     target: 'browser',
     format: 'cjs',
     define: {

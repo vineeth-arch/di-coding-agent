@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 
 async function loadModule(relativePath) {
   const bundle = await build({
-    entrypoints: [new URL(relativePath, import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL(relativePath, import.meta.url))],
     target: 'browser',
     format: 'cjs',
     define: { 'import.meta.env': '{}' },

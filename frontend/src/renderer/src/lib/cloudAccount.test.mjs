@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { build } from 'bun'
@@ -17,17 +18,17 @@ const bundle = await build({
       builder.onResolve({ filter: /^\//, namespace: 'fixture' }, (args) => ({ path: args.path, namespace: 'file' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
         contents: [
-          `export * from ${JSON.stringify(new URL('./connection.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./cloudAccount.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./cloudSession.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./workspaceNavigation.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./api/client.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./api/cloudAuth.ts', import.meta.url).pathname)}`,
-          `export { getPrimaryBot } from ${JSON.stringify(new URL('./api/bots.ts', import.meta.url).pathname)}`,
-          `export { pluginCatalogQuery } from ${JSON.stringify(new URL('./api/plugins.ts', import.meta.url).pathname)}`,
-          `export { sidebarSessionsQuery } from ${JSON.stringify(new URL('./api/sessions.ts', import.meta.url).pathname)}`,
-          `export { queryClient } from ${JSON.stringify(new URL('./query/queryClient.ts', import.meta.url).pathname)}`,
-          `export { keys } from ${JSON.stringify(new URL('./query/keys.ts', import.meta.url).pathname)}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./connection.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./cloudAccount.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./cloudSession.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./workspaceNavigation.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./api/client.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./api/cloudAuth.ts', import.meta.url)))}`,
+          `export { getPrimaryBot } from ${JSON.stringify(fileURLToPath(new URL('./api/bots.ts', import.meta.url)))}`,
+          `export { pluginCatalogQuery } from ${JSON.stringify(fileURLToPath(new URL('./api/plugins.ts', import.meta.url)))}`,
+          `export { sidebarSessionsQuery } from ${JSON.stringify(fileURLToPath(new URL('./api/sessions.ts', import.meta.url)))}`,
+          `export { queryClient } from ${JSON.stringify(fileURLToPath(new URL('./query/queryClient.ts', import.meta.url)))}`,
+          `export { keys } from ${JSON.stringify(fileURLToPath(new URL('./query/keys.ts', import.meta.url)))}`,
         ].join('\n'),
         loader: 'ts',
       }))

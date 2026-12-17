@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
 
 const result = await build({
-  entrypoints: [new URL('./browser.ts', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./browser.ts', import.meta.url))],
   target: 'node',
   format: 'cjs',
   external: ['electron'],

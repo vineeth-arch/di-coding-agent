@@ -1,10 +1,11 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
-const bundle = await build({ entrypoints: [new URL('./connectionSession.ts', import.meta.url).pathname], target: 'node', format: 'cjs', external: ['electron'] })
+const bundle = await build({ entrypoints: [fileURLToPath(new URL('./connectionSession.ts', import.meta.url))], target: 'node', format: 'cjs', external: ['electron'] })
 if (!bundle.success) {
   throw new AggregateError(bundle.logs)
 }

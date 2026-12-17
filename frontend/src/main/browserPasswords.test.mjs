@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:crypto'
@@ -17,11 +18,11 @@ const result = await build({
     setup(builder) {
       builder.onResolve({ filter: /^password-fixture$/ }, () => ({ path: 'password-fixture', namespace: 'fixture' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-        contents: `export { installBrowserPasswords } from ${JSON.stringify(new URL('./browserPasswords.ts', import.meta.url).pathname)}
-export { BrowserPasswordStore, getBrowserPasswordStore } from ${JSON.stringify(new URL('./browserPasswordStore.ts', import.meta.url).pathname)}
-export { DesktopSecretStore, ENC_V2_PREFIX } from ${JSON.stringify(new URL('./secretStore.ts', import.meta.url).pathname)}
-export { BrowserProfileImporter } from ${JSON.stringify(new URL('./browserProfileImport.ts', import.meta.url).pathname)}
-export { setTrustedRendererPath } from ${JSON.stringify(new URL('./permissions.ts', import.meta.url).pathname)}`,
+        contents: `export { installBrowserPasswords } from ${JSON.stringify(fileURLToPath(new URL('./browserPasswords.ts', import.meta.url)))}
+export { BrowserPasswordStore, getBrowserPasswordStore } from ${JSON.stringify(fileURLToPath(new URL('./browserPasswordStore.ts', import.meta.url)))}
+export { DesktopSecretStore, ENC_V2_PREFIX } from ${JSON.stringify(fileURLToPath(new URL('./secretStore.ts', import.meta.url)))}
+export { BrowserProfileImporter } from ${JSON.stringify(fileURLToPath(new URL('./browserProfileImport.ts', import.meta.url)))}
+export { setTrustedRendererPath } from ${JSON.stringify(fileURLToPath(new URL('./permissions.ts', import.meta.url)))}`,
         loader: 'js',
       }))
     },

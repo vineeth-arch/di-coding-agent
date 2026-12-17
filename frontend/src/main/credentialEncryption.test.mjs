@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -14,8 +15,8 @@ const result = await build({
     setup(builder) {
       builder.onResolve({ filter: /^credential-fixture$/ }, () => ({ path: 'credential-fixture', namespace: 'fixture' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-        contents: `export { installCredentialEncryption } from ${JSON.stringify(new URL('./credentialEncryption.ts', import.meta.url).pathname)}
-export { DesktopSecretStore } from ${JSON.stringify(new URL('./secretStore.ts', import.meta.url).pathname)}`,
+        contents: `export { installCredentialEncryption } from ${JSON.stringify(fileURLToPath(new URL('./credentialEncryption.ts', import.meta.url)))}
+export { DesktopSecretStore } from ${JSON.stringify(fileURLToPath(new URL('./secretStore.ts', import.meta.url)))}`,
         loader: 'js',
       }))
     },

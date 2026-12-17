@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -22,7 +23,7 @@ const stubs = {
   '@/lib/effectsMotion': { useReducedEffectsMotion: () => true },
 }
 const bundle = await build({
-  entrypoints: [new URL('./SessionRow.tsx', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./SessionRow.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'lucide-react', 'motion/react', ...Object.keys(stubs)],

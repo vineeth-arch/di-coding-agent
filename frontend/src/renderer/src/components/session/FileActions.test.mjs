@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createElement, Fragment } from 'react'
@@ -6,7 +7,7 @@ import { createRequire } from 'node:module'
 import { ApiError } from '@/lib/api/response'
 
 const bundle = await build({
-  entrypoints: [new URL('./FileActions.tsx', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./FileActions.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: ['react', 'react/jsx-runtime', 'lucide-react', '@tanstack/*', '@/components/ui/Popover', '@/components/ui/IconButton', '@/components/ui/toast', '@/components/apps/useSavedApp', '@/lib/*'],

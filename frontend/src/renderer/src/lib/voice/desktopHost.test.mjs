@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const bundle = await build({ entrypoints: [new URL('./desktopHost.ts', import.meta.url).pathname], target: 'browser', format: 'cjs', define: { 'import.meta.env': '{}' } })
+const bundle = await build({ entrypoints: [fileURLToPath(new URL('./desktopHost.ts', import.meta.url))], target: 'browser', format: 'cjs', define: { 'import.meta.env': '{}' } })
 if (!bundle.success) {
   throw new AggregateError(bundle.logs)
 }

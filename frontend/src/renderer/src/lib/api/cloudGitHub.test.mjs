@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -14,12 +15,12 @@ const bundle = await build({
       builder.onResolve({ filter: /^\//, namespace: 'fixture' }, (args) => ({ path: args.path, namespace: 'file' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
         contents: [
-          `export * from ${JSON.stringify(new URL('./cloudGitHub.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./cloudThreadRepos.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./threadRepo.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./cloudThreads.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./sessions.ts', import.meta.url).pathname)}`,
-          `export * from ${JSON.stringify(new URL('./client.ts', import.meta.url).pathname)}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./cloudGitHub.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./cloudThreadRepos.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./threadRepo.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./cloudThreads.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./sessions.ts', import.meta.url)))}`,
+          `export * from ${JSON.stringify(fileURLToPath(new URL('./client.ts', import.meta.url)))}`,
         ].join('\n'),
         loader: 'ts',
       }))

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 import { createRequire } from 'node:module'
@@ -6,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { SETTINGS_SECTIONS, settingsReference, visibleSettingsSections } from './sections'
 
 const navBundle = await build({
-  entrypoints: [new URL('./SettingsNav.tsx', import.meta.url).pathname],
+  entrypoints: [fileURLToPath(new URL('./SettingsNav.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
   external: [

@@ -1,7 +1,8 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bun:test'
 import { build } from 'bun'
 
-const bundle = await build({ entrypoints: [new URL('./glyph.ts', import.meta.url).pathname], target: 'browser', format: 'cjs' })
+const bundle = await build({ entrypoints: [fileURLToPath(new URL('./glyph.ts', import.meta.url))], target: 'browser', format: 'cjs' })
 const mod = { exports: {} }
 new Function('module', 'exports', await bundle.outputs[0].text())(mod, mod.exports)
 const { isGlyph } = mod.exports
