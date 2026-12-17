@@ -583,6 +583,8 @@ export function ThreadView({
             header={header}
             overviewLabel={overviewLabel}
             running={sessionRunning}
+            messages={messages}
+            events={displayEvents}
           />
           {/* Phone: the open panel covers the chat full-width, so the only
               non-panel area left is the title bar. This catches taps on its empty

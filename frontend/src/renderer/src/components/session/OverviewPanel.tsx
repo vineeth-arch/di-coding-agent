@@ -51,6 +51,7 @@ export function OverviewPanel({
   onSend,
   queue,
   onOpenDiff,
+  onOpenFile,
 }: {
   session: Session
   progress?: TaskSurface
@@ -60,6 +61,7 @@ export function OverviewPanel({
   onSend: SendMessageHandler
   queue?: QueueAppender
   onOpenDiff?: (repo: string) => void
+  onOpenFile?: (path: string) => void
 }) {
   const isCloudSession = session.backend === 'cloud' || isCloudApiSession()
   const repo = useRepoActions(session)
@@ -68,7 +70,7 @@ export function OverviewPanel({
     <SidePanelShell scroll className="gap-2 px-4 py-4">
       {progress ? <ProgressSection progress={progress} working={working} /> : null}
       <OverviewRuns threads={spawnedThreads} subagents={subagents} />
-      <OverviewActivity session={session} working={working} />
+      <OverviewActivity session={session} working={working} onOpenFile={onOpenFile} />
       <div className="mt-4 flex flex-col gap-6">
         {isCloudSession ? (
           <CloudGitSection session={session} onOpenDiff={onOpenDiff} />

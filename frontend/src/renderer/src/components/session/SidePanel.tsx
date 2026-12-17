@@ -91,6 +91,7 @@ export function SidePanel({
               onSend={onSend}
               queue={queue}
               onOpenDiff={panel.openDiff}
+              onOpenFile={panel.openFile}
             />
           )}
         </div>

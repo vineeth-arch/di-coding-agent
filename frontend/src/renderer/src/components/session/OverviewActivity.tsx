@@ -22,7 +22,7 @@ function useToggle(initial = false) {
   return [open, () => setOpen((v) => !v)] as const
 }
 
-export function OverviewActivity({ session, working }: { session: Session; working: boolean }) {
+export function OverviewActivity({ session, working, onOpenFile }: { session: Session; working: boolean; onOpenFile?: (path: string) => void }) {
   const cloud = session.backend === 'cloud' || isCloudApiSession()
   const { data, error, isPending, refetch } = useQuery({ ...sessionActivityQuery(session.id), enabled: !cloud })
   useRefetchAfterWork(working, refetch)
@@ -39,7 +39,7 @@ export function OverviewActivity({ session, working }: { session: Session; worki
       ) : (
         <>
           <UsesSection title={overviewText.connectors} uses={connectors} />
-          <ContextFilesSection context={data.context_files ?? []} read={data.files_read ?? []} />
+          <ContextFilesSection context={data.context_files ?? []} read={data.files_read ?? []} onOpen={onOpenFile} />
           <UsesSection title={overviewText.skills} uses={skills} />
           <ToolsSection uses={data.tools ?? []} />
           <PlansSection plans={plans} compacted={data.plans_compacted} />
@@ -193,28 +193,38 @@ function UsesSection({ title, uses }: { title: string; uses: SessionActivityUse[
   )
 }
 
-function FileRow({ path, tag, count }: { path: string; tag?: string; count?: number }) {
+function FileRow({ path, tag, count, onOpen }: { path: string; tag?: string; count?: number; onOpen?: (path: string) => void }) {
   const { base, dir } = splitPath(path)
-  return (
-    <li title={path} className="flex min-h-7 items-baseline gap-2 text-[13px]">
+  const body = (
+    <>
       <span className="min-w-0 truncate text-ink-2">
         {base}
         {dir ? <span className="ml-2 text-[11px] text-ink-3">{dir}</span> : null}
       </span>
       {tag ? <span className="ml-auto shrink-0 text-[11px] text-primary">{tag}</span> : null}
       {count != null ? <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-ink-3">{count}</span> : null}
+    </>
+  )
+  return (
+    <li title={path} className="text-[13px]">
+      {onOpen ? (
+        <button type="button" onClick={() => onOpen(path)} className="-mx-2 flex min-h-7 w-[calc(100%+1rem)] cursor-pointer items-baseline gap-2 rounded-md px-2 text-left transition-colors duration-150 hover:bg-surface-2">
+          {body}
+        </button>
+      ) : (
+        <div className="flex min-h-7 items-baseline gap-2">{body}</div>
+      )}
     </li>
   )
 }
 
-// No file-open handler reaches the Overview panel, so rows are plain text with the full path on hover.
-function ContextFilesSection({ context, read }: { context: SessionContextFile[]; read: SessionActivityFile[] }) {
+function ContextFilesSection({ context, read, onOpen }: { context: SessionContextFile[]; read: SessionActivityFile[]; onOpen?: (path: string) => void }) {
   const [open, toggle] = useToggle(true)
   return (
     <OverviewDisclosureSection title={overviewText.contextFiles} meta={context.length} open={open} onToggle={toggle}>
       {context.length ? (
         <ul className="mt-2 flex flex-col">
-          {context.map((f) => <FileRow key={f.path} path={f.path} tag={overviewText.auto} />)}
+          {context.map((f) => <FileRow key={f.path} path={f.path} tag={overviewText.auto} onOpen={onOpen} />)}
         </ul>
       ) : null}
       <div className="mt-2 flex items-center justify-between gap-2 text-[12px] font-medium text-ink-3">
@@ -223,7 +233,7 @@ function ContextFilesSection({ context, read }: { context: SessionContextFile[];
       </div>
       {read.length ? (
         <ul className="mt-1 flex flex-col">
-          {read.map((f) => <FileRow key={f.path} path={f.path} count={f.count} />)}
+          {read.map((f) => <FileRow key={f.path} path={f.path} count={f.count} onOpen={onOpen} />)}
         </ul>
       ) : (
         <p className="mt-1 text-[12px] text-ink-3">{overviewText.none}</p>
