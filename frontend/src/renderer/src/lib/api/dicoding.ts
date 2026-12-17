@@ -1,4 +1,5 @@
-import { get, post, put } from './client'
+import { apiFetch, get, post, put } from './client'
+import { readAPIResponse } from './response'
 
 export type ProviderView = {
   id: string
@@ -294,3 +295,10 @@ export const forkDICheckpoint = (sessionId: string) =>
   post<{ session_id: string }>(`/v1/di/checkpoints/${encodeURIComponent(sessionId)}/fork`)
 export const reconcileDIToolOp = (sessionId: string, opId: string, outcome: 'done' | 'not_done') =>
   post<TaskCheckpoint>(`/v1/di/checkpoints/${encodeURIComponent(sessionId)}/reconcile`, { op_id: opId, outcome })
+
+// Handoff packet for the next model; works even when no failover checkpoint exists.
+export const fetchDIHandoffMarkdown = async (sessionId: string): Promise<string> => {
+  const res = await apiFetch(exportDICheckpointURL(sessionId))
+  if (!res.ok) await readAPIResponse<never>(res)
+  return res.text()
+}

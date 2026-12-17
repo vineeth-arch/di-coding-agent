@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gluonfield/jaz/backend/internal/redact"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -24,8 +24,6 @@ const (
 	policyKey         = "failover_policy"
 	checkpointPrefix  = "checkpoint_"
 )
-
-var secretPattern = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{10,}|ghp_[a-z0-9]{10,}|Bearer\s+[a-z0-9._-]{10,}|AIza[0-9A-Za-z_-]{16,})`)
 
 type AgentRuntime interface {
 	PauseAndQuiesce(ctx context.Context, sessionID string) error
@@ -614,6 +612,4 @@ func buildBoundedPrompt(cp TaskCheckpoint, allow DataBoundaryAllowlist) string {
 	return b.String()
 }
 
-func redactSecrets(text string) string {
-	return secretPattern.ReplaceAllString(text, "[REDACTED]")
-}
+func redactSecrets(text string) string { return redact.Text(text) }

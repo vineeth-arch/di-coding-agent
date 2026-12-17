@@ -347,7 +347,13 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	switch action {
 	case "transcript":
+		if r.URL.Query().Get("format") == "markdown" {
+			s.writeSessionTranscriptMarkdown(w, r, session)
+			return
+		}
 		s.writeSessionTranscript(w, r, session)
+	case "activity":
+		s.writeSessionActivity(w, r, session)
 	case "repo/merge-branches":
 		repoapi.MergeBranches(w, r, optionalCwd(session))
 	case "file":

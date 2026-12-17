@@ -699,3 +699,30 @@ export const healthQuery = queryOptions({
   retry: false,
   refetchInterval: (query) => (query.state.status === 'error' ? 3_000 : 30_000),
 })
+
+// Whole-thread summary for the Overview sidebar, computed server-side from
+// every stored record (the message list here is paginated, so it can't be).
+export interface SessionActivityPlan { id: string; title: string; markdown: string; done: number; total: number; created_at: string }
+export interface SessionActivityUse { name: string; kind: 'tool' | 'skill' | 'mcp'; count: number; failed?: number }
+export interface SessionActivity {
+  plans: SessionActivityPlan[]
+  plugins: SessionActivityUse[]
+  tools: SessionActivityUse[]
+  stopped_reason?: string
+  plans_compacted?: boolean
+}
+
+export const fetchSessionActivity = (id: string, signal?: AbortSignal) =>
+  apiFetch(`/v1/sessions/${encodeURIComponent(id)}/activity`, { signal }).then((res) => readAPIResponse<SessionActivity>(res))
+
+export const sessionActivityQuery = (id: string) =>
+  queryOptions({ queryKey: ['session-activity', id], queryFn: ({ signal }) => fetchSessionActivity(id, signal) })
+
+async function readText(res: Response): Promise<string> {
+  if (!res.ok) await readAPIResponse<never>(res)
+  return res.text()
+}
+
+// Entire thread as redacted, copy-pastable markdown.
+export const fetchSessionMarkdown = (id: string) =>
+  apiFetch(`/v1/sessions/${encodeURIComponent(id)}/transcript?format=markdown`).then(readText)

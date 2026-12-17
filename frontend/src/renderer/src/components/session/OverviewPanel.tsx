@@ -38,6 +38,7 @@ import { encodeMention } from './mentionCodec'
 import { OverviewDisclosureSection, OverviewRuns, SectionHeader } from './OverviewRuns'
 import { TaskStepIcon } from './TaskStepIcon'
 import { CloudGitSection } from './CloudGitSection'
+import { OverviewActivity } from './OverviewActivity'
 import { useRepoActions } from './useRepoActions'
 import { RepoStatus } from './RepoStatus'
 
@@ -67,6 +68,7 @@ export function OverviewPanel({
     <SidePanelShell scroll className="gap-6 px-4 py-4">
       <OverviewRuns threads={spawnedThreads} subagents={subagents} />
       {progress ? <ProgressSection progress={progress} working={working} /> : null}
+      <OverviewActivity session={session} working={working} />
       {isCloudSession ? (
         <CloudGitSection session={session} onOpenDiff={onOpenDiff} />
       ) : showGit ? (
