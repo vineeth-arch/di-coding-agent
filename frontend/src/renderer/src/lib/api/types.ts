@@ -89,6 +89,8 @@ export interface Session extends Omit<WireSession, 'backend'> {
   pending_steer_message?: QueuedMessage
   backend?: WireSession['backend']
   last_attention_at: string
+  // Go storage.RuntimeRef emits additional_directories; the generated wire type lacks it.
+  runtime_ref?: WireSession['runtime_ref'] & { additional_directories?: { cwd: string; project_path?: string }[] }
 }
 
 export interface SessionActions {

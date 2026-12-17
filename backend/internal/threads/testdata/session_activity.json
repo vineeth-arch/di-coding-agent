@@ -1,0 +1,29 @@
+{
+  "plans": [
+    {
+      "id": "plan-1",
+      "title": "Fix backlog failures",
+      "markdown": "- [x] Find why notes failed\n- [ ] Re-run backlog",
+      "done": 1,
+      "total": 2,
+      "created_at": "2026-12-17T07:00:00Z"
+    }
+  ],
+  "plugins": [
+    { "name": "github", "kind": "mcp", "count": 2 },
+    { "name": "impeccable", "kind": "skill", "count": 1 }
+  ],
+  "tools": [
+    { "name": "Read", "kind": "tool", "count": 3 }
+  ],
+  "files_read": [
+    { "path": "/repo/src/app.ts", "count": 2 },
+    { "path": "/repo/README.md", "count": 1 }
+  ],
+  "context_files": [
+    { "path": "/repo/CLAUDE.md", "source": "project" },
+    { "path": "/home/user/.claude/CLAUDE.md", "source": "user" }
+  ],
+  "stopped_reason": "Usage limit reached",
+  "plans_compacted": true
+}

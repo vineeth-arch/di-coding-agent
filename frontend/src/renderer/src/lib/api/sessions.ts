@@ -704,10 +704,16 @@ export const healthQuery = queryOptions({
 // every stored record (the message list here is paginated, so it can't be).
 export interface SessionActivityPlan { id: string; title: string; markdown: string; done: number; total: number; created_at: string }
 export interface SessionActivityUse { name: string; kind: 'tool' | 'skill' | 'mcp'; count: number; failed?: number }
+// Files the agent read via Read-type tools, deduped by path.
+export interface SessionActivityFile { path: string; count: number }
+// Instruction/memory files the agent auto-loads for this cwd (stat only, never read).
+export interface SessionContextFile { path: string; source: 'project' | 'user' | 'memory' }
 export interface SessionActivity {
   plans: SessionActivityPlan[]
   plugins: SessionActivityUse[]
   tools: SessionActivityUse[]
+  files_read: SessionActivityFile[]
+  context_files: SessionContextFile[]
   stopped_reason?: string
   plans_compacted?: boolean
 }
