@@ -3,7 +3,7 @@
 This implementation milestone is **complete and packaged**.
 
 1. **Repository & Remotes**:
-   - Local repo: `/Users/vineethnair/Vibe Code/di-coding-agent` (branch `main`, commits kept local; not pushed to `origin`).
+   - Local repo: `di-coding-agent (repo root)` (branch `main`, commits kept local; not pushed to `origin`).
    - `upstream`: `https://github.com/gluonfield/jaz.git` (`v0.0.323` / `bc26db013`).
 2. **Packaged Artifacts**:
    - Mac app bundle: `frontend/dist/mac-arm64/Design Insaeit Agent.app` (`v0.1.2`, `com.designinsaeit.dicoding`, ad-hoc local signed).

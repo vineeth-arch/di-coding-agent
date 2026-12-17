@@ -59,7 +59,7 @@ func TestQuotaParsesLiveCodexBarPayloadAndThresholds(t *testing.T) {
 		"provider":"codex",
 		"source":"oauth",
 		"usage":{
-			"accountEmail":"vineeth@designinnsaeit.com",
+			"accountEmail":"user@example.com",
 			"loginMethod":"plus",
 			"updatedAt":"2026-12-16T11:58:00Z",
 			"dataConfidence":"exact",
