@@ -35,6 +35,8 @@ const (
 )
 
 type RegistryEntry struct {
+	RuntimeServerID     string        `json:"runtime_server_id,omitempty"`
+	ApplicationStatus   string        `json:"application_status,omitempty"`
 	ID                  string        `json:"id"`
 	Name                string        `json:"name"`
 	Description         string        `json:"description,omitempty"`

@@ -2,7 +2,6 @@ package failover
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/gluonfield/jaz/backend/internal/diops"
@@ -21,14 +20,6 @@ type Handler struct {
 	Ops      diops.Ops
 	Sessions SessionLoader
 	Settings storage.SettingsStorage
-}
-
-var errNotImplemented = errors.New("not implemented yet")
-
-// Reconcile records the user's answer for an uncertain tool operation.
-// Lane B implements it.
-func (h Handler) Reconcile(w http.ResponseWriter, r *http.Request) {
-	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
 }
 
 func (h Handler) GetPolicy(w http.ResponseWriter, r *http.Request) {

@@ -6,6 +6,10 @@ type ProposalStatus string
 
 const (
 	StatusDraft            ProposalStatus = "draft"
+	StatusActivated        ProposalStatus = "activated"
+	StatusRunning          ProposalStatus = "running"
+	StatusReady            ProposalStatus = "ready_for_review"
+	StatusFailed           ProposalStatus = "failed"
 	StatusAwaitingApproval ProposalStatus = "awaiting_approval"
 	StatusBlockedSecurity  ProposalStatus = "blocked_security_policy"
 	StatusApproved         ProposalStatus = "approved"
@@ -20,21 +24,28 @@ type ImproveRequest struct {
 }
 
 type ImprovementProposal struct {
-	ID                string         `json:"id"`
-	Description       string         `json:"description"`
-	Agent             string         `json:"agent"`
-	Status            ProposalStatus `json:"status"`
-	WorktreePath      string         `json:"worktree_path,omitempty"`
-	WorktreeBranch    string         `json:"worktree_branch,omitempty"`
-	RollbackRef       string         `json:"rollback_ref,omitempty"`
-	AffectedModules   []string       `json:"affected_modules,omitempty"`
-	DiffPreview       string         `json:"diff_preview,omitempty"`
-	TestOutput        string         `json:"test_output,omitempty"`
-	TestsPassed       bool           `json:"tests_passed"`
-	RequiresRebuild   bool           `json:"requires_rebuild"`
-	BlockedReason     string         `json:"blocked_reason,omitempty"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	ActivatedRef    string         `json:"activated_ref,omitempty"`
+	ThreadID        string         `json:"thread_id,omitempty"`
+	RunFinished     bool           `json:"run_finished"`
+	FailureReason   string         `json:"failure_reason,omitempty"`
+	ReviewedTree    string         `json:"reviewed_tree,omitempty"`
+	PreviewPath     string         `json:"preview_path,omitempty"`
+	BuildLog        string         `json:"build_log,omitempty"`
+	ID              string         `json:"id"`
+	Description     string         `json:"description"`
+	Agent           string         `json:"agent"`
+	Status          ProposalStatus `json:"status"`
+	WorktreePath    string         `json:"worktree_path,omitempty"`
+	WorktreeBranch  string         `json:"worktree_branch,omitempty"`
+	RollbackRef     string         `json:"rollback_ref,omitempty"`
+	AffectedModules []string       `json:"affected_modules,omitempty"`
+	DiffPreview     string         `json:"diff_preview,omitempty"`
+	TestOutput      string         `json:"test_output,omitempty"`
+	TestsPassed     bool           `json:"tests_passed"`
+	RequiresRebuild bool           `json:"requires_rebuild"`
+	BlockedReason   string         `json:"blocked_reason,omitempty"`
+	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
 }
 
 type RolePreset struct {

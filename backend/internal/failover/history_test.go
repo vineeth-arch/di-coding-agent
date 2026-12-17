@@ -13,7 +13,9 @@ func TestResetHandoffsKeepsHistoryAndResetsCap(t *testing.T) {
 	clock := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { clock = clock.Add(time.Second); return clock }
 
-	rec := func() HandoffRecord { return HandoffRecord{Timestamp: svc.now(), FromProvider: "codex", ToProvider: "claude"} }
+	rec := func() HandoffRecord {
+		return HandoffRecord{Timestamp: svc.now(), FromProvider: "codex", ToProvider: "claude"}
+	}
 	if _, err := svc.UpdateCheckpoint("s1", func(cp *TaskCheckpoint) {
 		cp.HandoffHistory = append(cp.HandoffHistory, rec(), rec())
 	}); err != nil {

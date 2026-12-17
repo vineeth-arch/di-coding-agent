@@ -28,7 +28,7 @@ func (s *memStore) SaveSetting(ns, k string, val json.RawMessage) (storage.Setti
 	s.m[ns+"/"+k] = v
 	return v, nil
 }
-func (s *memStore) DeleteSetting(ns, k string) error { delete(s.m, ns+"/"+k); return nil }
+func (s *memStore) DeleteSetting(ns, k string) error               { delete(s.m, ns+"/"+k); return nil }
 func (s *memStore) ListSettings(string) ([]storage.Setting, error) { return nil, nil }
 
 func TestSecurityGuardBlocksAuthAndKeychainModification(t *testing.T) {
@@ -63,7 +63,10 @@ func TestWorktreeProposalApproveAndRollback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hello\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit("add", "README.md")
+	os.MkdirAll(filepath.Join(repo, "backend", "cmd", "jaz"), 0755)
+	os.WriteFile(filepath.Join(repo, "backend", "cmd", "jaz", "main.go"), []byte("package main\nfunc main() {}\n"), 0644)
+	os.WriteFile(filepath.Join(repo, "backend", "go.mod"), []byte("module test.local/studio\n\ngo 1.26\n"), 0644)
+	runGit("add", ".")
 	runGit("commit", "-m", "init")
 
 	root := t.TempDir()
@@ -84,8 +87,8 @@ func TestWorktreeProposalApproveAndRollback(t *testing.T) {
 	if _, err := svc.RollbackProposal(context.Background(), prop.ID); err != nil {
 		t.Fatalf("RollbackProposal: %v", err)
 	}
-	if _, err := os.Stat(prop.WorktreePath); !os.IsNotExist(err) {
-		t.Fatalf("expected worktree removed on rollback")
+	if _, err := os.Stat(prop.WorktreePath); err != nil {
+		t.Fatalf("rollback must preserve worktree")
 	}
 	if len(svc.RolePresets()) != 11 {
 		t.Fatalf("expected 11 role presets, got %d", len(svc.RolePresets()))

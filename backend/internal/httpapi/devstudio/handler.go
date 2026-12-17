@@ -2,7 +2,6 @@ package devstudio
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/gluonfield/jaz/backend/internal/devstudio"
@@ -16,10 +15,12 @@ type Handler struct {
 
 func (h Handler) Overview(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
-		"proposals":    h.Service.ListProposals(),
-		"roles":        h.Service.RolePresets(),
-		"integrations": h.Service.DiscoverDevIntegrations(),
-		"audit_log":    h.Service.AuditLog(),
+		"activation_available": h.Service.ActivationAvailable(),
+		"repo_dir":             h.Service.RepoDir(r.Context()),
+		"proposals":            h.Service.ListProposals(),
+		"roles":                h.Service.RolePresets(),
+		"integrations":         h.Service.DiscoverDevIntegrations(),
+		"audit_log":            h.Service.AuditLog(),
 	})
 }
 
@@ -64,19 +65,36 @@ func (h Handler) StopAllAgents(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "stopped": stopped})
 }
 
-var errNotImplemented = errors.New("not implemented yet")
-
-// Collect captures the diff and test results of a finished proposal run. Lane C.
 func (h Handler) Collect(w http.ResponseWriter, r *http.Request) {
-	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
+	prop, err := h.Service.CollectProposal(r.Context(), r.PathValue("id"))
+	if err != nil {
+		httpapi.WriteError(w, http.StatusConflict, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, prop)
 }
 
-// Activate merges an approved, tested proposal. Lane C.
 func (h Handler) Activate(w http.ResponseWriter, r *http.Request) {
-	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
+	prop, err := h.Service.ActivateProposal(r.Context(), r.PathValue("id"))
+	if err != nil {
+		httpapi.WriteError(w, http.StatusConflict, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, prop)
 }
 
-// SetRepo sets the Design Insaeit Agent source folder. Lane C.
 func (h Handler) SetRepo(w http.ResponseWriter, r *http.Request) {
-	httpapi.WriteError(w, http.StatusNotImplemented, errNotImplemented)
+	var body struct {
+		RepoDir string `json:"repo_dir"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+		return
+	}
+	dir, err := h.Service.SetRepo(r.Context(), body.RepoDir)
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"repo_dir": dir})
 }

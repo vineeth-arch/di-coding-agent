@@ -119,6 +119,7 @@ func (h *autoFailoverHook) checkpoint(session storage.Session, errText string) (
 	}
 	if reader, ok := h.store.(storage.MessageRecordReader); ok {
 		if msgs, err := reader.LoadMessageRecords(session.ID); err == nil && len(msgs) > 0 {
+			cp.PendingToolOps = failover.TranscriptOperations(msgs)
 			conv := make([]failover.ConversationMessage, 0, len(msgs))
 			for _, m := range msgs {
 				text := strings.TrimSpace(m.Content)

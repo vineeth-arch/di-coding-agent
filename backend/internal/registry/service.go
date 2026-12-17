@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -22,11 +23,13 @@ const (
 )
 
 type persistedState struct {
-	Disabled map[string]bool `json:"disabled"`
-	Backups  []BackupRecord  `json:"backups"`
+	Disabled map[string]bool          `json:"disabled"`
+	Backups  []BackupRecord           `json:"backups"`
+	Managed  map[string]RegistryEntry `json:"managed,omitempty"`
 }
 
 type Service struct {
+	mu      sync.Mutex
 	homeDir string
 	rootDir string
 	store   storage.SettingsStorage
@@ -90,6 +93,46 @@ func (s *Service) Discover() ([]RegistryEntry, error) {
 	entries = append(entries, s.scanOpenCodeMCP(state)...)
 	entries = append(entries, s.scanMCPServersJSON("antigravity", filepath.Join(s.homeDir, ".gemini", "antigravity", "mcp_config.json"), state)...)
 
+	seen := map[string]bool{}
+	for i := range entries {
+		if managed, ok := state.Managed[entries[i].ID]; ok {
+			entries[i] = managed
+			seen[managed.ID] = true
+		}
+		if entries[i].Kind == KindSkill && entries[i].InstalledPath != "" {
+			_, err := os.Stat(filepath.Join(entries[i].InstalledPath, ".dicoding-disabled"))
+			entries[i].Enabled = os.IsNotExist(err)
+		}
+	}
+	for id, entry := range state.Managed {
+		if !seen[id] {
+			entries = append(entries, entry)
+		}
+	}
+	if s.mcp != nil {
+		servers, err := s.mcp.ListMCPServers()
+		if err != nil {
+			return nil, err
+		}
+		for i := range entries {
+			if entries[i].RuntimeServerID == "" {
+				continue
+			}
+			entries[i].Enabled = false
+			entries[i].ApplicationStatus = "missing"
+			for _, server := range servers {
+				if server.ID == entries[i].RuntimeServerID {
+					entries[i].Enabled = server.Enabled
+					entries[i].ApplicationStatus = "disabled"
+					if server.Enabled {
+						entries[i].ApplicationStatus = "active"
+					} else if entries[i].AuthStatus == "requires_configuration" {
+						entries[i].ApplicationStatus = "requires_auth"
+					}
+				}
+			}
+		}
+	}
 	// Detect duplicate/conflicting skill names across agents.
 	byName := map[string][]int{}
 	for i := range entries {
@@ -388,7 +431,7 @@ func (s *Service) scanMCPServersJSON(agent, cfgPath string, state persistedState
 		out = append(out, RegistryEntry{
 			ID:                 id,
 			Name:               name,
-			Description:        firstNonEmpty(strings.TrimSpace(srv.Command+" "+strings.Join(srv.Args, " ")), srv.URL),
+			Description:        "MCP server configuration",
 			Kind:               KindMCP,
 			SourceAgent:        agent,
 			SourcePath:         cfgPath,
@@ -433,7 +476,7 @@ func (s *Service) scanOpenCodeMCP(state persistedState) []RegistryEntry {
 		out = append(out, RegistryEntry{
 			ID:                 id,
 			Name:               name,
-			Description:        firstNonEmpty(strings.Join(srv.Command, " "), srv.URL),
+			Description:        "MCP server configuration",
 			Kind:               KindMCP,
 			SourceAgent:        "opencode",
 			SourcePath:         cfgPath,
@@ -448,106 +491,8 @@ func (s *Service) scanOpenCodeMCP(state persistedState) []RegistryEntry {
 	return out
 }
 
-// Import copies selected entries non-destructively into ~/.dicoding/canonical after creating a backup.
-// Authentication secrets and token values are NEVER copied.
-func (s *Service) Import(req ImportRequest) (BackupRecord, []RegistryEntry, error) {
-	discovered, err := s.Discover()
-	if err != nil {
-		return BackupRecord{}, nil, err
-	}
-	byID := map[string]RegistryEntry{}
-	for _, e := range discovered {
-		byID[e.ID] = e
-	}
-
-	backup, err := s.createBackup(req.Note)
-	if err != nil {
-		return BackupRecord{}, nil, err
-	}
-
-	var imported []RegistryEntry
-	for _, id := range req.EntryIDs {
-		entry, ok := byID[id]
-		if !ok {
-			continue
-		}
-		switch entry.Kind {
-		case KindSkill, KindCommand, KindSubagent:
-			dst := filepath.Join(s.canonicalSkillsDir(), entry.Name)
-			if err := copyPathNonDestructive(entry.SourcePath, dst); err != nil {
-				return backup, imported, err
-			}
-			entry.InstalledPath = dst
-			entry.Imported = true
-			entry.Compatibility = CompatNative
-			imported = append(imported, entry)
-		case KindPlugin:
-			dst := filepath.Join(s.rootDir, "plugins", entry.Name)
-			if err := copyPathNonDestructive(entry.SourcePath, dst); err != nil {
-				return backup, imported, err
-			}
-			entry.InstalledPath = dst
-			entry.Imported = true
-			entry.Compatibility = CompatNative
-			imported = append(imported, entry)
-		case KindMCP:
-			if err := os.MkdirAll(s.canonicalMCPDir(), 0o700); err != nil {
-				return backup, imported, err
-			}
-			sanitized := map[string]any{
-				"name":         entry.Name,
-				"source_agent": entry.SourceAgent,
-				"description":  entry.Description,
-				"auth_note":    "Secrets are not copied automatically; configure credentials locally per provider.",
-			}
-			raw, _ := json.MarshalIndent(sanitized, "", "  ")
-			dst := filepath.Join(s.canonicalMCPDir(), entry.Name+".json")
-			if err := os.WriteFile(dst, raw, 0o600); err != nil {
-				return backup, imported, err
-			}
-			entry.InstalledPath = dst
-			entry.Imported = true
-			imported = append(imported, entry)
-		}
-	}
-	return backup, imported, nil
-}
-
-func (s *Service) Rollback(backupID string) error {
-	state := s.loadState()
-	var target *BackupRecord
-	for i := range state.Backups {
-		if state.Backups[i].ID == backupID {
-			target = &state.Backups[i]
-			break
-		}
-	}
-	if target == nil {
-		return fmt.Errorf("backup %q not found", backupID)
-	}
-	canonical := filepath.Join(s.rootDir, "canonical")
-	_ = os.RemoveAll(canonical)
-	if _, err := os.Stat(target.Path); os.IsNotExist(err) {
-		return os.MkdirAll(canonical, 0o755)
-	}
-	return copyPathNonDestructive(target.Path, canonical)
-}
-
 func (s *Service) Backups() []BackupRecord {
 	return s.loadState().Backups
-}
-
-func (s *Service) Toggle(entryID string, enabled bool) error {
-	state := s.loadState()
-	if state.Disabled == nil {
-		state.Disabled = map[string]bool{}
-	}
-	if enabled {
-		delete(state.Disabled, entryID)
-	} else {
-		state.Disabled[entryID] = true
-	}
-	return s.saveState(state)
 }
 
 // ExportRulesync writes portable rulesync-compatible manifests from canonical DI Coding skills.
@@ -573,8 +518,8 @@ func (s *Service) ExportRulesync(req ExportRequest) (ExportResult, error) {
 
 	for _, target := range req.Targets {
 		t := strings.ToLower(strings.TrimSpace(target))
-		if t == "" {
-			continue
+		if t == "" || filepath.Base(t) != t || t == "." || t == ".." {
+			return ExportResult{}, fmt.Errorf("invalid export target")
 		}
 		targetDir := filepath.Join(exportDir, t, "skills")
 		for _, sk := range skills {
@@ -612,7 +557,9 @@ func (s *Service) createBackup(note string) (BackupRecord, error) {
 	if len(state.Backups) > 30 {
 		state.Backups = state.Backups[len(state.Backups)-30:]
 	}
-	_ = s.saveState(state)
+	if err := s.saveState(state); err != nil {
+		return BackupRecord{}, err
+	}
 	return rec, nil
 }
 
@@ -660,8 +607,16 @@ func readSkillDescription(path string) string {
 }
 
 func copyPathNonDestructive(src, dst string) error {
-	info, err := os.Stat(src)
+	info, err := os.Lstat(src)
 	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlink imports are not supported")
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		return fmt.Errorf("import destination already exists")
+	} else if !os.IsNotExist(err) {
 		return err
 	}
 	if !info.IsDir() {
@@ -677,6 +632,9 @@ func copyPathNonDestructive(src, dst string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlink imports are not supported")
 		}
 		rel, err := filepath.Rel(src, path)
 		if err != nil {

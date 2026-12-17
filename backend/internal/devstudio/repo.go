@@ -19,6 +19,7 @@ var ErrRepoUnset = errors.New("set the Design Insaeit Agent source folder in Stu
 // SetOps gives the service access to server operations (threads, turn events).
 func (s *Service) SetOps(ops *diops.Late) {
 	s.ops = ops
+	ops.OnTurnFinished(func(id string, failed bool) { go s.turnFinished(id, failed) })
 }
 
 // RepoDir resolves the source checkout: DICODING_REPO_DIR, then the saved
@@ -50,4 +51,21 @@ func isSourceRepo(ctx context.Context, dir string) bool {
 	}
 	_, err := os.Stat(filepath.Join(dir, "backend", "cmd", "jaz"))
 	return err == nil
+}
+
+func (s *Service) SetRepo(ctx context.Context, dir string) (string, error) {
+	dir = strings.TrimSpace(dir)
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if !isSourceRepo(ctx, dir) {
+		return "", errors.New("folder must be the app source checkout containing backend/cmd/jaz")
+	}
+	if s.store == nil {
+		return "", errors.New("settings storage unavailable")
+	}
+	raw, _ := json.Marshal(dir)
+	_, err = s.store.SaveSetting(settingsNamespace, repoDirKey, raw)
+	return dir, err
 }

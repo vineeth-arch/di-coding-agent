@@ -27,7 +27,7 @@ func (s *memStore) SaveSetting(ns, k string, val json.RawMessage) (storage.Setti
 	s.m[ns+"/"+k] = v
 	return v, nil
 }
-func (s *memStore) DeleteSetting(ns, k string) error { delete(s.m, ns+"/"+k); return nil }
+func (s *memStore) DeleteSetting(ns, k string) error               { delete(s.m, ns+"/"+k); return nil }
 func (s *memStore) ListSettings(string) ([]storage.Setting, error) { return nil, nil }
 
 func TestDiscoverImportBackupRollbackAndNoSecretCopy(t *testing.T) {
@@ -55,6 +55,7 @@ func TestDiscoverImportBackupRollbackAndNoSecretCopy(t *testing.T) {
 	}
 
 	svc := NewService(home, root, &memStore{})
+	svc.SetRuntime(&runtimeStore{}, nil)
 	entries, err := svc.Discover()
 	if err != nil {
 		t.Fatalf("Discover: %v", err)

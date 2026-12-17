@@ -137,6 +137,11 @@ func LoadDir(skillsRoot string) ([]Skill, error) {
 		if err != nil {
 			return err
 		}
+		if d.IsDir() {
+			if _, err := os.Stat(filepath.Join(path, ".dicoding-disabled")); err == nil {
+				return filepath.SkipDir
+			}
+		}
 		if d.IsDir() && path != skillsRoot && shouldSkipDir(d.Name()) {
 			return filepath.SkipDir
 		}

@@ -287,6 +287,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		if stored, err := s.LoadCheckpoint(cp.SessionID); err == nil {
 			cp.HandoffHistory = stored.HandoffHistory
 			cp.LastSucceededAt = stored.LastSucceededAt
+			cp.PendingToolOps = mergeOperations(cp.PendingToolOps, stored.PendingToolOps)
 		}
 	}
 	steps := make([]string, 0, 13)
@@ -299,19 +300,21 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	}
 	steps = append(steps, "1_pause_agent", "2_quiesce_file_writes")
 
-	// 3. Record active and pending tool operations; pause uncertain consequential actions.
-	cp.PendingToolOps = append([]ToolOperation(nil), req.ActiveToolOps...)
-	for _, op := range req.ActiveToolOps {
-		if op.Status == "uncertain" && (op.Consequential || IsConsequentialCommand(op.Command)) {
-			saved, _ := s.saveCheckpoint(cp)
-			return HandoffResult{
-				OK:                 false,
-				PausedForReconcile: true,
-				ReconcileReason:    fmt.Sprintf("Uncertain consequential operation %q (%s) must be reconciled before switching providers.", op.Tool, op.Command),
-				Classification:     classification,
-				Checkpoint:         saved,
-			}, nil
+	if reader, ok := s.store.(storage.MessageRecordReader); ok && cp.SessionID != "" {
+		messages, err := reader.LoadMessageRecords(cp.SessionID)
+		if err != nil {
+			return HandoffResult{}, fmt.Errorf("read tool operations before handoff: %w", err)
 		}
+		req.ActiveToolOps = mergeOperations(TranscriptOperations(messages), req.ActiveToolOps)
+	}
+	// 3. Record active and pending tool operations; pause uncertain consequential actions.
+	cp.PendingToolOps = mergeOperations(req.ActiveToolOps, cp.PendingToolOps)
+	if reason := ReconcileReason(cp); reason != "" {
+		saved, err := s.saveCheckpoint(cp)
+		if err != nil {
+			return HandoffResult{}, err
+		}
+		return HandoffResult{PausedForReconcile: true, ReconcileReason: reason, Classification: classification, Checkpoint: saved}, nil
 	}
 	steps = append(steps, "3_record_tool_ops")
 
@@ -560,6 +563,11 @@ func captureGitState(ctx context.Context, dir string, cp *TaskCheckpoint) {
 func buildBoundedPrompt(cp TaskCheckpoint, allow DataBoundaryAllowlist) string {
 	var b strings.Builder
 	b.WriteString("Continue the existing development objective safely without repeating completed work.\n")
+	for _, op := range cp.PendingToolOps {
+		if op.Reconciled != "" {
+			fmt.Fprintf(&b, "Operation %s (%s): user confirmed %s. Do not replay completed operations; not_done is not permission to execute.\n", op.ID, redactSecrets(op.Tool), op.Reconciled)
+		}
+	}
 	b.WriteString("Authority boundary: prior agent approvals are invalidated; re-evaluate permissions before consequential actions.\n")
 	if allow.IncludeObjective && cp.OriginalObjective != "" {
 		b.WriteString("\nObjective:\n" + redactSecrets(cp.OriginalObjective) + "\n")

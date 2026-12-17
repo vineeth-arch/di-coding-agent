@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   Activity,
   AlertTriangle,
@@ -14,8 +14,12 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
+import { RecoveryPanel } from '@/components/studio/RecoveryPanel'
 import {
   approveDIProposal,
+  collectDIProposal,
+  activateDIProposal,
+  setDIDevStudioRepo,
   exportDIRulesync,
   fetchDIDevStudio,
   fetchDIFailoverPolicy,
@@ -39,7 +43,7 @@ export const Route = createFileRoute('/studio')({
   component: StudioPage,
 })
 
-type StudioTab = 'providers' | 'quota' | 'registry' | 'devstudio'
+type StudioTab = 'providers' | 'quota' | 'registry' | 'devstudio' | 'recovery'
 
 const ROUTING_MODES = [
   { id: 'manual', label: 'Manual Selection' },
@@ -63,6 +67,7 @@ function StudioPage() {
       setStatusBanner(`Stopped ${res.stopped} active agent session(s).`)
       qc.invalidateQueries({ queryKey: ['di-devstudio'] })
     },
+    onError: (err) => setStatusBanner(String(err)),
   })
 
   return (
@@ -97,6 +102,7 @@ function StudioPage() {
             { id: 'quota', label: 'Quota & Failover', Icon: Activity },
             { id: 'registry', label: 'Skills & MCP Registry', Icon: Puzzle },
             { id: 'devstudio', label: 'Developer Studio', Icon: Wrench },
+            { id: 'recovery', label: 'Recovery & History', Icon: RefreshCw },
           ] as const
         ).map(({ id, label, Icon }) => (
           <Button
@@ -131,6 +137,7 @@ function StudioPage() {
           {tab === 'quota' && <QuotaAndFailoverPanel onNotice={setStatusBanner} />}
           {tab === 'registry' && <RegistryPanel onNotice={setStatusBanner} />}
           {tab === 'devstudio' && <DevStudioPanel onNotice={setStatusBanner} />}
+          {tab === 'recovery' && <RecoveryPanel onNotice={setStatusBanner} />}
         </div>
       </div>
     </div>
@@ -371,11 +378,12 @@ function QuotaAndFailoverPanel({ onNotice }: { onNotice: (msg: string) => void }
 
 function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
   const qc = useQueryClient()
-  const { data, isPending } = useQuery({ queryKey: ['di-registry'], queryFn: fetchDIRegistry })
+  const { data, isPending, error } = useQuery({ queryKey: ['di-registry'], queryFn: fetchDIRegistry })
   const [search, setSearch] = useState('')
   const [kindFilter, setKindFilter] = useState('all')
 
   const importMut = useMutation({
+    onError: (err) => onNotice(String(err)),
     mutationFn: (ids: string[]) => importDIRegistry(ids),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['di-registry'] })
@@ -383,6 +391,7 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
     },
   })
   const rollbackMut = useMutation({
+    onError: (err) => onNotice(String(err)),
     mutationFn: (id: string) => rollbackDIRegistry(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['di-registry'] })
@@ -390,18 +399,21 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
     },
   })
   const toggleMut = useMutation({
+    onError: (err) => onNotice(String(err)),
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => toggleDIRegistryEntry(id, enabled),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['di-registry'] }),
   })
   const exportMut = useMutation({
+    onError: (err) => onNotice(String(err)),
     mutationFn: () => exportDIRulesync(['claude', 'codex', 'antigravity', 'opencode']),
     onSuccess: (res) => onNotice(`Exported Rulesync bundle to ${res.target_dir} (${res.files.length} paths).`),
   })
 
   if (isPending) return <p className="text-sm text-ink-2">Scanning agent plugins, skills, and MCP configs…</p>
+  if (error) return <p role="alert" className="text-sm text-danger">{String(error)}</p>
   const entries = data?.entries ?? []
   const backups = data?.backups ?? []
-  const importable = entries.filter((e) => !e.imported).map((e) => e.id)
+  const importable = entries.filter((e) => !e.imported && ['skill', 'mcp_server'].includes(e.kind)).map((e) => e.id)
   const q = search.trim().toLowerCase()
   const filtered = entries.filter((e) => {
     if (kindFilter !== 'all' && e.kind !== kindFilter) return false
@@ -438,6 +450,7 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          aria-label="Filter registry"
           placeholder="Filter skills, plugins, MCPs by name or agent…"
           className="h-8 min-w-[240px] flex-1 rounded-lg border border-border bg-panel px-3 text-[12px] outline-none"
         />
@@ -488,7 +501,7 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
               {entry.description && <p className="mt-1 truncate text-ink-2">{entry.description}</p>}
             </div>
             <div className="flex items-center gap-2">
-              {!entry.imported && (
+              {!entry.imported && ['skill', 'mcp_server'].includes(entry.kind) && (
                 <Button size="sm" variant="soft" onClick={() => importMut.mutate([entry.id])}>
                   Import
                 </Button>
@@ -496,9 +509,11 @@ function RegistryPanel({ onNotice }: { onNotice: (msg: string) => void }) {
               <Button
                 size="sm"
                 variant="ghost"
+                disabled={!entry.managed || toggleMut.isPending}
+                title={entry.managed ? "Applies to managed runtime configuration" : "Import before managing runtime availability"}
                 onClick={() => toggleMut.mutate({ id: entry.id, enabled: !entry.enabled })}
               >
-                {entry.enabled ? 'Enabled' : 'Disabled'}
+                {!entry.managed ? 'External' : entry.enabled ? 'Enabled' : 'Disabled'}
               </Button>
             </div>
           </div>
@@ -512,9 +527,16 @@ function DevStudioPanel({ onNotice }: { onNotice: (msg: string) => void }) {
   const qc = useQueryClient()
   const [description, setDescription] = useState('')
   const [agent, setAgent] = useState('codex')
-  const { data } = useQuery({ queryKey: ['di-devstudio'], queryFn: fetchDIDevStudio })
+  const [repoDir, setRepoDir] = useState('')
+  const { data, error } = useQuery({ queryKey: ['di-devstudio'], queryFn: fetchDIDevStudio, refetchInterval: 5000 })
+  const refresh = () => qc.invalidateQueries({ queryKey: ['di-devstudio'] })
+  const onError = (err: Error) => onNotice(String(err))
+  const collectMut = useMutation({ mutationFn: collectDIProposal, onSuccess: refresh, onError })
+  const activateMut = useMutation({ mutationFn: activateDIProposal, onSuccess: refresh, onError })
+  const repoMut = useMutation({ mutationFn: () => setDIDevStudioRepo(repoDir), onSuccess: refresh, onError })
 
   const proposeMut = useMutation({
+    onError,
     mutationFn: () => proposeDIImprovement({ description, agent }),
     onSuccess: () => {
       setDescription('')
@@ -523,16 +545,26 @@ function DevStudioPanel({ onNotice }: { onNotice: (msg: string) => void }) {
     },
   })
   const approveMut = useMutation({
+    onError,
     mutationFn: approveDIProposal,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['di-devstudio'] }),
   })
   const rollbackMut = useMutation({
+    onError,
     mutationFn: rollbackDIProposal,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['di-devstudio'] }),
   })
 
   return (
     <div className="flex flex-col gap-5">
+      {error && <p role="alert" className="text-sm text-danger">{String(error)}</p>}
+      <section className="rounded-xl border border-border bg-panel p-4 text-[12px]">
+        <p className="mb-2 break-all">Source checkout: {data?.repo_dir || 'Not configured'}</p>
+        <div className="flex flex-wrap gap-2">
+          <input aria-label="Source repository path" value={repoDir} onChange={(e) => setRepoDir(e.target.value)} placeholder="Absolute source checkout path" className="min-w-0 flex-1 rounded-lg border border-border bg-bg px-3 py-2" />
+          <Button size="sm" disabled={!repoDir.trim() || repoMut.isPending} onClick={() => repoMut.mutate()}>Set source checkout</Button>
+        </div>
+      </section>
       <section className="rounded-xl border border-border bg-panel p-4">
         <div className="mb-3 flex items-center gap-2">
           <Sparkles size={16} className="text-primary" />
@@ -544,12 +576,14 @@ function DevStudioPanel({ onNotice }: { onNotice: (msg: string) => void }) {
         <div className="flex flex-col gap-2.5 sm:flex-row">
           <input
             type="text"
+            aria-label="Improvement description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Describe an improvement to Design Insaeit Agent…"
             className="flex-1 rounded-lg border border-border bg-bg px-3 py-2 text-[13px] text-ink"
           />
           <select
+            aria-label="Execution agent"
             value={agent}
             onChange={(e) => setAgent(e.target.value)}
             className="rounded-lg border border-border bg-bg px-3 py-2 text-[13px] text-ink"
@@ -561,7 +595,7 @@ function DevStudioPanel({ onNotice }: { onNotice: (msg: string) => void }) {
           </select>
           <Button
             variant="primary"
-            disabled={!description.trim() || proposeMut.isPending}
+            disabled={!description.trim() || !data?.repo_dir || proposeMut.isPending}
             onClick={() => proposeMut.mutate()}
           >
             Create Isolated Proposal
@@ -578,17 +612,24 @@ function DevStudioPanel({ onNotice }: { onNotice: (msg: string) => void }) {
                     Status: <strong>{prop.status}</strong> • Agent: {prop.agent}
                     {prop.worktree_branch ? ` • Branch: ${prop.worktree_branch}` : ''}
                   </div>
+                  {prop.failure_reason && <div role="alert" className="text-danger">{prop.failure_reason}</div>}
+                  {prop.thread_id && <Link className="underline" to="/sessions/$sessionId" params={{ sessionId: prop.thread_id }}>Open execution thread</Link>}
                   {prop.blocked_reason && <div className="text-danger">{prop.blocked_reason}</div>}
                 </div>
                 <div className="flex gap-2">
                   {prop.status === 'awaiting_approval' && (
-                    <Button size="sm" variant="primary" onClick={() => approveMut.mutate(prop.id)}>
-                      Approve
+                    <Button size="sm" variant="primary" disabled={approveMut.isPending} onClick={() => approveMut.mutate(prop.id)}>
+                      Approve & run
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" onClick={() => rollbackMut.mutate(prop.id)}>
-                    Rollback
-                  </Button>
+                  {['running', 'failed', 'ready_for_review'].includes(prop.status) && <Button size="sm" disabled={collectMut.isPending} onClick={() => collectMut.mutate(prop.id)}>Collect & verify</Button>}
+                  {prop.status === 'ready_for_review' && <Button size="sm" variant="primary" disabled={!prop.tests_passed || activateMut.isPending} onClick={() => activateMut.mutate(prop.id)}>Activate reviewed build</Button>}
+                  {prop.status === 'activated' && <Button size="sm" variant="ghost" disabled={rollbackMut.isPending} onClick={() => rollbackMut.mutate(prop.id)}>Rollback build</Button>}
+                </div>
+                <div className="w-full space-y-2">
+                  {prop.test_output && <details><summary className="cursor-pointer">Tests: {prop.tests_passed ? 'passed' : 'not passed'}</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-panel p-3">{prop.test_output}</pre></details>}
+                  {prop.diff_preview && <details><summary className="cursor-pointer">Review changes</summary><pre className="mt-2 max-h-96 overflow-auto rounded bg-panel p-3">{prop.diff_preview}</pre></details>}
+                  {prop.build_log && <details><summary className="cursor-pointer">Build output</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-panel p-3">{prop.build_log}</pre></details>}
                 </div>
               </div>
             ))}

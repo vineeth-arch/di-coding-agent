@@ -3,7 +3,6 @@ package devstudio
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,12 +35,15 @@ var protectedSecurityPathFragments = []string{
 }
 
 type Service struct {
-	repoDir string
-	rootDir string
-	store   storage.SettingsStorage
-	now     func() time.Time
-	mu      sync.Mutex
-	ops     *diops.Late
+	repoDir   string
+	rootDir   string
+	store     storage.SettingsStorage
+	now       func() time.Time
+	mu        sync.Mutex
+	opMu      sync.Mutex
+	auditMu   sync.Mutex
+	ops       *diops.Late
+	activator BuildActivator
 }
 
 func NewService(repoDir, rootDir string, store storage.SettingsStorage) *Service {
@@ -63,130 +65,9 @@ func IsProtectedSecurityPath(path string) bool {
 	return false
 }
 
-func (s *Service) ProposeImprovement(ctx context.Context, req ImproveRequest) (ImprovementProposal, error) {
-	desc := strings.TrimSpace(req.Description)
-	if desc == "" {
-		return ImprovementProposal{}, fmt.Errorf("improvement description is required")
-	}
-
-	now := s.now().UTC()
-	id := fmt.Sprintf("imp_%d", now.UnixNano())
-	agent := strings.TrimSpace(req.Agent)
-	if agent == "" {
-		agent = "codex"
-	}
-
-	prop := ImprovementProposal{
-		ID:              id,
-		Description:     desc,
-		Agent:           agent,
-		Status:          StatusDraft,
-		AffectedModules: append([]string(nil), req.TargetPaths...),
-		RequiresRebuild: !req.HotReloadOnly,
-		CreatedAt:       now,
-		UpdatedAt:       now,
-	}
-
-	// Enforce hard security guard before creating or activating self-modifications.
-	for _, p := range req.TargetPaths {
-		if IsProtectedSecurityPath(p) {
-			prop.Status = StatusBlockedSecurity
-			prop.BlockedReason = fmt.Sprintf("Autonomous self-modification of security/auth/credential path %q is prohibited.", p)
-			s.saveProposal(prop)
-			s.RecordAudit("devstudio", "propose_blocked_security", p, "blocked")
-			return prop, nil
-		}
-	}
-
-	repoDir := s.RepoDir(ctx)
-	if repoDir == "" {
-		return ImprovementProposal{}, ErrRepoUnset
-	}
-	{
-		if head, err := gitOutput(ctx, repoDir, "rev-parse", "HEAD"); err == nil {
-			prop.RollbackRef = head
-		}
-		branch := "devstudio/" + id
-		wtDir := filepath.Join(s.rootDir, "devstudio-worktrees", id)
-		if err := os.MkdirAll(filepath.Dir(wtDir), 0o755); err == nil {
-			if _, err := gitOutput(ctx, repoDir, "worktree", "add", "-b", branch, wtDir); err == nil {
-				prop.WorktreePath = wtDir
-				prop.WorktreeBranch = branch
-			}
-		}
-	}
-
-	prop.Status = StatusAwaitingApproval
-	prop.UpdatedAt = s.now().UTC()
-	s.saveProposal(prop)
-	s.RecordAudit("devstudio", "propose_improvement", id, "awaiting_approval")
-	return prop, nil
-}
-
-func (s *Service) ApproveProposal(ctx context.Context, id string) (ImprovementProposal, error) {
-	proposals := s.ListProposals()
-	for i := range proposals {
-		if proposals[i].ID == id {
-			if proposals[i].Status == StatusBlockedSecurity {
-				return proposals[i], fmt.Errorf("cannot approve security-blocked proposal %q", id)
-			}
-			proposals[i].Status = StatusApproved
-			proposals[i].UpdatedAt = s.now().UTC()
-			s.saveAllProposals(proposals)
-			s.RecordAudit("user", "approve_improvement", id, "approved")
-			return proposals[i], nil
-		}
-	}
-	return ImprovementProposal{}, fmt.Errorf("proposal %q not found", id)
-}
-
-func (s *Service) RollbackProposal(ctx context.Context, id string) (ImprovementProposal, error) {
-	proposals := s.ListProposals()
-	for i := range proposals {
-		if proposals[i].ID == id {
-			if proposals[i].WorktreePath != "" && s.repoDir != "" {
-				_, _ = gitOutput(ctx, s.repoDir, "worktree", "remove", "--force", proposals[i].WorktreePath)
-			}
-			proposals[i].Status = StatusRolledBack
-			proposals[i].UpdatedAt = s.now().UTC()
-			s.saveAllProposals(proposals)
-			s.RecordAudit("user", "rollback_improvement", id, "rolled_back")
-			return proposals[i], nil
-		}
-	}
-	return ImprovementProposal{}, fmt.Errorf("proposal %q not found", id)
-}
-
-func (s *Service) ListProposals() []ImprovementProposal {
-	if s.store == nil {
-		return nil
-	}
-	setting, err := s.store.LoadSetting(settingsNamespace, proposalsKey)
-	if err != nil {
-		return nil
-	}
-	var out []ImprovementProposal
-	_ = json.Unmarshal(setting.Value, &out)
-	return out
-}
-
-func (s *Service) saveProposal(p ImprovementProposal) {
-	all := s.ListProposals()
-	all = append(all, p)
-	s.saveAllProposals(all)
-}
-
-func (s *Service) saveAllProposals(all []ImprovementProposal) {
-	if s.store == nil {
-		return
-	}
-	raw, _ := json.Marshal(all)
-	_, _ = s.store.SaveSetting(settingsNamespace, proposalsKey, raw)
-}
-
 func (s *Service) RecordAudit(actor, action, target, outcome string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.auditMu.Lock()
+	defer s.auditMu.Unlock()
 	entries := s.AuditLog()
 	entries = append(entries, AuditEntry{
 		Timestamp: s.now().UTC(),
