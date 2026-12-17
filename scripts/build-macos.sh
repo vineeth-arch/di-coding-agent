@@ -33,13 +33,15 @@ echo "==> Building responsive mobile web bundle"
 bun run build:web
 
 echo "==> Packaging Design Insaeit Agent.app v${NEW_VERSION} & DMG (darwin-arm64)"
+SIGN_ARGS=()
 if [[ -z "${CSC_NAME:-}" ]] && ! security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
-  echo "INFO: No Apple Developer ID Application certificate found; packaging with local ad-hoc signing."
-  export CSC_IDENTITY_AUTO_DISCOVERY=false
+  echo "INFO: No Apple Developer ID Application certificate found; packaging with ad-hoc signing."
+  SIGN_ARGS=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
 fi
 
 rm -f "${ROOT_DIR}/frontend/dist/"*.dmg*
-bunx electron-builder --mac --arm64
+bunx electron-builder --mac --arm64 ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}
+codesign --verify --deep --strict --verbose=2 "${ROOT_DIR}/frontend/dist/mac-arm64/Design Insaeit Agent.app"
 
 echo "==> Packaged artifacts:"
 ls -lh "${ROOT_DIR}/frontend/dist/"

@@ -31,3 +31,8 @@
 - `POST /v1/sessions/{id}/agent/model`: same agent → SetModel; other agent → handoff with context prompt; 409 while a turn runs. Header chip is now a picker (`ThreadModelPicker.tsx`).
 - Failover classifier uses real Claude/Codex limit strings, detects limit-only replies, resets handoff cap after a good turn, only targets runnable agents.
 - "Add folder" opens native Finder picker when backend is local.
+
+## 2026-12-17 — "App is damaged" on downloaded DMG
+- v0.1.6/v0.1.7 DMGs shipped an unsigned bundle (no `Contents/_CodeSignature`; main binary still the linker-signed `Electron` stub). With a custom `mac.sign` hook, `CSC_IDENTITY_AUTO_DISCOVERY=false` makes electron-builder skip signing silently, and quarantined downloads report "damaged".
+- `scripts/build-macos.sh` now ad-hoc signs (`mac.identity=-`, hardened runtime off since ad-hoc has no Team ID for library validation) and fails the build unless `codesign --verify --deep --strict` passes.
+- Ad-hoc still needs `xattr -dr com.apple.quarantine` or Settings → Privacy & Security → Open Anyway on download; only Developer ID + notarization removes that.
