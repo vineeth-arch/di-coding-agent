@@ -180,18 +180,6 @@ Tests: `cd backend && go test ./...` and `cd frontend && bun run typecheck && bu
 
 Issues and pull requests are welcome. Good first stops are [`ARCHITECTURE.md`](ARCHITECTURE.md) for how the pieces fit and [`SECURITY.md`](SECURITY.md) for the boundaries agents must never cross. If this saves you from one more copy-paste between agents, a ⭐ helps other people find it.
 
-<div align="center">
-
-<br>
-
-<a href="https://star-history.com/#vineeth-arch/di-coding-agent&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=vineeth-arch/di-coding-agent&type=Date&theme=dark">
-    <img alt="Star history" src="https://api.star-history.com/svg?repos=vineeth-arch/di-coding-agent&type=Date" width="600">
-  </picture>
-</a>
-
-</div>
 
 <br>
 
