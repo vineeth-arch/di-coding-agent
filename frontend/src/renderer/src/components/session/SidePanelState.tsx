@@ -22,7 +22,7 @@ function isFileReader(tab?: SidePanelTab) {
   return tab?.kind === 'file' && tab.file !== null
 }
 
-type SavedPanel = { state: SidePanelTabs; open: boolean; mode: SidePanelMode; widthOverride?: number }
+type SavedPanel = { state: SidePanelTabs; open: boolean; mode: SidePanelMode; widthOverride?: number; overviewWidth?: number }
 const PanelStates = createContext<Map<string, SavedPanel> | null>(null)
 export const SidePanelCloseGuard = createContext<((guard: () => Promise<boolean>) => () => void) | null>(null)
 
@@ -78,6 +78,7 @@ export function useSidePanelState(sessionId: string, { sideChatAvailable = false
   const [open, setOpen] = useState(() => saved?.open ?? startOpen)
   const [mode, setMode] = useState<SidePanelMode>(saved?.mode ?? 'overview')
   const [widthOverride, setWidthOverride] = useState(saved?.widthOverride)
+  const [overviewWidth, setOverviewWidth] = useState(saved?.overviewWidth)
   const [resizing, setResizing] = useState(false)
   const closeGuards = useRef(new Map<string, () => Promise<boolean>>())
   const tabs = useMemo(() => {
@@ -88,10 +89,12 @@ export function useSidePanelState(sessionId: string, { sideChatAvailable = false
   const reading = isFileReader(activeTab)
   const threadMinimum = reading ? FILE_MIN_THREAD_WIDTH : 360
   const panelMinimum = reading ? FILE_MIN_WIDTH : 400
-  const maxWidth = Math.max(240, containerWidth - threadMinimum)
-  const minWidth = Math.min(panelMinimum, maxWidth)
+  const overview = mode === 'overview'
+  // Overview is a narrow column: resizable like the sidebar, between its default and a comfortable reading width.
+  const maxWidth = overview ? Math.max(OVERVIEW_PANEL_WIDTH, Math.min(OVERVIEW_MAX_WIDTH, containerWidth - 360)) : Math.max(240, containerWidth - threadMinimum)
+  const minWidth = overview ? OVERVIEW_MIN_WIDTH : Math.min(panelMinimum, maxWidth)
   const preferred = widthOverride ?? (reading ? Math.min(850, Math.round(window.innerWidth * 0.448)) : undefined)
-  const width = mode === 'overview' ? OVERVIEW_PANEL_WIDTH : clampWidth(preferred ?? Math.max(640, containerWidth * 0.6), minWidth, maxWidth)
+  const width = overview ? clampWidth(overviewWidth ?? OVERVIEW_PANEL_WIDTH, minWidth, maxWidth) : clampWidth(preferred ?? Math.max(640, containerWidth * 0.6), minWidth, maxWidth)
   // Let CSS follow the list's animation between ResizeObserver updates.
   const availableCSS = `max(240px, 100% - ${threadMinimum}px)`
   const preferredCSS = preferred === undefined ? 'max(640px, 60%)' : `${preferred}px`
@@ -100,8 +103,8 @@ export function useSidePanelState(sessionId: string, { sideChatAvailable = false
     : `${width}px`
 
   useLayoutEffect(() => {
-    panels.set(sessionId, { state, open, mode, widthOverride })
-  }, [panels, sessionId, state, open, mode, widthOverride])
+    panels.set(sessionId, { state, open, mode, widthOverride, overviewWidth })
+  }, [panels, sessionId, state, open, mode, widthOverride, overviewWidth])
 
   const showTabs = useCallback((tab?: SidePanelTab) => {
     if (!isFileReader(tab) || (container.current?.clientWidth ?? 0) < FILE_MIN_THREAD_WIDTH + FILE_MIN_WIDTH) {
@@ -134,7 +137,7 @@ export function useSidePanelState(sessionId: string, { sideChatAvailable = false
     }
   }, [open, mode, showTabs, activeTab])
   const close = useCallback(() => setOpen(false), [])
-  const resize = useCallback((next: number) => setWidthOverride(clampWidth(next, minWidth, maxWidth)), [minWidth, maxWidth])
+  const resize = useCallback((next: number) => (overview ? setOverviewWidth : setWidthOverride)(clampWidth(next, minWidth, maxWidth)), [overview, minWidth, maxWidth])
   const selectTab = useCallback((id: string) => {
     dispatch({ type: 'select', id })
     showTabs(tabs.find((tab) => tab.id === id))
@@ -267,10 +270,13 @@ export function useSidePanelState(sessionId: string, { sideChatAvailable = false
   return {
     containerRef, open, mode, tabs, activeTab,
     resize, resizing, setResizing, width, widthStyle, minWidth, maxWidth,
-    resizable: mode === 'tabs',
+    resizable: true,
     toggleMode, close, selectTab, reorderTabs, addTab, openDiff, duplicateTab, closeTab, registerCloseGuard, openFile, openPreview, openApp, openView, openArtifact, openPublishedApp,
   }
 }
+
+const OVERVIEW_MIN_WIDTH = 260
+const OVERVIEW_MAX_WIDTH = 640
 
 function clampWidth(width: number, minWidth: number, maxWidth: number): number {
   return Math.round(Math.min(Math.max(width, minWidth), maxWidth))
