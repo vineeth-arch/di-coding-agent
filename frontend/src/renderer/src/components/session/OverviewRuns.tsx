@@ -2,18 +2,29 @@ import { Link } from '@tanstack/react-router'
 import {
   Ban,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   CircleAlert,
   LoaderCircle,
   type LucideIcon,
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { agentLabel } from '@/lib/agentLabel'
 import type { ProviderSubagentStatus } from '@/lib/api/types'
 import { looksLikeOpaqueToolID, type ProviderSubagentView, subagentStatus } from '@/lib/providerSubagents'
 import type { SpawnedThreadView } from '@/lib/spawnedThreads'
+import {
+  avatarColor,
+  avatarPixels,
+  formatElapsed,
+  groupSubagents,
+  maxSteps,
+  progressFraction,
+  stepsOmitted,
+  subagentElapsedMs,
+  totalSteps,
+  wallClockMs,
+} from '@/lib/subagentPanel'
 
 const AUTO_EXPAND_LIMIT = 12
 
@@ -21,8 +32,8 @@ type ThreadStatus = 'running' | 'idle' | 'failed' | 'cancelled'
 type RunStatus = { label: string; className: string; Icon: LucideIcon; spin?: boolean }
 
 const SUBAGENT_STATUS: Record<ProviderSubagentStatus, RunStatus> = {
-  running: { label: 'working', className: 'text-running', Icon: LoaderCircle, spin: true },
-  completed: { label: 'completed', className: 'text-primary', Icon: CheckCircle2 },
+  running: { label: 'working', className: 'text-ok', Icon: LoaderCircle, spin: true },
+  completed: { label: 'completed', className: 'text-ok', Icon: CheckCircle2 },
   failed: { label: 'failed', className: 'text-danger', Icon: CircleAlert },
   cancelled: { label: 'cancelled', className: 'text-ink-3', Icon: Ban },
 }
@@ -201,57 +212,185 @@ function RunRowContent({
 }
 
 function SubagentsSection({ subagents }: { subagents: ProviderSubagentView[] }) {
-  const [open, setOpen] = useState(subagents.length <= AUTO_EXPAND_LIMIT)
+  const groups = useMemo(() => groupSubagents(subagents), [subagents])
+  const [runningOpen, setRunningOpen] = useState(true)
+  const [finishedOpen, setFinishedOpen] = useState(true)
+  const now = useNow(groups.running.length > 0)
+  const max = maxSteps(subagents)
+  const wall = wallClockMs(subagents, now)
   return (
-    <OverviewDisclosureSection
-      title="Subagents"
-      meta={subagents.length}
-      open={open}
-      onToggle={() => setOpen((value) => !value)}
-    >
-      <ul className="mt-2 flex flex-col">
-        {subagents.map((subagent) => (
-          <SubagentRow key={subagent.key} subagent={subagent} />
-        ))}
-      </ul>
-    </OverviewDisclosureSection>
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] font-semibold text-primary">
+        {subagents.length} {subagents.length === 1 ? 'subagent' : 'subagents'} in this chat
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <StatCard label="Steps" value={String(totalSteps(subagents))} />
+        <StatCard label="Time" value={wall === null ? '–' : formatElapsed(wall)} />
+      </div>
+      {groups.running.length ? (
+        <OverviewDisclosureSection
+          title="Running"
+          meta={groups.running.length}
+          open={runningOpen}
+          onToggle={() => setRunningOpen((value) => !value)}
+        >
+          <SubagentList items={groups.running} max={max} now={now} />
+        </OverviewDisclosureSection>
+      ) : null}
+      {groups.finished.length ? (
+        <OverviewDisclosureSection
+          title="Finished"
+          meta={groups.finished.length}
+          open={finishedOpen}
+          onToggle={() => setFinishedOpen((value) => !value)}
+        >
+          <SubagentList items={groups.finished} max={max} now={now} />
+        </OverviewDisclosureSection>
+      ) : null}
+    </div>
   )
 }
 
-function SubagentRow({ subagent }: { subagent: ProviderSubagentView }) {
-  const [expanded, setExpanded] = useState(false)
-  const status = SUBAGENT_STATUS[subagentStatus(subagent)]
-  const title = subagentTitle(subagent)
-  const detail = subagentDetail(subagent, title)
-  const prompt = subagent.prompt?.trim() ?? ''
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [active])
+  return now
+}
+
+function StatCard({ label, value }: { label: string; value: string }) {
   return (
-    <li className="min-w-0 rounded-md">
-      <button
-        type="button"
-        disabled={!prompt}
-        title={prompt ? (expanded ? 'Hide prompt' : 'Show prompt') : undefined}
-        onClick={() => setExpanded((open) => !open)}
-        className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left transition-colors duration-150 enabled:cursor-pointer enabled:hover:bg-surface-2 disabled:cursor-default"
-      >
-        <RunRowContent
-          title={title}
-          detail={detail && detail !== title ? detail : undefined}
-          status={status}
-          trailing={
-            prompt ? (
-              <ChevronDown
-                size={13}
-                className={`shrink-0 text-ink-3 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}
-                aria-hidden
-              />
-            ) : null
-          }
-        />
-      </button>
-      {expanded && prompt ? (
-        <p className="ml-7 max-h-28 overflow-y-auto whitespace-pre-wrap px-1 pb-1 text-[11px] leading-snug text-ink-3">
-          {prompt}
-        </p>
+    <div className="rounded-xl border border-border/60 bg-surface px-3 py-2">
+      <p className="text-[11px] text-ink-3">{label}</p>
+      <p className="text-[15px] font-semibold tabular-nums text-ink">{value}</p>
+    </div>
+  )
+}
+
+function SubagentList({ items, max, now }: { items: ProviderSubagentView[]; max: number; now: number }) {
+  return (
+    <ul className="mt-2 flex flex-col gap-2">
+      {items.map((subagent) => (
+        <SubagentCard key={subagent.key} subagent={subagent} max={max} now={now} />
+      ))}
+    </ul>
+  )
+}
+
+function PixelAvatar({ id }: { id: string }) {
+  const pixels = avatarPixels(id)
+  const color = avatarColor(id)
+  return (
+    <svg viewBox="0 0 5 5" className="size-8 shrink-0 rounded-md bg-surface-2" shapeRendering="crispEdges" aria-hidden>
+      {pixels.flatMap((row, y) =>
+        row.map((on, x) => (on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={color} /> : null)),
+      )}
+    </svg>
+  )
+}
+
+function SubagentCard({ subagent, max, now }: { subagent: ProviderSubagentView; max: number; now: number }) {
+  const reduceMotion = useReducedMotion()
+  const [stepsOpen, setStepsOpen] = useState(false)
+  const state = subagentStatus(subagent)
+  const running = state === 'running'
+  const status = SUBAGENT_STATUS[state]
+  const title = subagentTitle(subagent)
+  const model = compactModel(subagent.model)
+  const subline = [subagent.role?.trim() !== title ? subagent.role?.trim() : '', model ? agentLabel(model) : '', subagent.reasoning_effort]
+    .filter(Boolean)
+    .join(' · ')
+  const recent = subagent.recent_steps ?? []
+  const steps = subagent.steps ?? 0
+  const hasSteps = steps > 0 || recent.length > 0
+  const elapsedMs = subagentElapsedMs(subagent, now)
+  const last = recent.at(-1)
+  const previous = recent.slice(-4, -1).reverse()
+  const omitted = stepsOmitted(subagent)
+  const fraction = progressFraction(steps, max)
+  return (
+    <li className={`min-w-0 rounded-xl border bg-surface px-3 py-2.5 ${running ? 'border-ok/40' : 'border-border/60'}`}>
+      <div className="flex items-start gap-2.5">
+        <PixelAvatar id={subagent.id} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-medium text-ink" title={title}>
+            {title}
+          </p>
+          {subline ? <p className="truncate text-[11px] text-ink-3">{subline}</p> : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5 text-[11px] tabular-nums text-ink-3">
+          {running ? (
+            <span
+              className={`size-2 rounded-full bg-ok ${reduceMotion ? '' : 'animate-pulse'}`}
+              aria-hidden
+            />
+          ) : (
+            <status.Icon size={13} className={status.className} aria-hidden />
+          )}
+          <span className="sr-only">{status.label}</span>
+          {elapsedMs !== null ? <span>{formatElapsed(elapsedMs)}</span> : null}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-col gap-0.5 text-[12px]">
+        {hasSteps ? (
+          <>
+            {running ? (
+              <p className="flex min-w-0 items-center gap-1.5 text-primary">
+                <LoaderCircle size={12} className={`shrink-0 ${reduceMotion ? '' : 'animate-spin'}`} aria-hidden />
+                <span className="min-w-0 truncate">
+                  Step {steps || recent.length}
+                  {last ? ` · ${last}` : ''}
+                </span>
+              </p>
+            ) : (
+              <p className={status.className}>
+                {state === 'completed' ? `Done · ${steps || recent.length} steps` : state === 'failed' ? 'Failed' : 'Cancelled'}
+              </p>
+            )}
+            {(running ? previous : recent.slice(-3).reverse()).map((step, index) => (
+              <p key={`${index}-${step}`} className="truncate pl-[18px] text-ink-3">
+                {step}
+              </p>
+            ))}
+          </>
+        ) : (
+          <p className="line-clamp-2 text-ink-3">{subagentSummary(subagent.summary) ?? status.label}</p>
+        )}
+      </div>
+      {hasSteps ? (
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+          <div
+            className={`h-full rounded-full ${running ? 'bg-ok' : 'bg-primary'}`}
+            style={{ width: `${Math.round(fraction * 100)}%` }}
+          />
+        </div>
+      ) : null}
+      {recent.length ? (
+        <div className="mt-2">
+          <button
+            type="button"
+            aria-expanded={stepsOpen}
+            onClick={() => setStepsOpen((value) => !value)}
+            className="flex cursor-pointer items-center gap-1 rounded-md text-[11px] text-ink-3 hover:text-ink-2"
+          >
+            <ChevronRight size={12} className={`transition-transform duration-150 ${stepsOpen ? 'rotate-90' : ''}`} aria-hidden />
+            All {steps || recent.length} steps
+          </button>
+          {stepsOpen ? (
+            <ol className="mt-1 flex max-h-48 flex-col gap-0.5 overflow-y-auto text-[11px] text-ink-3">
+              {omitted ? <li className="text-ink-3">+{omitted} earlier</li> : null}
+              {recent.map((step, index) => (
+                <li key={`${index}-${step}`} className="truncate" title={step}>
+                  {step}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </div>
       ) : null}
     </li>
   )
@@ -263,16 +402,6 @@ function subagentTitle(subagent: ProviderSubagentView): string {
   if (name && task && name.toLowerCase() === task.toLowerCase()) return humanizeSubagentTask(task)
   const displayName = name && /[_-]/.test(name) ? humanizeSubagentTask(name) : name
   return firstText(displayName, task ? humanizeSubagentTask(task) : undefined, subagent.role) || 'Subagent'
-}
-
-function subagentDetail(subagent: ProviderSubagentView, title: string): string | undefined {
-  const task = subagent.task?.trim()
-  const taskLabel = task ? humanizeSubagentTask(task) : undefined
-  return firstText(
-    taskLabel && taskLabel !== title ? taskLabel : undefined,
-    subagentSummary(subagent.summary),
-    subagent.role?.trim() !== title ? subagent.role : undefined,
-  ) || undefined
 }
 
 function humanizeSubagentTask(task: string): string {

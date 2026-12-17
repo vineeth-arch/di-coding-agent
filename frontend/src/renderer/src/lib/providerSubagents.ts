@@ -6,7 +6,8 @@ import type {
   SessionOverviewSubagent,
 } from '@/lib/api/types'
 
-export type ProviderSubagentView = SessionOverviewSubagent
+export type ProviderSubagentView = SessionOverviewSubagent &
+  Pick<ProviderSubagentEvent, 'completed_at_ms' | 'steps' | 'recent_steps'>
 
 export function providerSubagentsFromSources(
   stored: SessionOverviewSubagent[] | undefined,
@@ -106,10 +107,12 @@ function mergeProviderSubagentEvent(
     reasoning_effort: next.reasoning_effort || prev?.reasoning_effort,
     started_at_ms: next.started_at_ms ?? prev?.started_at_ms,
     completed_at_ms: next.completed_at_ms ?? prev?.completed_at_ms,
+    steps: next.steps || prev?.steps,
+    recent_steps: next.recent_steps?.length ? next.recent_steps : prev?.recent_steps,
   }
 }
 
-function mergeProviderSubagentView(
+export function mergeProviderSubagentView(
   previous: ProviderSubagentView,
   current: ProviderSubagentView,
 ): ProviderSubagentView {
