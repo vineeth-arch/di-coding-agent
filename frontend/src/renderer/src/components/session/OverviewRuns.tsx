@@ -10,6 +10,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { agentLabel } from '@/lib/agentLabel'
+import { formatModelLabel } from '@/lib/modelSuggestion'
 import type { ProviderSubagentStatus } from '@/lib/api/types'
 import { looksLikeOpaqueToolID, type ProviderSubagentView, subagentStatus } from '@/lib/providerSubagents'
 import type { SpawnedThreadView } from '@/lib/spawnedThreads'
@@ -301,7 +302,7 @@ function SubagentCard({ subagent, max, now }: { subagent: ProviderSubagentView; 
   const status = SUBAGENT_STATUS[state]
   const title = subagentTitle(subagent)
   const model = compactModel(subagent.model)
-  const subline = [subagent.role?.trim() !== title ? subagent.role?.trim() : '', model ? agentLabel(model) : '', subagent.reasoning_effort]
+  const subline = [subagent.role?.trim() !== title ? subagent.role?.trim() : '', model ? formatModelLabel(model) : '', subagent.reasoning_effort]
     .filter(Boolean)
     .join(' · ')
   const recent = subagent.recent_steps ?? []
