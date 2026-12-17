@@ -68,22 +68,20 @@ export function OverviewDisclosureSection({
 }) {
   const reduceMotion = useReducedMotion()
   return (
-    <section>
+    <section className="rounded-xl border border-border/60 bg-surface px-4 py-3">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md text-left transition-colors duration-150 hover:text-ink"
+        className="flex w-full cursor-pointer items-center gap-2 rounded-md text-left"
       >
-        <SectionHeader>
-          {title}
-          {meta ? <span className="ml-2 font-mono tabular-nums normal-case tracking-normal">{meta}</span> : null}
-        </SectionHeader>
-        <ChevronDown
+        <ChevronRight
           size={13}
-          className={`shrink-0 text-ink-3 transition-transform duration-200 ease-out ${open ? '' : '-rotate-90'}`}
+          className={`shrink-0 text-ink-3 ${reduceMotion ? '' : 'transition-transform duration-200 ease-out'} ${open ? 'rotate-90' : ''}`}
           aria-hidden
         />
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{title}</span>
+        {meta ? <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-3">{meta}</span> : null}
       </button>
       <AnimatePresence initial={false}>
         {open ? (

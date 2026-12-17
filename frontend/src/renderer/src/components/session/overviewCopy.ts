@@ -25,7 +25,7 @@ export async function copyText(text: string | undefined, load: () => Promise<str
 export function markdownFileName(title: string): string {
   const base = title
     // eslint-disable-next-line no-control-regex
-    .replace(/[\/\\:*?"<>|\u0000-\u001f\u007f]/g, '')
+    .replace(/[/\\:*?"<>|\u0000-\u001f\u007f]/g, '')
     .trim()
     .replace(/\s+/g, '-')
     .replace(/^[.-]+|[.-]+$/g, '')
@@ -43,4 +43,34 @@ export function saveMarkdown(title: string, text: string): void {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export const overviewText = {
+  none: 'None used yet',
+  filesRead: 'Files read',
+  auto: 'auto',
+  loading: 'Loading…',
+  activityError: 'Couldn’t load activity.',
+  connectors: 'Connectors',
+  contextFiles: 'Context files',
+  skills: 'Skills',
+}
+
+// "2 of 5" for the to-do card; empty when the list has no checkable steps.
+export function countOf(done: number, total: number): string {
+  return `${done} of ${total}`
+}
+
+type Use = { name: string; kind: string; count: number }
+
+// Backend already groups MCP calls by server; just split by kind.
+export function splitPlugins<T extends Use>(plugins: T[] | undefined): { connectors: T[]; skills: T[] } {
+  const list = plugins ?? []
+  return { connectors: list.filter((u) => u.kind === 'mcp'), skills: list.filter((u) => u.kind === 'skill') }
+}
+
+export function splitPath(path: string): { base: string; dir: string } {
+  const trimmed = path.replace(/[/\\]+$/, '')
+  const i = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  return i < 0 ? { base: trimmed, dir: '' } : { base: trimmed.slice(i + 1), dir: trimmed.slice(0, i) }
 }
