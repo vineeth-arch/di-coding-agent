@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { buildArtifactCSP, buildArtifactDocument } from './artifactDocument'
 import { artifactErrorForDisplay, parseArtifactToolArgs, resolvePluginAssetRelpath, sanitizeAssetOrigin } from './artifacts'
+import { LOCAL_BACKEND_TRANSPORT_URL, LOCAL_BACKEND_URL } from '@shared/localBackend'
 import hostBridge from '../../../../../protocol/artifacthost/bridge.js?raw'
 import hostCSS from '../../../../../protocol/artifacthost/host.css?raw'
 
@@ -105,8 +106,9 @@ test('plugin view CSP adds active asset origin, worker-src blob:, wasm-unsafe-ev
   expect(pluginHTML).toContain('jaz:artifact-resolve-asset')
   expect(pluginHTML).toContain('window.jaz = Object.assign(window.jaz || {}, { resolveAsset })')
 
-  expect(sanitizeAssetOrigin('jaz-local://backend/v1/sessions/s1/assets/a.glb')).toBe('jaz-local://backend')
-  expect(sanitizeAssetOrigin('http://127.0.0.1:5299/v1/sessions/s1/assets/a.glb')).toBe('http://127.0.0.1:5299')
+  expect(sanitizeAssetOrigin(`${LOCAL_BACKEND_TRANSPORT_URL}/v1/sessions/s1/assets/a.glb`)).toBe(LOCAL_BACKEND_TRANSPORT_URL)
+  expect(sanitizeAssetOrigin('jaz-local://backend/v1/sessions/s1/assets/a.glb')).toBe('')
+  expect(sanitizeAssetOrigin(`${LOCAL_BACKEND_URL}/v1/sessions/s1/assets/a.glb`)).toBe(LOCAL_BACKEND_URL)
   expect(sanitizeAssetOrigin('http://evil.example')).toBe('')
   expect(sanitizeAssetOrigin('javascript:alert(1)')).toBe('')
 

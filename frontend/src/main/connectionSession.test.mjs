@@ -4,6 +4,7 @@ import { build } from 'bun'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import { LOCAL_BACKEND_URL } from '../shared/localBackend'
 
 const bundle = await build({ entrypoints: [fileURLToPath(new URL('./connectionSession.ts', import.meta.url))], target: 'node', format: 'cjs', external: ['electron'] })
 if (!bundle.success) {
@@ -41,14 +42,14 @@ function fixture({ start, authCheck, deviceRegister, authKind = 'bearer', localE
     localEnabled,
     startLocal: async () => {
       starts += 1
-      return start ? start() : { ok: true, url: 'http://127.0.0.1:5299', key: 'local-bearer-key' }
+      return start ? start() : { ok: true, url: LOCAL_BACKEND_URL, key: 'local-bearer-key' }
     },
     stopConsumers: () => {
       stopped += 1
     },
   })
   globalThis.fetch = async (target, init) => {
-    expect(target.startsWith('http://127.0.0.1:5299/')).toBe(true)
+    expect(target.startsWith(`${LOCAL_BACKEND_URL}/`)).toBe(true)
     expect(init.redirect).toBe('error')
     if (target.endsWith('/health')) {
       return Response.json({ ok: true, auth_required: true })
@@ -128,16 +129,16 @@ test('owner reload during local startup resumes one flight and rejects the old d
   const f = fixture({ start: () => started })
   const owner = f.window(true)
   const first = owner.read()
-  const pending = owner.call({ operation: 'begin', document: first.document, url: 'http://127.0.0.1:5299' })
+  const pending = owner.call({ operation: 'begin', document: first.document, url: LOCAL_BACKEND_URL })
   const old = owner.local(first.document, pending.revision).catch((error) => error)
   owner.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
   expect(owner.read()).toMatchObject({ document: first.document, snapshot: { phase: 'pending' } })
   owner.navigate()
   const next = owner.read()
   expect(next.snapshot.localPending).toBe(true)
-  const resumed = owner.call({ operation: 'begin', document: next.document, url: 'http://127.0.0.1:5299' })
+  const resumed = owner.call({ operation: 'begin', document: next.document, url: LOCAL_BACKEND_URL })
   const result = owner.local(next.document, resumed.revision)
-  release({ ok: true, url: 'http://127.0.0.1:5299', key: 'local-bearer-key' })
+  release({ ok: true, url: LOCAL_BACKEND_URL, key: 'local-bearer-key' })
   expect(await old).toBeInstanceOf(Error)
   const session = await result
   expect(session.token).toBe('local-bearer-key')
@@ -160,10 +161,10 @@ test('disconnect before startup completes skips auth check and stays blocked aft
   const f = fixture({ start: () => started })
   const owner = f.window(true)
   const document = owner.read().document
-  const pending = owner.call({ operation: 'begin', document, url: 'http://127.0.0.1:5299' })
+  const pending = owner.call({ operation: 'begin', document, url: LOCAL_BACKEND_URL })
   const result = owner.local(document, pending.revision).catch((error) => error)
   owner.call({ operation: 'clear', document, error: null })
-  release({ ok: true, url: 'http://127.0.0.1:5299', key: 'local-bearer-key' })
+  release({ ok: true, url: LOCAL_BACKEND_URL, key: 'local-bearer-key' })
   expect(await result).toBeInstanceOf(Error)
   expect(f.counts().checks).toBe(0)
   owner.navigate()
@@ -176,17 +177,17 @@ test('local activation rejects an invalid auth check payload', async () => {
   const f = fixture({ authCheck: () => Response.json({ ok: true, auth_kind: 'unknown' }) })
   const owner = f.window(true)
   const document = owner.read().document
-  const pending = owner.call({ operation: 'begin', document, url: 'http://127.0.0.1:5299' })
+  const pending = owner.call({ operation: 'begin', document, url: LOCAL_BACKEND_URL })
   await expect(owner.local(document, pending.revision)).rejects.toThrow('verify')
   expect(owner.read().snapshot.phase).toBe('blocked')
   expect(owner.read().snapshot.session).toBeNull()
 })
 
 test('local root grant never follows an alternate loopback origin', async () => {
-  const f = fixture({ start: async () => ({ ok: true, url: 'http://localhost:5299', key: 'local-bearer-key' }) })
+  const f = fixture({ start: async () => ({ ok: true, url: LOCAL_BACKEND_URL.replace('127.0.0.1', 'localhost'), key: 'local-bearer-key' }) })
   const owner = f.window(true)
   const document = owner.read().document
-  const pending = owner.call({ operation: 'begin', document, url: 'http://127.0.0.1:5299' })
+  const pending = owner.call({ operation: 'begin', document, url: LOCAL_BACKEND_URL })
   await expect(owner.local(document, pending.revision)).rejects.toThrow('wrong backend')
   expect(f.counts().checks).toBe(0)
 })
@@ -211,12 +212,12 @@ test('local to remote to local waits for outstanding issuance and discards its l
   } })
   const owner = f.window(true)
   const document = owner.read().document
-  const first = owner.call({ operation: 'begin', document, url: 'http://127.0.0.1:5299' })
+  const first = owner.call({ operation: 'begin', document, url: LOCAL_BACKEND_URL })
   const old = owner.local(document, first.revision).catch((error) => error)
   await started
   const remote = owner.call({ operation: 'begin', document, url: 'https://remote.example' })
   owner.call({ operation: 'commit', document, revision: remote.revision, session: { url: remote.url, token: 'remote-bearer', remembered: false } })
-  const next = owner.call({ operation: 'begin', document, url: 'http://127.0.0.1:5299' })
+  const next = owner.call({ operation: 'begin', document, url: LOCAL_BACKEND_URL })
   const resumed = owner.local(document, next.revision)
   expect(f.counts().starts).toBe(1)
   expect(f.counts().checks).toBe(1)
@@ -233,7 +234,7 @@ test('disabling local backend rejects loopback session start and local IPC', asy
   const f = fixture({ localEnabled: false })
   const owner = f.window(true)
   const document = owner.read().document
-  expect(() => owner.call({ operation: 'begin', document, url: 'http://127.0.0.1:5299' })).toThrow('disabled')
+  expect(() => owner.call({ operation: 'begin', document, url: LOCAL_BACKEND_URL })).toThrow('disabled')
   await expect(owner.local(document, 0)).rejects.toThrow('disabled')
   expect(f.counts().starts).toBe(0)
   const remote = owner.call({ operation: 'begin', document, url: 'https://cloud.example' })
@@ -262,7 +263,7 @@ test('adopted legacy local backend returning device_approval_required registers 
   })
   const owner = f.window(true)
   const document = owner.read().document
-  const pending = owner.call({ operation: 'begin', document, url: 'http://127.0.0.1:5299' })
+  const pending = owner.call({ operation: 'begin', document, url: LOCAL_BACKEND_URL })
   const session = await owner.local(document, pending.revision)
   expect(session.token).toBe('jaz_legacy_device_token')
   expect(session.ticket?.token).toBe('tk_legacy')

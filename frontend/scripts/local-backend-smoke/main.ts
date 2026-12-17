@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib'
 import { installDroppedFileInspection } from '@main/fileActions'
 import { configureLocalBackendTransport, registerLocalBackendTransport } from '@main/localBackendTransport'
 import { configureAppPermissions, setTrustedRendererPath } from '@main/permissions'
-import { LOCAL_BACKEND_TRANSPORT_URL, LOCAL_BACKEND_URL } from '@shared/localBackend'
+import { LOCAL_BACKEND_SCHEME, LOCAL_BACKEND_TRANSPORT_URL, LOCAL_BACKEND_URL, MCP_WIDGET_SCHEME } from '@shared/localBackend'
 import type { SessionMessages } from '@/lib/api/types'
 
 const output = process.env.JAZ_LOCAL_BACKEND_TEST_DIR!
@@ -433,7 +433,7 @@ async function run() {
   }))
   await evaluate(`void (window.removeWidgets = fixture.showWidgets(${JSON.stringify(html)}, ${JSON.stringify(apps)}))`)
   await until(() => evaluate('document.querySelectorAll("iframe[style*=\\"214px\\"]").length === 2'))
-  const widgets = window.webContents.mainFrame.frames.filter((frame) => frame.url.startsWith('jaz-widget:'))
+  const widgets = window.webContents.mainFrame.frames.filter((frame) => frame.url.startsWith(`${MCP_WIDGET_SCHEME}:`))
   assert.equal(widgets.length, 2)
   assert.notEqual(widgets[0].origin, widgets[1].origin)
   for (const [index, widget] of widgets.entries()) {
@@ -468,7 +468,7 @@ async function run() {
   assert.equal(await evaluate('document.body.innerText.includes("expression://")'), false)
   await evaluate('Array.from(document.querySelectorAll("button")).find(button => button.innerText === "Retry").click()')
   await until(() => evaluate('document.querySelector("iframe")?.clientHeight === 181'))
-  const retried = window.webContents.mainFrame.frames.find((frame) => frame.url.startsWith('jaz-widget:'))!
+  const retried = window.webContents.mainFrame.frames.find((frame) => frame.url.startsWith(`${MCP_WIDGET_SCHEME}:`))!
   assert.equal(await retried.executeJavaScript('document.body.textContent'), '1/2/3')
   assert.deepEqual(widgetRequests, ['GET /v1/mcp/apps/test/resource'])
   await evaluate('removeWidgets()')
@@ -535,7 +535,7 @@ async function run() {
   const untrusted = new BrowserWindow({ show: false, focusable: false, webPreferences: { offscreen: true } })
   await untrusted.loadURL(backend + '/page')
   assert.notEqual(await untrusted.webContents.executeJavaScript(`fetch(${JSON.stringify(LOCAL_BACKEND_TRANSPORT_URL + '/fixture/forbidden')}).then(response => response.status, () => 0)`), 200)
-  assert.equal(await evaluate(`fetch('jaz-local://other/fixture/forbidden').then(response => response.status)`), 403)
+  assert.equal(await evaluate(`fetch('${LOCAL_BACKEND_SCHEME}://other/fixture/forbidden').then(response => response.status)`), 403)
   await evaluate(`new Promise(resolve => {
     addEventListener('message', event => { if (event.data === 'opaque-done') resolve() }, {once:true})
     const frame = document.createElement('iframe')

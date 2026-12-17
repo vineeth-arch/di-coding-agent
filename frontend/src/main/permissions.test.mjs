@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { canGrantAppPermission, getTrustedRendererPath, isTrustedRendererURL, setTrustedRendererPath } from './permissions'
+import { LOCAL_BACKEND_TRANSPORT_URL, LOCAL_BACKEND_URL } from '../shared/localBackend'
 
 const expectedPath = '/Applications/Jaz.app/Contents/Resources/app.asar/out/renderer/index.html'
 const url = `file://${expectedPath}`
@@ -34,17 +35,17 @@ test('development renderer trust covers its HTTP origin and excludes other schem
   process.env.ELECTRON_RENDERER_URL = 'http://localhost:5173/'
   expect(isTrustedRendererURL('http://localhost:5173/settings/cloud?view=workspaces#accounts')).toBe(true)
   for (const other of [
-    'http://localhost:5299/',
+    `${LOCAL_BACKEND_URL.replace('127.0.0.1', 'localhost')}/`,
     'http://127.0.0.1:5173/',
     'blob:http://localhost:5173/value',
-    'jaz-local://backend/',
+    `${LOCAL_BACKEND_TRANSPORT_URL}/`,
     'jaz://auth/callback#code=fixture',
     url,
   ]) {
     expect(isTrustedRendererURL(other)).toBe(false)
   }
   process.env.ELECTRON_RENDERER_URL = 'jaz://auth'
-  expect(isTrustedRendererURL('jaz-local://backend')).toBe(false)
+  expect(isTrustedRendererURL(LOCAL_BACKEND_TRANSPORT_URL)).toBe(false)
   expect(isTrustedRendererURL(url)).toBe(false)
 })
 

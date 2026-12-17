@@ -1,3 +1,4 @@
+import { LOCAL_BACKEND_SCHEME, LOCAL_BACKEND_TRANSPORT_URL } from '@shared/localBackend'
 import type { ArtifactEvent } from './api/types'
 
 export interface ArtifactInput {
@@ -42,8 +43,8 @@ export function sanitizeAssetOrigin(raw?: string): string {
   if (!raw) return ''
   try {
     const parsed = new URL(raw)
-    if (parsed.protocol === 'jaz-local:') {
-      return parsed.host === 'backend' ? 'jaz-local://backend' : ''
+    if (parsed.protocol === `${LOCAL_BACKEND_SCHEME}:`) {
+      return parsed.host === 'backend' ? LOCAL_BACKEND_TRANSPORT_URL : ''
     }
     if (parsed.protocol === 'https:') {
       return parsed.origin
