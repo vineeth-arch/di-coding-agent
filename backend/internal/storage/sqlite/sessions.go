@@ -629,6 +629,7 @@ func sessionFromDB(row threaddb.Thread) (storage.Session, error) {
 		SpaceID:                row.SpaceID.String,
 		Archived:               row.Archived != 0,
 		Pinned:                 row.Pinned != 0,
+		UserMark:               row.UserMark,
 		CreatedAt:              msToTime(row.CreatedAtMs),
 		UpdatedAt:              msToTime(row.UpdatedAtMs),
 		LastAttentionAt:        msToTime(row.LastAttentionAtMs),

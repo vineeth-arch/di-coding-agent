@@ -21,6 +21,7 @@ export const DEFAULT_SIDEBAR_VIEW: SidebarViewState = {
 const GROUP_BY_LABEL: Record<SidebarGroupBy, string> = {
   date: 'Date',
   status: 'Status',
+  mark: 'Mark',
   project: 'Project',
   none: 'None',
 }
@@ -34,12 +35,14 @@ const SHOW_LABEL: Record<SidebarShowFilter, string> = {
   all: 'All',
   active: 'Active',
   unread: 'Unread',
+  unfinished: 'Not done',
 }
 
 const SECTION_HEADING: Record<SidebarGroupBy, string> = {
   project: 'Projects',
   date: 'Recents',
   status: 'By status',
+  mark: 'By mark',
   none: 'Recents',
 }
 
@@ -93,9 +96,9 @@ type SubmenuKey = 'groupBy' | 'sortBy' | 'show'
 const SUBMENU_PANEL_CLASS =
   'absolute left-full top-0 ml-1.5 min-w-[152px] rounded-[14px] bg-surface p-1.5 shadow-xl ring-1 ring-border max-sm:static max-sm:ml-2 max-sm:mt-1 max-sm:rounded-lg max-sm:bg-surface-2/60 max-sm:shadow-none max-sm:ring-0'
 
-const PRIMARY_GROUP_OPTIONS: SidebarGroupBy[] = ['date', 'status', 'project']
+const PRIMARY_GROUP_OPTIONS: SidebarGroupBy[] = ['date', 'status', 'mark', 'project']
 const SORT_OPTIONS: SidebarSortBy[] = ['updated', 'created']
-const SHOW_OPTIONS: SidebarShowFilter[] = ['all', 'active', 'unread']
+const SHOW_OPTIONS: SidebarShowFilter[] = ['all', 'active', 'unread', 'unfinished']
 
 function SubmenuRow({
   label,

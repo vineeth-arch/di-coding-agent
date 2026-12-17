@@ -40,6 +40,7 @@ import { CloudGitSection } from './CloudGitSection'
 import { OverviewActivity } from './OverviewActivity'
 import { countOf } from './overviewCopy'
 import { useRepoActions } from './useRepoActions'
+import { MarkPicker } from '@/components/sidebar/sessionMarks'
 import { RepoStatus } from './RepoStatus'
 
 export function OverviewPanel({
@@ -68,6 +69,7 @@ export function OverviewPanel({
   const showGit = !isCloudSession && Boolean(repo.cwd && (repo.info?.git || repo.info?.worktree_missing || repo.error))
   return (
     <SidePanelShell scroll className="gap-2 px-4 py-4">
+      <MarkPicker session={session} />
       {progress ? <ProgressSection progress={progress} working={working} /> : null}
       <OverviewRuns threads={spawnedThreads} subagents={subagents} />
       <OverviewActivity session={session} working={working} onOpenFile={onOpenFile} />

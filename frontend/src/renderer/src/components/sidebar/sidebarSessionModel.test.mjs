@@ -248,3 +248,14 @@ describe('sidebar grouping, sorting, and filtering', () => {
     expect(onlyActive.recentItems.map((i) => i.session.id)).toEqual(['run', 'unread'])
   })
 })
+
+test('groups by mark, most urgent first with Done last, and the Not done filter hides Done', () => {
+  const marked = (id, user_mark) => ({ ...session(id), user_mark })
+  const sessions = [marked('a', 'done'), marked('b', 'blocked'), marked('c', ''), marked('d', 'in_progress'), marked('e', 'review')]
+
+  const byMark = sidebarSessionSections(sessions, { groupBy: 'mark' })
+  expect(byMark.groups.map((group) => group.label)).toEqual(['Blocked', 'Needs review', 'In progress', 'Unmarked', 'Done'])
+
+  const notDone = sidebarSessionSections(sessions, { groupBy: 'none', show: 'unfinished' })
+  expect(notDone.ungrouped.map((item) => item.session.id).sort()).toEqual(['b', 'c', 'd', 'e'])
+})

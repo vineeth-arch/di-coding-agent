@@ -753,6 +753,7 @@ export type Session = {
   title?: string
   unread?: boolean
   updated_at: string
+  user_mark?: "" | "done" | "in_progress" | "review" | "on_hold" | "blocked"
 }
 
 export type SessionEvent = {
@@ -913,6 +914,7 @@ export type Thread = {
   title?: string
   unread?: boolean
   updated_at: string
+  user_mark?: "" | "done" | "in_progress" | "review" | "on_hold" | "blocked"
 }
 
 export type ThreadList = {
@@ -946,6 +948,7 @@ export type ThreadUserState = {
   last_read_seq?: Sequence
   pinned?: boolean
   unread?: boolean
+  user_mark?: "" | "done" | "in_progress" | "review" | "on_hold" | "blocked"
 }
 
 export type Turn = {

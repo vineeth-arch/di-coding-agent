@@ -35,6 +35,7 @@ import { GlobalVoice } from '@/components/session/FloatingVoice'
 import { VoiceDesktopBridge } from '@/lib/voice/VoiceDesktopBridge'
 import { AssistantBridge } from '@/lib/assistant/AssistantBridge'
 import { drawerSlide } from '@/lib/dom/drawer'
+import { useMarkOpenThread } from '@/components/sidebar/sessionMarks'
 import { modalDialogOpen } from '@/lib/dom/modal'
 import { isMobileViewport, useIsMobile } from '@/lib/hooks/useIsMobile'
 import { useWindowEvent } from '@/lib/hooks/useWindowEvent'
@@ -255,6 +256,7 @@ function RootLayout() {
   // (the agent-file editor's save keymap) already claimed the event. Cmd+N starts a thread.
   // Cmd+K toggles the command palette. Cmd+, opens Settings. Cmd+[ / Cmd+]
   // follow browser history.
+  const markOpenThread = useMarkOpenThread()
   useWindowEvent('keydown', (e) => {
     if (e.defaultPrevented) return
     const navigation = browserNavigationDirection(e)
@@ -270,6 +272,10 @@ function RootLayout() {
       setCommandOpen(false)
       setConnectOpen(false)
       openSettings()
+      return
+    }
+    if (e.shiftKey && !e.altKey && key === 'd' && markOpenThread(pathname, 'toggle-done')) {
+      e.preventDefault()
       return
     }
     if (!e.shiftKey && key === 's' && hasPanel) {

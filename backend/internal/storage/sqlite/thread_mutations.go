@@ -76,6 +76,15 @@ func (s *Store) PatchThreadUserState(id string, patch storage.ThreadUserStatePat
 			return storage.ThreadUserState{}, err
 		}
 	}
+	if patch.Mark != nil {
+		if !storage.ValidUserMark(*patch.Mark) {
+			return storage.ThreadUserState{}, storage.ErrInvalidUserMark
+		}
+		current.UserMark = *patch.Mark
+		if err := q.SetUserMark(ctx, threaddb.SetUserMarkParams{ID: id, UserMark: current.UserMark}); err != nil {
+			return storage.ThreadUserState{}, err
+		}
+	}
 	if patch.Archived != nil {
 		current.Archived = *patch.Archived
 		if err := setArchived(ctx, q, id, current.Archived); err != nil {
@@ -117,7 +126,7 @@ func (s *Store) PatchThreadUserState(id string, patch storage.ThreadUserStatePat
 	current.Unread = unread
 	s.mirrorSession(current)
 	return storage.ThreadUserState{
-		ThreadID: id, UserID: storage.LocalWorkspaceID, Pinned: current.Pinned, Archived: current.Archived,
-		Unread: unread, LastReadSeq: lastReadSeq,
+		ThreadID: id, UserID: storage.LocalWorkspaceID, Pinned: current.Pinned, Mark: current.UserMark,
+		Archived: current.Archived, Unread: unread, LastReadSeq: lastReadSeq,
 	}, nil
 }

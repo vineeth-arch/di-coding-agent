@@ -1,6 +1,23 @@
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { Activity, Cpu, FolderGit2, Puzzle, Repeat, Server, Settings, SquarePen, Wrench } from 'lucide-react'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  Activity,
+  Circle,
+  CircleCheck,
+  CircleDotDashed,
+  CirclePause,
+  CircleX,
+  Cpu,
+  Eye,
+  FolderGit2,
+  type LucideIcon,
+  Puzzle,
+  Repeat,
+  Server,
+  Settings,
+  SquarePen,
+  Wrench,
+} from 'lucide-react'
 import { useMemo } from 'react'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
@@ -8,11 +25,20 @@ import {
   useExperimentalFeaturesEnabled,
   visibleSettingsSections,
 } from '@/components/settings/sections'
+import { SESSION_MARKS, type SessionMark, threadIdFromPath, useMarkOpenThread } from '@/components/sidebar/sessionMarks'
 import { searchConnections, searchThreads } from '@/lib/api/search'
 import { clientRuntime } from '@/lib/clientRuntime'
 import { useHasCloud, useIsCloudAdmin, useIsCloudOnly } from '@/lib/cloudSession'
 import { keys } from '@/lib/query/keys'
 import type { PaletteCommand, PaletteSection, PaletteThread } from './commandPaletteTypes'
+
+const MARK_ICONS: Record<SessionMark, LucideIcon> = {
+  done: CircleCheck,
+  in_progress: CircleDotDashed,
+  review: Eye,
+  on_hold: CirclePause,
+  blocked: CircleX,
+}
 
 function commandMatches(item: PaletteCommand, query: string): boolean {
   const needle = query.trim().toLocaleLowerCase()
@@ -157,6 +183,30 @@ export function useCommandPaletteItems({
     [cloudAdmin, cloudOnly, experimentalEnabled, hasCloud, onOpenChange, onOpenSettings],
   )
 
+  // Marking the open thread: surfaces once the user types ("mark", "done"…),
+  // like the settings sections.
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const markOpenThread = useMarkOpenThread()
+  const openThread = threadIdFromPath(pathname)
+  const markCommands = useMemo<PaletteCommand[]>(() => {
+    if (!openThread) return []
+    const choices: { id: SessionMark | null; label: string; icon: LucideIcon }[] = [
+      ...SESSION_MARKS.map((m) => ({ id: m.id, label: m.label, icon: MARK_ICONS[m.id] })),
+      { id: null, label: 'Clear mark', icon: Circle },
+    ]
+    return choices.map((choice) => ({
+      id: `mark-${choice.id ?? 'clear'}`,
+      kind: 'command',
+      title: choice.id ? `Mark thread: ${choice.label}` : 'Clear thread mark',
+      icon: choice.icon,
+      shortcut: choice.id === 'done' ? '⇧D' : undefined,
+      run: () => {
+        onOpenChange(false)
+        markOpenThread(pathname, choice.id)
+      },
+    }))
+  }, [markOpenThread, onOpenChange, openThread, pathname])
+
   // Archived chats stay searchable and get their own section after the active
   // ones. The key must carry the same flag so it never collides with a
   // non-archived search.
@@ -186,7 +236,7 @@ export function useCommandPaletteItems({
   const { commandItems, sections, items } = useMemo(() => {
     const baseItems = commands.filter((item) => commandMatches(item, query))
     const sectionItems = query.trim()
-      ? settingsCommands.filter((item) => commandMatches(item, query))
+      ? [...markCommands, ...settingsCommands].filter((item) => commandMatches(item, query))
       : []
     const commandItems = [...baseItems, ...sectionItems]
     const threads: PaletteThread[] =
@@ -221,7 +271,7 @@ export function useCommandPaletteItems({
       sections,
       items: [...commandItems, ...sections.flatMap((section) => section.items)],
     }
-  }, [commands, settingsCommands, query, searchEnabled, threadSearch.data, connectionSearch.data])
+  }, [commands, markCommands, settingsCommands, query, searchEnabled, threadSearch.data, connectionSearch.data])
 
   return {
     debouncedQuery,

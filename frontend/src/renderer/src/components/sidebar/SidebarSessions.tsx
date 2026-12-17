@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Archive, Folder, FolderOpen, Lock, SquarePen, Users } from 'lucide-react'
 import { motion, Reorder, type Transition, useDragControls } from 'motion/react'
@@ -19,6 +19,7 @@ import { useMetaHeld } from '@/lib/hooks/useMetaHeld'
 import { useWindowEvent } from '@/lib/hooks/useWindowEvent'
 import { useProjectOrder } from '@/lib/projectOrder'
 import { SessionRow } from './SessionRow'
+import { migrateLegacyMarks } from './sessionMarks'
 import { useThreadDropTarget } from './threadDrop'
 import {
   SidebarOrganizationMenu,
@@ -415,6 +416,11 @@ export function SidebarSessions({ open }: { open: boolean }) {
   const isViewer = useIsCloudViewer()
   const sessions = useQuery(sidebarSessionsQuery)
   const projects = useQuery(projectsQuery)
+  const queryClient = useQueryClient()
+  // Moves marks saved by the first, browser-only version onto their threads.
+  useEffect(() => {
+    void migrateLegacyMarks(queryClient)
+  }, [queryClient])
   const [projectOrder, setProjectOrder] = useProjectOrder()
   const [view, setView] = useSidebarView()
   const [visibleRecentCount, setVisibleRecentCount] = useState(SESSION_PAGE_SIZE)

@@ -293,6 +293,11 @@ UPDATE threads
 SET pinned = sqlc.arg(pinned)
 WHERE id = sqlc.arg(id) OR parent_id = sqlc.arg(id);
 
+-- name: SetUserMark :exec
+UPDATE threads
+SET user_mark = sqlc.arg(user_mark)
+WHERE id = sqlc.arg(id);
+
 -- name: SetThreadSpace :exec
 UPDATE threads
 SET space_id = sqlc.narg(space_id)

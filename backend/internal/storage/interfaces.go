@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/provider"
@@ -56,17 +57,31 @@ type SessionTranscriptReader interface {
 	HasAgentTranscript(id string) (bool, error)
 }
 
+// ErrInvalidUserMark rejects a thread mark outside the known set.
+var ErrInvalidUserMark = errors.New("invalid thread mark")
+
+// ValidUserMark reports whether mark is a known thread mark; "" clears it.
+func ValidUserMark(mark string) bool {
+	switch mark {
+	case "", "done", "in_progress", "review", "on_hold", "blocked":
+		return true
+	}
+	return false
+}
+
 type ThreadUserStatePatch struct {
-	Pinned      *bool  `json:"pinned"`
-	Archived    *bool  `json:"archived"`
-	Unread      *bool  `json:"unread"`
-	LastReadSeq *int64 `json:"last_read_seq"`
+	Pinned      *bool   `json:"pinned"`
+	Mark        *string `json:"user_mark"`
+	Archived    *bool   `json:"archived"`
+	Unread      *bool   `json:"unread"`
+	LastReadSeq *int64  `json:"last_read_seq"`
 }
 
 type ThreadUserState struct {
 	ThreadID    string `json:"thread_id"`
 	UserID      string `json:"user_id"`
 	Pinned      bool   `json:"pinned"`
+	Mark        string `json:"user_mark"`
 	Archived    bool   `json:"archived"`
 	Unread      bool   `json:"unread"`
 	LastReadSeq int64  `json:"last_read_seq"`

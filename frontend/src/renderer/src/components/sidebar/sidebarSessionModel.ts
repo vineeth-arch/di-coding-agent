@@ -6,9 +6,9 @@ const PROJECT_SESSION_LIMIT = 5
 const UNGROUPED_BLOCK_KEY = 'ungrouped'
 export type SessionBlockKey = `project:${string}` | typeof UNGROUPED_BLOCK_KEY
 
-export type SidebarGroupBy = 'project' | 'date' | 'status' | 'none'
+export type SidebarGroupBy = 'project' | 'date' | 'status' | 'mark' | 'none'
 export type SidebarSortBy = 'updated' | 'created'
-export type SidebarShowFilter = 'all' | 'active' | 'unread'
+export type SidebarShowFilter = 'all' | 'active' | 'unread' | 'unfinished'
 
 export interface SidebarFilterOptions {
   projects?: Project[]
@@ -86,6 +86,7 @@ function sessionTime(session: Session, sortBy: SidebarSortBy = 'updated'): numbe
 function matchesShowFilter(session: Session, show: SidebarShowFilter): boolean {
   if (show === 'unread') return Boolean(session.unread)
   if (show === 'active') return session.status === 'running' || Boolean(session.unread)
+  if (show === 'unfinished') return session.user_mark !== 'done'
   return true
 }
 
@@ -169,6 +170,16 @@ const STATUS_BUCKETS = [
   { key: 'status:idle', label: 'Idle' },
 ] as const
 
+// The person's own marks, most urgent first; Done sinks to the bottom.
+const MARK_BUCKETS = [
+  { key: 'mark:blocked', label: 'Blocked' },
+  { key: 'mark:review', label: 'Needs review' },
+  { key: 'mark:in_progress', label: 'In progress' },
+  { key: 'mark:on_hold', label: 'On hold' },
+  { key: 'mark:none', label: 'Unmarked' },
+  { key: 'mark:done', label: 'Done' },
+] as const
+
 function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
 }
@@ -234,6 +245,14 @@ export function sidebarSessionSections(sessions: Session[], options: SidebarFilt
       pinnedItems,
       recentItems,
       groups: groupByBuckets(recentItems, STATUS_BUCKETS, (item) => statusBucketKey(item.session)),
+      ungrouped: [],
+    }
+  }
+  if (groupBy === 'mark') {
+    return {
+      pinnedItems,
+      recentItems,
+      groups: groupByBuckets(recentItems, MARK_BUCKETS, (item) => `mark:${item.session.user_mark || 'none'}`),
       ungrouped: [],
     }
   }

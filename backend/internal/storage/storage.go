@@ -185,9 +185,11 @@ type Session struct {
 	Backend         string          `json:"backend,omitempty"`
 	Archived        bool            `json:"archived,omitempty"`
 	Pinned          bool            `json:"pinned,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
-	LastAttentionAt time.Time       `json:"last_attention_at"`
+	// UserMark is the person's own status for the thread; see ValidUserMark.
+	UserMark        string    `json:"user_mark,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	LastAttentionAt time.Time `json:"last_attention_at"`
 	// CompletedAt is when the thread's last successful turn ended, and
 	// CompletedTurnStartedAt when it started.
 	CompletedAt            time.Time `json:"completed_at,omitzero"`

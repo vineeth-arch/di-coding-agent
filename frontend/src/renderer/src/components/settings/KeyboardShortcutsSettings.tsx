@@ -23,6 +23,11 @@ const SHORTCUTS: Shortcut[] = [
     keys: ['⌘', 'S'],
   },
   {
+    command: 'Mark thread done',
+    description: 'Mark the open thread Done, or clear it if it already is.',
+    keys: ['Shift', '⌘', 'D'],
+  },
+  {
     command: 'Toggle thread panel',
     description: 'Show or hide the right panel in a thread.',
     keys: ['Shift', '⌘', 'S'],

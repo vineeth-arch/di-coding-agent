@@ -3,6 +3,7 @@ import { Cloud, Folder } from 'lucide-react'
 import { projectsQuery } from '@/lib/api/projects'
 import type { Session } from '@/lib/api/types'
 import { fullTime, relativeTime } from '@/lib/format/time'
+import { MarkBadge, markLabel, useSessionMark } from './sessionMarks'
 
 export function SessionHoverDetails({ session, title }: { session: Session; title: string }) {
   const isCloudSession = session.backend === 'cloud'
@@ -11,6 +12,7 @@ export function SessionHoverDetails({ session, title }: { session: Session; titl
   const project = projects.data?.find((item) => item.id === session.space_id)?.name
     ?? projectPath?.split(/[\\/]+/).filter(Boolean).at(-1)
   const edited = relativeTime(session.updated_at)
+  const mark = useSessionMark(session)
 
   return (
     <>
@@ -26,6 +28,12 @@ export function SessionHoverDetails({ session, title }: { session: Session; titl
           </time>
         )}
       </div>
+      {mark ? (
+        <div className="mt-1 flex items-center gap-1.5 text-ink-2">
+          <MarkBadge mark={mark} />
+          <span className="min-w-0 truncate">{markLabel(mark)}</span>
+        </div>
+      ) : null}
       {isCloudSession ? (
         <div className="mt-1 flex items-center gap-1.5 text-ink-2">
           <Cloud size={13} className="shrink-0 text-primary" aria-hidden />

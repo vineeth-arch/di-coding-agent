@@ -512,6 +512,10 @@ export function setSessionPinned(id: string, pinned: boolean) {
   return updateThreadUserState(id, { pinned })
 }
 
+export function setSessionMark(id: string, mark: NonNullable<Session['user_mark']>) {
+  return updateThreadUserState(id, { user_mark: mark })
+}
+
 async function patchThread(id: string, changes: ThreadPatch) {
   return threadSession(await patch<Session | Thread>(threadPath(id), changes))
 }

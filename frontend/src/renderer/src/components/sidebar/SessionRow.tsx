@@ -24,7 +24,7 @@ import { useIsCloudViewer } from '@/lib/cloudSession'
 import { useContextMenuTrigger } from '@/lib/hooks/useContextMenuTrigger'
 import { invalidateSessionLists } from '@/lib/query/invalidate'
 import { RuntimeBadge } from './RuntimeBadge'
-import { MarkBadge, SESSION_MARKS, type SessionMark, setSessionMark, useSessionMark } from './sessionMarks'
+import { canMark, MarkBadge, markLabel, SESSION_MARKS, type SessionMark, useSessionMark, useSetSessionMark } from './sessionMarks'
 import { endThreadDrag, startThreadDrag, useMoveThread } from './threadDrop'
 
 // Auto-generated chat slugs (chat-2026-06-06-153125) carry no scannable
@@ -96,7 +96,8 @@ export function SessionRow({
   const readOnlyCloud = session.backend === 'cloud' && isViewer
   const title = sessionLabel(session)
   const state = stateDot(session)
-  const mark = useSessionMark(session.id)
+  const mark = useSessionMark(session)
+  const markable = canMark(session) && !readOnlyCloud
   const runsInCloud = session.backend === 'cloud'
   const [rename, setRename] = useState<null | 'inline' | 'modal'>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
@@ -130,12 +131,12 @@ export function SessionRow({
           {({ isActive }) => (
             <>
               {isActive ? <ActiveRowHighlight layoutId="sidebar-session" /> : null}
-              {mark ? (
+              {mark && markable ? (
                 <MarkSlot session={session} mark={mark} />
               ) : !session.pinned && (reserveIconSpace || icon) ? (
                 <span className="relative grid size-[18px] shrink-0 place-items-center">
-                  <span className={readOnlyCloud ? '' : 'group-hover:invisible'}>{icon}</span>
-                  {readOnlyCloud ? null : (
+                  <span className={markable ? 'group-hover:invisible' : ''}>{icon}</span>
+                  {!markable ? null : (
                     <span className="invisible absolute inset-0 grid place-items-center group-hover:visible">
                       <MarkSlot session={session} mark={null} />
                     </span>
@@ -194,10 +195,11 @@ export function SessionRow({
 // circle on hover.
 function MarkSlot({ session, mark }: { session: Session; mark: SessionMark | null }) {
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
-  const label = mark ? (SESSION_MARKS.find((m) => m.id === mark)?.label ?? mark) : 'Set status'
+  const label = mark ? markLabel(mark) : 'Set status'
+  const setMark = useSetSessionMark()
   const choose = (next: SessionMark | null) => {
     setPoint(null)
-    setSessionMark(session.id, next)
+    setMark(session.id, next)
   }
   return (
     <>
@@ -225,27 +227,34 @@ function MarkSlot({ session, mark }: { session: Session; mark: SessionMark | nul
           onPointerDown={(e) => e.stopPropagation()}
         >
           <ContextMenu point={point} onClose={() => setPoint(null)}>
-            {SESSION_MARKS.map((m) => (
-              <MenuRow key={m.id} onClick={() => choose(m.id)}>
-                <span className="flex items-center gap-2">
-                  <MarkBadge mark={m.id} />
-                  {m.label}
-                  {m.id === mark ? <span className="ml-auto pl-3 text-ink-3">✓</span> : null}
-                </span>
-              </MenuRow>
-            ))}
-            {mark ? (
-              <div className="mt-1 border-t border-border/60 pt-1">
-                <MenuRow onClick={() => choose(null)}>
-                  <span className="flex items-center gap-2 text-ink-2">
-                    <Circle size={14} />
-                    Clear status
-                  </span>
-                </MenuRow>
-              </div>
-            ) : null}
+            <MarkMenuRows mark={mark} onChoose={choose} />
           </ContextMenu>
         </span>
+      ) : null}
+    </>
+  )
+}
+
+// The mark choices, shared by the slot's own menu and the row's right-click menu.
+function MarkMenuRows({ mark, onChoose }: { mark: SessionMark | null; onChoose: (mark: SessionMark | null) => void }) {
+  return (
+    <>
+      {SESSION_MARKS.map((m) => (
+        <MenuRow key={m.id} onClick={() => onChoose(m.id)}>
+          <span className="flex items-center gap-2">
+            <MarkBadge mark={m.id} />
+            {m.label}
+            {m.id === mark ? <span className="ml-auto pl-3 text-ink-3">✓</span> : null}
+          </span>
+        </MenuRow>
+      ))}
+      {mark ? (
+        <MenuRow onClick={() => onChoose(null)}>
+          <span className="flex items-center gap-2 text-ink-2">
+            <Circle size={14} />
+            Clear mark
+          </span>
+        </MenuRow>
       ) : null}
     </>
   )
@@ -431,6 +440,8 @@ function RowActionsMenu({
   const { pinned, toggle: togglePin } = usePinToggle(session)
   const archive = useArchive(session)
   const move = useMoveThread()
+  const mark = useSessionMark(session)
+  const setMark = useSetSessionMark()
 
   const remove = useMutation({
     mutationFn: () => deleteSession(session.id),
@@ -473,6 +484,12 @@ function RowActionsMenu({
           Archive
         </span>
       </MenuRow>
+      {canMark(session) ? (
+        <div className="my-1 border-t border-border/60 pt-1">
+          <p className="px-2.5 py-1 text-[11px] font-medium text-ink-3">Mark as</p>
+          <MarkMenuRows mark={mark} onChoose={(next) => run(() => setMark(session.id, next))} />
+        </div>
+      ) : null}
       {targets.length > 0 || session.space_id ? (
         <div className="my-1 border-t border-border/60 pt-1">
           <p className="px-2.5 py-1 text-[11px] font-medium text-ink-3">Move to project</p>

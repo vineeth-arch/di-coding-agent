@@ -2719,6 +2719,17 @@
           "pinned": {
             "type": "boolean"
           },
+          "user_mark": {
+            "type": "string",
+            "enum": [
+              "",
+              "done",
+              "in_progress",
+              "review",
+              "on_hold",
+              "blocked"
+            ]
+          },
           "archived": {
             "type": "boolean"
           },
@@ -3302,6 +3313,17 @@
           "pinned": {
             "type": "boolean"
           },
+          "user_mark": {
+            "type": "string",
+            "enum": [
+              "",
+              "done",
+              "in_progress",
+              "review",
+              "on_hold",
+              "blocked"
+            ]
+          },
           "unread": {
             "type": "boolean"
           },
@@ -3372,6 +3394,17 @@
         "properties": {
           "pinned": {
             "type": "boolean"
+          },
+          "user_mark": {
+            "type": "string",
+            "enum": [
+              "",
+              "done",
+              "in_progress",
+              "review",
+              "on_hold",
+              "blocked"
+            ]
           },
           "archived": {
             "type": "boolean"
