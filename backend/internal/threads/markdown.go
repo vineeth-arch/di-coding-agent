@@ -2,18 +2,18 @@ package threads
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/redact"
+	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
 
 const markdownToolChars = 4000
 
 // TranscriptMarkdown renders the whole thread as redacted markdown.
-func TranscriptMarkdown(session storage.Session, records []storage.Message, running bool) string {
+func TranscriptMarkdown(session storage.Session, records []storage.Message, events []sessionevents.Event, running bool) string {
 	var sb strings.Builder
 	title := strings.TrimSpace(session.Title)
 	if title == "" {
@@ -37,6 +37,33 @@ func TranscriptMarkdown(session storage.Session, records []storage.Message, runn
 	if running {
 		sb.WriteString("\n> Exported while a turn was in progress\n")
 	}
+	// One timeline: messages plus tool calls, which ACP threads keep only in events.
+	uses := collectToolUses(records, events)
+	inRecord := map[string]bool{}
+	for _, rec := range records {
+		for _, b := range rec.Blocks {
+			if b.Type == storage.BlockTypeTool && b.ID != "" {
+				inRecord[b.ID] = true
+			}
+		}
+	}
+	var pending []toolUse
+	for _, u := range uses {
+		if u.block.ID == "" || !inRecord[u.block.ID] {
+			pending = append(pending, u)
+		}
+	}
+	flush := func(before time.Time, all bool) {
+		var tools strings.Builder
+		for len(pending) > 0 && (all || !pending[0].at.After(before)) {
+			writeToolMarkdown(&tools, pending[0].block, pending[0].failed)
+			pending = pending[1:]
+		}
+		if tools.Len() > 0 {
+			sb.WriteString("\n### Tool calls\n")
+			sb.WriteString(tools.String())
+		}
+	}
 	for _, rec := range records {
 		heading := map[string]string{"user": "User", "assistant": "Assistant"}[rec.Role]
 		if heading == "" {
@@ -46,11 +73,14 @@ func TranscriptMarkdown(session storage.Session, records []storage.Message, runn
 		var tools strings.Builder
 		for _, b := range rec.Blocks {
 			if b.Type == storage.BlockTypeTool {
-				writeToolMarkdown(&tools, b)
+				writeToolMarkdown(&tools, b, false)
 			}
 		}
 		if text == "" && tools.Len() == 0 {
 			continue
+		}
+		if rec.Role == "assistant" {
+			flush(rec.CreatedAt, false)
 		}
 		fmt.Fprintf(&sb, "\n## %s", heading)
 		if !rec.CreatedAt.IsZero() {
@@ -62,31 +92,26 @@ func TranscriptMarkdown(session storage.Session, records []storage.Message, runn
 		}
 		sb.WriteString(tools.String())
 	}
-	if counts := ToolCounts(records); len(counts) > 0 {
-		names := make([]string, 0, len(counts))
-		for n := range counts {
-			names = append(names, n)
-		}
-		sort.Slice(names, func(i, j int) bool {
-			if counts[names[i]] != counts[names[j]] {
-				return counts[names[i]] > counts[names[j]]
-			}
-			return names[i] < names[j]
-		})
-		sb.WriteString("\n## Tools used\n\n| Tool | Count |\n| --- | --- |\n")
-		for _, n := range names {
-			fmt.Fprintf(&sb, "| %s | %d |\n", strings.ReplaceAll(redact.Text(n), "|", "\\|"), counts[n])
+	flush(time.Time{}, true)
+	if activity := BuildActivity(records, events); len(activity.Tools) > 0 {
+		sb.WriteString("\n## Tools used\n\n| Tool | Count | Failed |\n| --- | --- | --- |\n")
+		for _, u := range activity.Tools {
+			fmt.Fprintf(&sb, "| %s | %d | %d |\n", strings.ReplaceAll(redact.Text(u.Name), "|", "\\|"), u.Count, u.Failed)
 		}
 	}
 	return sb.String()
 }
 
-func writeToolMarkdown(sb *strings.Builder, b storage.Block) {
+func writeToolMarkdown(sb *strings.Builder, b storage.Block, failed bool) {
 	name := b.Name
 	if name == "" {
 		name = "unknown"
 	}
-	fmt.Fprintf(sb, "\n<details><summary>Tool: %s</summary>\n\n", strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace(redact.Text(name)))
+	status := ""
+	if failed {
+		status = " (failed)"
+	}
+	fmt.Fprintf(sb, "\n<details><summary>Tool: %s%s</summary>\n\n", strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace(redact.Text(name)), status)
 	if in := mdClamp(b.InputJSON); in != "" {
 		f := fence(in)
 		fmt.Fprintf(sb, "%sjson\n%s\n%s\n\n", f, in, f)

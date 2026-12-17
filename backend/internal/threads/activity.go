@@ -50,23 +50,22 @@ func BuildActivity(records []storage.Message, events []sessionevents.Event) Sess
 		}
 		m[name].Count++
 	}
-	for _, rec := range records {
-		for _, b := range rec.Blocks {
-			if b.Type != storage.BlockTypeTool {
-				continue
-			}
-			tool, plugin, pkind := NormalizeTool(b.Name, b.InputJSON)
-			kind := "tool"
-			if pkind == "mcp" {
-				kind = "mcp"
-			}
-			bump(tools, tool, kind)
-			if plugin != "" {
-				bump(plugins, plugin, pkind)
-			}
-			if title, entries := toolPlan(b); len(entries) > 0 {
-				plans[title] = newPlan("tool-"+b.ID, title, entries, rec.CreatedAt)
-			}
+	for _, u := range collectToolUses(records, events) {
+		b := u.block
+		tool, plugin, pkind := NormalizeTool(b.Name, b.InputJSON)
+		kind := "tool"
+		if pkind == "mcp" {
+			kind = "mcp"
+		}
+		bump(tools, tool, kind)
+		if u.failed {
+			tools[tool].Failed++
+		}
+		if plugin != "" {
+			bump(plugins, plugin, pkind)
+		}
+		if title, entries := toolPlan(b); len(entries) > 0 {
+			plans[title] = newPlan("tool-"+b.ID, title, entries, u.at)
 		}
 	}
 	for _, e := range events {
@@ -96,7 +95,7 @@ func BuildActivity(records []storage.Message, events []sessionevents.Event) Sess
 					}
 				}
 				done, total := checkboxes(md)
-				plans["approval:"+p.ID] = ActivityPlan{ID: fmt.Sprintf("evt-%d-%s", e.Seq, p.ID), Title: title, Markdown: md, Done: done, Total: total, CreatedAt: e.At}
+				plans["approval:"+md] = ActivityPlan{ID: fmt.Sprintf("evt-%d-%s", e.Seq, p.ID), Title: title, Markdown: md, Done: done, Total: total, CreatedAt: e.At}
 			}
 		}
 	}
@@ -150,8 +149,15 @@ func NormalizeTool(name, inputJSON string) (tool, plugin, pluginKind string) {
 		}
 		return "Skill", "", ""
 	}
+	if strings.HasPrefix(name, "codex.") {
+		return "Subagent", "", "" // Codex subagent lifecycle markers (started, interacted, …)
+	}
+	// Title-style names: "server: tool" is an MCP call (Codex), else keep the verb.
+	if server, fn, ok := strings.Cut(name, ": "); ok && server != "" && fn != "" && !strings.ContainsAny(server, " /") && !strings.ContainsAny(fn, " /") {
+		return clip(server+"/"+fn, 40), clip(server, 40), "mcp"
+	}
 	if f := strings.Fields(name); len(f) > 0 {
-		return clip(f[0], 40), "", ""
+		return clip(strings.TrimSuffix(f[0], ":"), 40), "", ""
 	}
 	return "unknown", "", ""
 }

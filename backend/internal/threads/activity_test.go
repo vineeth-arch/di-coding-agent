@@ -14,6 +14,9 @@ func TestNormalizeTool(t *testing.T) {
 		{"mcp__claude_ai_Gmail__search", "", "Gmail/search", "Gmail", "mcp"},
 		{"Skill", `{"skill":"impeccable"}`, "Skill", "impeccable", "skill"},
 		{"Read /a/b.go", "", "Read", "", ""},
+		{"jaztools: show_artifact", "", "jaztools/show_artifact", "jaztools", "mcp"},
+		{"Run: npm test", "", "Run", "", ""},
+		{"codex.started", "", "Subagent", "", ""},
 		{"Bash", "", "Bash", "", ""},
 		{"", "", "unknown", "", ""},
 	} {
