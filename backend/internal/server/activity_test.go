@@ -66,7 +66,7 @@ func TestContextFiles(t *testing.T) {
 	must(os.MkdirAll(mem, 0o755))
 	must(os.WriteFile(filepath.Join(mem, "MEMORY.md"), []byte("x"), 0o644))
 
-	got := contextFiles(home, []string{proj, proj, filepath.Join(proj, "missing"), "", "relative"})
+	got := contextFiles(home, []string{proj, proj, filepath.Join(proj, "missing"), "", "relative"}, "")
 	want := []threads.ContextFile{
 		{Path: filepath.Join(proj, "CLAUDE.md"), Source: "project"},
 		{Path: filepath.Join(proj, "AGENTS.md"), Source: "project"},
@@ -76,7 +76,17 @@ func TestContextFiles(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
-	if got := contextFiles(home, nil); got == nil || len(got) != 1 {
+	if got := contextFiles(home, nil, ""); got == nil || len(got) != 1 {
 		t.Fatalf("no dirs: %+v", got)
+	}
+	// Each agent only lists what it auto-loads.
+	for _, f := range contextFiles(home, []string{proj}, "claude") {
+		if filepath.Base(f.Path) == "AGENTS.md" {
+			t.Fatalf("claude listed AGENTS.md: %+v", f)
+		}
+	}
+	codex := contextFiles(home, []string{proj}, "codex")
+	if len(codex) != 1 || codex[0].Path != filepath.Join(proj, "AGENTS.md") {
+		t.Fatalf("codex: %+v", codex)
 	}
 }

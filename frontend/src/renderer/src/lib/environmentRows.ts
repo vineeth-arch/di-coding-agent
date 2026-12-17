@@ -49,7 +49,7 @@ export function environmentRows(input: EnvironmentInput): EnvironmentModel {
         kind: 'instructions',
         key: 'instructions',
         label: 'Instructions',
-        hint: instructions ? basename(instructions.path) : 'Add',
+        hint: instructions ? basename(instructions.path) : 'None',
         title: instructions?.path,
       })
     }

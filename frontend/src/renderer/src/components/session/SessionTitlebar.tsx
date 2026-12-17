@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { Network, PanelsTopLeft } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Popover } from '@/components/ui/Popover'
@@ -30,6 +30,8 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
   messages?: ChatMessage[]
   events?: SessionEvent[]
 }) {
+  const transcript = useRef({ messages, events })
+  transcript.current = { messages, events }
   const { open, mode, tabs, activeTab, selectTab, reorderTabs, closeTab, addTab, openDiff, openView, openFile, duplicateTab, toggleMode } = panel
   const activeId = activeTab?.id
   const [viewsOpen, setViewsOpen] = useState(false)
@@ -55,7 +57,7 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
     }}>{view.title}</button>)}</div></Popover> : null
     const swarm = swarmAvailable ? <IconButton size="sm" aria-label="Swarm overview" title="Swarm overview" aria-pressed={open && mode === 'tabs' && activeId === 'swarm'} onClick={() => addTab('swarm')}><Network size={15} /></IconButton> : null
     const share = <ThreadShareButton id={session.id} ownerUserId={session.owner_user_id} changedAt={session.updated_at} />
-    const environment = <EnvironmentPopover session={session} messages={messages} events={events} onOpenDiff={openDiff} onAddTab={addTab} onOpenFile={openFile} />
+    const environment = <EnvironmentPopover session={session} transcript={transcript} onOpenDiff={openDiff} onAddTab={addTab} onOpenFile={openFile} />
     const control = <SidePanelControl open={open} mode={mode} overviewLabel={overviewLabel} onToggle={toggleMode} />
     if (!isMobile) {
       return <div className="flex items-center gap-1">{environment}{share}{views}{swarm}{open ? null : control}</div>
@@ -79,7 +81,7 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
         {control}
       </div>
     )
-  }, [session, messages, events, openFile, openDiff, pluginViews, swarmAvailable, viewsOpen, openView, open, mode, isMobile, tabs, activeId, sideChatAvailable, overviewLabel, selectTab, reorderTabs, closeTab, addTab, duplicateTab, toggleMode])
+  }, [session, openFile, openDiff, pluginViews, swarmAvailable, viewsOpen, openView, open, mode, isMobile, tabs, activeId, sideChatAvailable, overviewLabel, selectTab, reorderTabs, closeTab, addTab, duplicateTab, toggleMode])
   useTitlebarActions(actions)
   return null
 }

@@ -32,11 +32,11 @@ describe('environmentRows', () => {
     ])
   })
 
-  test('instructions shows basename when present, Add otherwise', () => {
+  test('instructions shows basename when present, None otherwise', () => {
     const present = environmentRows({ cwd: '/w', contextFiles: [{ path: '/w/CLAUDE.md', source: 'project' }] }).rows
     expect(present.find((row) => row.kind === 'instructions')).toMatchObject({ hint: 'CLAUDE.md' })
     const absent = environmentRows({ cwd: '/w', contextFiles: [{ path: '/home/CLAUDE.md', source: 'user' }] }).rows
-    expect(absent.find((row) => row.kind === 'instructions')).toMatchObject({ hint: 'Add' })
+    expect(absent.find((row) => row.kind === 'instructions')).toMatchObject({ hint: 'None' })
   })
 
   test('memory present or absent', () => {

@@ -48,7 +48,7 @@ func (s *Server) writeSessionActivity(w http.ResponseWriter, r *http.Request, se
 			dirs = append(dirs, d.Cwd)
 		}
 		home, _ := os.UserHomeDir()
-		activity.ContextFiles = contextFiles(home, dirs)
+		activity.ContextFiles = contextFiles(home, dirs, session.RuntimeRef.Agent)
 	}
 	switch session.Status {
 	case storage.StatusError:
@@ -71,9 +71,14 @@ func (s *Server) writeSessionActivity(w http.ResponseWriter, r *http.Request, se
 
 var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
-// contextFiles stats (never reads) the instruction and memory files that exist
-// for the working dirs. Only absolute paths to regular files are returned.
-func contextFiles(home string, dirs []string) []threads.ContextFile {
+// contextFiles stats (never reads) the instruction and memory files the thread's
+// agent auto-loads for the working dirs: Claude reads CLAUDE.md files and its
+// project memory, Codex reads AGENTS.md. Unknown agents get both sets.
+// Only absolute paths to regular files are returned.
+func contextFiles(home string, dirs []string, agent string) []threads.ContextFile {
+	agent = strings.ToLower(agent)
+	codex := strings.Contains(agent, "codex")
+	claude := strings.Contains(agent, "claude") || !codex
 	out := []threads.ContextFile{}
 	seen := map[string]bool{}
 	add := func(path, source string) {
@@ -92,11 +97,19 @@ func contextFiles(home string, dirs []string) []threads.ContextFile {
 		if !filepath.IsAbs(dir) {
 			continue
 		}
-		for _, name := range []string{"CLAUDE.md", "AGENTS.md", filepath.Join(".claude", "CLAUDE.md")} {
-			add(filepath.Join(dir, name), "project")
+		if claude {
+			for _, name := range []string{"CLAUDE.md", "CLAUDE.local.md", filepath.Join(".claude", "CLAUDE.md")} {
+				add(filepath.Join(dir, name), "project")
+			}
+		}
+		if codex || !strings.Contains(agent, "claude") {
+			add(filepath.Join(dir, "AGENTS.md"), "project")
 		}
 	}
-	if home != "" {
+	if home != "" && codex {
+		add(filepath.Join(home, ".codex", "AGENTS.md"), "user")
+	}
+	if home != "" && claude {
 		add(filepath.Join(home, ".claude", "CLAUDE.md"), "user")
 		for _, dir := range dirs {
 			dir = strings.TrimSpace(dir)

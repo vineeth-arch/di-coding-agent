@@ -39,7 +39,7 @@ export function OverviewActivity({ session, working, onOpenFile }: { session: Se
       ) : (
         <>
           <UsesSection title={overviewText.connectors} uses={connectors} />
-          <ContextFilesSection context={data.context_files ?? []} read={data.files_read ?? []} onOpen={onOpenFile} />
+          <ContextFilesSection context={data.context_files ?? []} read={data.files_read ?? []} onOpen={onOpenFile} canOpen={insideRoots(session)} />
           <UsesSection title={overviewText.skills} uses={skills} />
           <ToolsSection uses={data.tools ?? []} />
           <PlansSection plans={plans} compacted={data.plans_compacted} />
@@ -218,22 +218,34 @@ function FileRow({ path, tag, count, onOpen }: { path: string; tag?: string; cou
   )
 }
 
-function ContextFilesSection({ context, read, onOpen }: { context: SessionContextFile[]; read: SessionActivityFile[]; onOpen?: (path: string) => void }) {
+// Backend caps files_read at this many entries (threads.maxFilesRead).
+const MAX_FILES_READ = 200
+
+// The file reader only serves paths inside the session's working dirs; other rows stay plain text.
+function insideRoots(session: Session): (path: string) => boolean {
+  const ref = session.runtime_ref
+  const roots = [ref?.cwd, ...(ref?.additional_directories ?? []).map((d) => d.cwd)]
+    .filter((r): r is string => Boolean(r))
+    .map((r) => (r.endsWith('/') ? r : `${r}/`))
+  return (path) => roots.some((root) => path.startsWith(root))
+}
+
+function ContextFilesSection({ context, read, onOpen, canOpen }: { context: SessionContextFile[]; read: SessionActivityFile[]; onOpen?: (path: string) => void; canOpen: (path: string) => boolean }) {
   const [open, toggle] = useToggle(true)
   return (
     <OverviewDisclosureSection title={overviewText.contextFiles} meta={context.length} open={open} onToggle={toggle}>
       {context.length ? (
         <ul className="mt-2 flex flex-col">
-          {context.map((f) => <FileRow key={f.path} path={f.path} tag={overviewText.auto} onOpen={onOpen} />)}
+          {context.map((f) => <FileRow key={f.path} path={f.path} tag={overviewText.auto} onOpen={canOpen(f.path) ? onOpen : undefined} />)}
         </ul>
       ) : null}
       <div className="mt-2 flex items-center justify-between gap-2 text-[12px] font-medium text-ink-3">
         <span>{overviewText.filesRead}</span>
-        <span className="font-mono tabular-nums">{read.length}</span>
+        <span className="tabular-nums">{read.length >= MAX_FILES_READ ? `${MAX_FILES_READ}+` : read.length}</span>
       </div>
       {read.length ? (
         <ul className="mt-1 flex flex-col">
-          {read.map((f) => <FileRow key={f.path} path={f.path} count={f.count} onOpen={onOpen} />)}
+          {read.map((f) => <FileRow key={f.path} path={f.path} count={f.count} onOpen={canOpen(f.path) ? onOpen : undefined} />)}
         </ul>
       ) : (
         <p className="mt-1 text-[12px] text-ink-3">{overviewText.none}</p>

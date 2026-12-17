@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Brain, ChevronRight, FileText, Folder, GitBranch, ListTree } from 'lucide-react'
@@ -41,10 +41,10 @@ function Row({ icon, label, hint, title, onClick, chevron }: {
 const Divider = () => <div role="separator" className="my-1 h-px bg-border" />
 const Heading = ({ children }: { children: ReactNode }) => <div className="px-2 pb-0.5 pt-1 text-[11px] font-medium uppercase tracking-wide text-ink-3">{children}</div>
 
-export function EnvironmentPopover({ session, messages, events, onOpenDiff, onAddTab, onOpenFile }: {
+export function EnvironmentPopover({ session, transcript, onOpenDiff, onAddTab, onOpenFile }: {
   session: Session
-  messages?: ChatMessage[]
-  events?: SessionEvent[]
+  // Read from a ref so streaming updates don't rebuild the titlebar; outputs are computed when the popover opens.
+  transcript?: RefObject<{ messages?: ChatMessage[]; events?: SessionEvent[] }>
   onOpenDiff: (repo: string) => void
   onAddTab: (tab: NewSidePanelTab) => void
   onOpenFile: (file: FileReference) => void
@@ -57,9 +57,10 @@ export function EnvironmentPopover({ session, messages, events, onOpenDiff, onAd
   const cloud = isCloudApiSession() || session.backend === 'cloud'
   const cwd = session.runtime_ref?.cwd
   const local = open && !cloud && Boolean(cwd)
+  const { messages, events } = transcript?.current ?? {}
   const hasOutputs = Boolean(messages && events)
 
-  const activity = useQuery({ ...sessionActivityQuery(session.id), enabled: open, refetchInterval: false })
+  const activity = useQuery({ ...sessionActivityQuery(session.id), enabled: open && !cloud, refetchInterval: false })
   const servers = useQuery({ ...mcpServersQuery, enabled: open, refetchInterval: false })
   const repo = useQuery({ ...sessionRepoQuery(session.id), enabled: local, refetchInterval: false })
   const branch = repo.data?.branch || undefined
@@ -67,7 +68,8 @@ export function EnvironmentPopover({ session, messages, events, onOpenDiff, onAd
   const apps = useQuery({ ...appsQuery({ scope: 'mine', sourceThreadId: session.id }), enabled: open && hasOutputs })
   const panelItems = useMemo(
     () => open && messages && events ? threadPanelItems({ session, messages, events, apps: apps.data }) : [],
-    [open, session, messages, events, apps.data],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot taken on open, by design
+    [open, session, apps.data],
   )
 
   const model = environmentRows({
