@@ -153,7 +153,7 @@ test('CloudGitHubPluginSection shows a clean sign-in prompt instead of a red err
     },
   })
 
-  expect(html).toContain('Sign in to Jaz Cloud')
+  expect(html).toContain('Sign in to Cloud')
   expect(html).toContain('Example Systems')
   expect(html).toContain('Sign in')
   expect(html).not.toContain('role="alert"')

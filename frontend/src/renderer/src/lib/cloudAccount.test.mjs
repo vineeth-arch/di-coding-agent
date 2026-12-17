@@ -5,6 +5,7 @@ import { build } from 'bun'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 
+import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 const bundle = await build({
   entrypoints: ['cloud-account-fixture'],
   target: 'browser',
@@ -104,7 +105,7 @@ async function fixture({
       return snapshot
     },
     async local() {
-      return { url: 'http://127.0.0.1:5299', token: 'local-bearer', remembered: false }
+      return { url: LOCAL_BACKEND_URL, token: 'local-bearer', remembered: false }
     },
   }
   replace('window', {
@@ -124,12 +125,12 @@ async function fixture({
       openedExternal.push(String(target))
     },
     jaz: {
-      apiBaseUrl: 'http://127.0.0.1:5299',
+      apiBaseUrl: LOCAL_BACKEND_URL,
       cloudUrl,
       localEnabled,
       windowKind: 'main',
       connectionSession: session,
-      startLocalBackend: async () => ({ ok: true, url: 'http://127.0.0.1:5299', key: 'local-key' }),
+      startLocalBackend: async () => ({ ok: true, url: LOCAL_BACKEND_URL, key: 'local-key' }),
       beginOidcSignIn: async () => {
         oidcBeginCalls += 1
         return { redirectUri: 'http://127.0.0.1:45555/auth/callback' }
@@ -159,7 +160,7 @@ async function fixture({
   replace('clearTimeout', () => {})
   replace('fetch', async (url, init) => {
     const target = new URL(String(url))
-    if (target.origin === 'http://127.0.0.1:5299') {
+    if (target.origin === LOCAL_BACKEND_URL) {
       if (target.pathname === '/.well-known/jaz-server') {
         return Response.json({ ok: true, mode: 'local', auth: 'none', capabilities: { session_file_read: true } })
       }
@@ -289,7 +290,7 @@ test('Desktop Cloud OIDC hands PKCE code to local Go backend /v1/cloud/connect w
     },
   })
 
-  expect(f.mod.useConnection()).toMatchObject({ status: 'connected', url: 'http://127.0.0.1:5299', mode: 'local' })
+  expect(f.mod.useConnection()).toMatchObject({ status: 'connected', url: LOCAL_BACKEND_URL, mode: 'local' })
   expect(f.mod.currentCloudAccount()).toMatchObject({ status: 'disconnected', activeWorkspaceId: 'local', workspaces: [] })
 
   expect(await f.mod.attachCloudSignIn(cloudUrl)).toBeNull()
@@ -662,7 +663,7 @@ test('Cloud-only primary Cloud mode exposes connected primary workspace and NEVE
   expect(f.mod.useCloudSession().activeWorkspaceId).not.toBe('local')
 
   // Connecting to local loopback is blocked in cloud-only builds.
-  expect(await f.mod.connectRemote('http://127.0.0.1:5299')).toContain('disabled')
+  expect(await f.mod.connectRemote(LOCAL_BACKEND_URL)).toContain('disabled')
 
   // Connecting to primary Cloud populates workspaces and activeWorkspaceId.
   expect(await f.mod.connectRemote(`${cloudUrl}#token=cloud-tok`)).toBeNull()
