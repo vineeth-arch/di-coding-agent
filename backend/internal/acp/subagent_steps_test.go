@@ -148,3 +148,37 @@ func TestMergeProviderSubagentKeepsSteps(t *testing.T) {
 		t.Fatalf("got %#v", got)
 	}
 }
+
+func TestSubagentTodoWriteBecomesItsPlan(t *testing.T) {
+	job := &jobState{Job: Job{ACPAgent: AgentClaude}}
+	claudeToolCall(t, job, "agent", "Task", "Agent", "", nil)
+	job.toolCallSubagent("agent", map[string]any{}, "", map[string]any{"prompt": "do it"})
+	job.toolCallSubagent("agent", claudeSubagentRecord("sub", "do it"), "", nil)
+	todos := func(second string) map[string]any {
+		return map[string]any{"todos": []any{
+			map[string]any{"content": "Read files", "status": "completed"},
+			map[string]any{"content": "Write fix", "status": second},
+		}}
+	}
+	planOf := func(u providerSubagentUpdate) []protocol.PlanEntry {
+		for _, s := range u.subagents {
+			if s.ID == "sub" && len(s.Plan) > 0 {
+				return s.Plan
+			}
+		}
+		return nil
+	}
+	first := claudeToolCall(t, job, "todo1", "Update todos", "TodoWrite", "agent", todos("in_progress"))
+	if p := planOf(first); len(p) != 2 || p[1].Status != "in_progress" {
+		t.Fatalf("first plan = %#v", first.subagents)
+	}
+	// A later report of the same call carries only the new input, no parent or tool name.
+	later := job.toolCallSubagent("todo1", map[string]any{}, "", todos("completed"))
+	if p := planOf(later); len(p) != 2 || p[1].Status != "completed" || !later.consume {
+		t.Fatalf("updated plan = %#v", later)
+	}
+	// Other tools never produce a plan.
+	if p := planOf(claudeToolCall(t, job, "r1", "Read", "Read", "agent", todos("pending"))); p != nil {
+		t.Fatalf("Read produced plan %#v", p)
+	}
+}

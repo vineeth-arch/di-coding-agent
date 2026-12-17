@@ -79,7 +79,61 @@ func (j *jobState) toolCallSubagent(id acpschema.ToolCallID, meta map[string]any
 			}
 		}
 	}
+	if nested {
+		if event, ok := j.subagentSteps.notePlan(j.ACPAgent, string(id), parent, toolName, rawInput); ok {
+			subagents = append(subagents, event)
+		}
+	}
 	return providerSubagentUpdate{subagents: subagents, consume: nested}
+}
+
+// notePlan turns a subagent's own TodoWrite or *__plan call into its Plan.
+// Only a call's first report names its tool and parent, so both are kept by id;
+// later reports carry the updated input and replace the plan.
+func (t *subagentStepTracker) notePlan(agent, toolID, parent, toolName string, rawInput map[string]any) (sessionevents.ProviderSubagentEvent, bool) {
+	if t.nestedParent == nil {
+		t.nestedParent = make(map[string]string)
+		t.nestedTool = make(map[string]string)
+	}
+	if parent != "" {
+		t.nestedParent[toolID] = parent
+	}
+	if toolName != "" {
+		t.nestedTool[toolID] = toolName
+	}
+	name := t.nestedTool[toolID]
+	if name != "TodoWrite" && !strings.HasSuffix(name, "__plan") {
+		return sessionevents.ProviderSubagentEvent{}, false
+	}
+	subagentID, ok := t.agentSubagent[t.nestedParent[toolID]]
+	if !ok {
+		return sessionevents.ProviderSubagentEvent{}, false
+	}
+	plan := planFromToolInput(rawInput)
+	if len(plan) == 0 {
+		return sessionevents.ProviderSubagentEvent{}, false
+	}
+	return sessionevents.ProviderSubagentEvent{Provider: CanonicalAgentName(agent), ID: subagentID, Plan: plan}, true
+}
+
+// planFromToolInput reads TodoWrite's todos[{content,status}] or a plan tool's
+// steps[{text,status}].
+func planFromToolInput(rawInput map[string]any) []sessionevents.PlanEntry {
+	var out []sessionevents.PlanEntry
+	read := func(key, textKey string) {
+		items, _ := rawInput[key].([]any)
+		for _, item := range items {
+			m, _ := mapValue(item)
+			text := strings.TrimSpace(stringValue(m[textKey]))
+			if text == "" {
+				continue
+			}
+			out = append(out, sessionevents.PlanEntry{Content: text, Status: strings.TrimSpace(stringValue(m["status"]))})
+		}
+	}
+	read("todos", "content")
+	read("steps", "text")
+	return out
 }
 
 func (j *jobState) noteSubagentPrompts(subagents []sessionevents.ProviderSubagentEvent) {
@@ -106,6 +160,8 @@ type subagentStepTracker struct {
 	agentSubagent map[string]string // Agent toolCallId -> subagent id
 	steps         map[string]int
 	recent        map[string][]string
+	nestedParent  map[string]string // subagent's own tool call id -> parent Agent call id
+	nestedTool    map[string]string // subagent's own tool call id -> tool name
 }
 
 func (t *subagentStepTracker) markAgentCall(toolCallID string) {

@@ -14,6 +14,7 @@ import { formatModelLabel } from '@/lib/modelSuggestion'
 import type { ProviderSubagentStatus } from '@/lib/api/types'
 import { looksLikeOpaqueToolID, type ProviderSubagentView, subagentStatus } from '@/lib/providerSubagents'
 import type { SpawnedThreadView } from '@/lib/spawnedThreads'
+import { entriesProgress, type PlanProgress, useThreadProgress } from '@/lib/threadProgress'
 import {
   avatarColor,
   avatarPixels,
@@ -136,9 +137,11 @@ function ThreadsSection({ threads }: { threads: SpawnedThreadView[] }) {
 }
 
 function ThreadRow({ thread }: { thread: SpawnedThreadView }) {
-  const status = THREAD_STATUS[threadStatus(thread.state)]
+  const state = threadStatus(thread.state)
+  const status = THREAD_STATUS[state]
   const title = firstText(thread.title, thread.slug) || 'Thread'
   const detail = threadDetail(thread)
+  const progress = useThreadProgress(thread.id, state === 'running')
   return (
     <li className="min-w-0 rounded-md">
       <Link
@@ -154,6 +157,7 @@ function ThreadRow({ thread }: { thread: SpawnedThreadView }) {
           trailing={<ChevronRight size={13} className="shrink-0 text-ink-3" aria-hidden />}
         />
       </Link>
+      {progress ? <PlanBar progress={progress} className="mb-1.5 px-2 pl-9" /> : null}
     </li>
   )
 }
@@ -232,7 +236,13 @@ function SubagentsSection({ subagents }: { subagents: ProviderSubagentView[] }) 
         <StatCard label="Steps" value={String(totalSteps(subagents))} />
         <StatCard label="Time" value={wall === null ? '–' : formatElapsed(wall)} />
       </div>
-      <OverallProgress states={subagents.map(subagentStatus)} />
+      <OverallProgress
+        states={subagents.map(subagentStatus)}
+        fractions={subagents.map((s) => {
+          const p = entriesProgress(s.plan)
+          return p ? p.done / p.total : undefined
+        })}
+      />
       {groups.running.length ? (
         <OverviewDisclosureSection
           title="Running"
@@ -317,6 +327,8 @@ function SubagentCard({ subagent, now }: { subagent: ProviderSubagentView; now: 
   const last = recent.at(-1)
   const previous = recent.slice(-4, -1).reverse()
   const omitted = stepsOmitted(subagent)
+  const progress = entriesProgress(subagent.plan)
+  const [planOpen, setPlanOpen] = useState(false)
   return (
     <li className={`min-w-0 rounded-xl border bg-surface px-3 py-2.5 ${running ? 'border-ok/40' : 'border-border/60'}`}>
       <div className="flex items-start gap-2.5">
@@ -366,7 +378,44 @@ function SubagentCard({ subagent, now }: { subagent: ProviderSubagentView; now: 
           <p className="line-clamp-2 text-ink-3">{subagentSummary(subagent.summary) ?? status.label}</p>
         )}
       </div>
-      <StageTrack state={state} steps={steps || recent.length} />
+      {progress && running ? (
+        <PlanBar progress={progress} className="mt-2" />
+      ) : (
+        <StageTrack state={state} steps={steps || recent.length} />
+      )}
+      {subagent.plan?.length ? (
+        <div className="mt-2">
+          <button
+            type="button"
+            aria-expanded={planOpen}
+            onClick={() => setPlanOpen((value) => !value)}
+            className="flex cursor-pointer items-center gap-1 rounded-md text-[11px] text-ink-3 hover:text-ink-2"
+          >
+            <ChevronRight size={12} className={`transition-transform duration-150 ${planOpen ? 'rotate-90' : ''}`} aria-hidden />
+            Plan · {progress?.done}/{progress?.total}
+          </button>
+          {planOpen ? (
+            <ul className="mt-1 flex max-h-48 flex-col gap-0.5 overflow-y-auto text-[11px]">
+              {subagent.plan.map((entry, index) => {
+                const done = /^(completed|done)$/i.test(entry.status ?? '')
+                const active = /in_progress/i.test(entry.status ?? '')
+                return (
+                  <li key={`${index}-${entry.content}`} className="flex min-w-0 items-center gap-1.5" title={entry.content}>
+                    {done ? (
+                      <CheckCircle2 size={11} className="shrink-0 text-ok" aria-hidden />
+                    ) : active ? (
+                      <LoaderCircle size={11} className={`shrink-0 text-primary ${reduceMotion ? '' : 'animate-spin'}`} aria-hidden />
+                    ) : (
+                      <span className="mx-[2px] size-[7px] shrink-0 rounded-full border border-ink-3/60" aria-hidden />
+                    )}
+                    <span className={`truncate ${done ? 'text-ink-3 line-through' : active ? 'text-ink' : 'text-ink-2'}`}>{entry.content}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       {recent.length ? (
         <div className="mt-2">
           <button
@@ -434,7 +483,17 @@ const SEGMENT_CLASS: Record<ProviderSubagentStatus, string> = {
   cancelled: 'bg-ink-3/50',
 }
 
-export function OverallProgress({ states, className = '' }: { states: ProviderSubagentStatus[]; className?: string }) {
+// `fractions` (per run, same order as `states`) lets a running run count the
+// share of its plan that is done, so 50% means half the work, not half the runs.
+export function OverallProgress({
+  states,
+  fractions = [],
+  className = '',
+}: {
+  states: ProviderSubagentStatus[]
+  fractions?: Array<number | undefined>
+  className?: string
+}) {
   const reduceMotion = useReducedMotion()
   const total = states.length
   if (total === 0) return null
@@ -443,7 +502,8 @@ export function OverallProgress({ states, className = '' }: { states: ProviderSu
   const running = count('running')
   const failed = count('failed')
   const ended = total - running
-  const pct = Math.round((ended / total) * 100)
+  const work = states.reduce((sum, s, i) => sum + (s === 'running' ? (fractions[i] ?? 0) : 1), 0)
+  const pct = Math.round((work / total) * 100)
   const order: ProviderSubagentStatus[] = ['completed', 'failed', 'cancelled', 'running']
   const label = running
     ? `${ended} of ${total} finished · ${running} working`
@@ -475,6 +535,32 @@ export function OverallProgress({ states, className = '' }: { states: ProviderSu
             )),
         )}
       </div>
+    </div>
+  )
+}
+
+// A run with a plan: a bar filled to its done share, labelled with the step it
+// is on.
+export function PlanBar({ progress, className = '' }: { progress: PlanProgress; className?: string }) {
+  const pct = Math.round((Math.min(progress.done / progress.total, 1)) * 100)
+  return (
+    <div className={`flex flex-col gap-1 ${className}`}>
+      <div
+        className="h-1 overflow-hidden rounded-full bg-surface-2"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={progress.total}
+        aria-valuenow={progress.done}
+        aria-label={`${progress.done} of ${progress.total} steps done`}
+      >
+        <div className="h-full rounded-full bg-ok transition-[width] duration-500" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="flex min-w-0 gap-1.5 text-[10px] tabular-nums text-ink-3">
+        <span className="shrink-0 text-ink-2">
+          {progress.done}/{progress.total}
+        </span>
+        {progress.current ? <span className="min-w-0 truncate" title={progress.current}>{progress.current}</span> : null}
+      </p>
     </div>
   )
 }

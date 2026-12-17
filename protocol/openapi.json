@@ -2044,6 +2044,12 @@
           "parent_id": {
             "type": "string"
           },
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/PlanEntry"
+            },
+            "type": "array"
+          },
           "prompt": {
             "type": "string"
           },

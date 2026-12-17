@@ -241,6 +241,9 @@ func MergeProviderSubagentEvent(prev, next ProviderSubagentEvent) ProviderSubage
 	if len(next.RecentSteps) == 0 {
 		next.RecentSteps = prev.RecentSteps
 	}
+	if len(next.Plan) == 0 {
+		next.Plan = prev.Plan
+	}
 	if next.ReasoningEffort == "" {
 		next.ReasoningEffort = prev.ReasoningEffort
 	}

@@ -577,6 +577,7 @@ export type ProviderSubagentEvent = {
   model?: string
   name?: string
   parent_id?: string
+  plan?: Array<PlanEntry>
   prompt?: string
   provider?: string
   reasoning_effort?: string

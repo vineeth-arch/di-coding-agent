@@ -126,6 +126,9 @@ type ProviderSubagentEvent struct {
 	// titles, oldest first, capped at MaxSubagentSteps. Zero/empty reports no change.
 	Steps       int      `json:"steps,omitempty"`
 	RecentSteps []string `json:"recent_steps,omitempty"`
+	// Plan is the subagent's latest own todo list or plan, when it keeps one.
+	// Empty reports no change.
+	Plan []PlanEntry `json:"plan,omitempty"`
 }
 
 // MaxSubagentSteps caps ProviderSubagentEvent.RecentSteps.

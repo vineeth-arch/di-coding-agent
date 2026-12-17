@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { Archive, Circle, Cloud, CornerDownRight, Folder, FolderMinus, Pencil, Pin, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { SessionHoverDetails } from '@/components/sidebar/SessionHoverDetails'
 import { ActiveRowHighlight } from '@/components/sidebar/SidebarScroll'
 import { Button } from '@/components/ui/Button'
@@ -22,6 +22,7 @@ import {
 import type { Session } from '@/lib/api/types'
 import { useIsCloudViewer } from '@/lib/cloudSession'
 import { useContextMenuTrigger } from '@/lib/hooks/useContextMenuTrigger'
+import { progressTitle, useThreadProgress } from '@/lib/threadProgress'
 import { invalidateSessionLists } from '@/lib/query/invalidate'
 import { RuntimeBadge } from './RuntimeBadge'
 import { canMark, MarkBadge, markLabel, SESSION_MARKS, type SessionMark, useSessionMark, useSetSessionMark } from './sessionMarks'
@@ -61,18 +62,50 @@ export function stateDot(session: Pick<Session, 'status' | 'unread' | 'error'>):
   return null
 }
 
-// A thread's state in its slot: a working matrix while it runs, a dot
-// otherwise.
-export function StateMark({ session, className }: { session: Pick<Session, 'status' | 'unread' | 'error' | 'updated_at'>; className: string }) {
+// A thread's state in its slot: a working matrix while it runs (ringed by its
+// plan's progress once it has one), a dot otherwise.
+export function StateMark({ session, className }: { session: Pick<Session, 'id' | 'status' | 'unread' | 'error' | 'updated_at'>; className: string }) {
   const state = stateDot(session)
+  const running = session.status === 'running'
+  const progress = useThreadProgress(session.id, running)
   if (!state) return null
+  const title = progress ? `${state.title} · ${progressTitle(progress)}` : state.title
   return (
-    <span role="img" title={state.title} aria-label={state.title} className={className}>
-      {session.status === 'running' ? (
+    <span role="img" title={title} aria-label={title} className={className}>
+      {running && progress ? (
+        <ProgressRing done={progress.done} total={progress.total}>
+          <WorkingMatrix size={8} pattern="ripple" step={session.updated_at} />
+        </ProgressRing>
+      ) : running ? (
         <WorkingMatrix size={12} pattern="ripple" step={session.updated_at} />
       ) : (
         <span className={`size-1.5 rounded-full ${state.className}`} />
       )}
+    </span>
+  )
+}
+
+// Share of the thread's plan that is done, drawn round the working mark.
+export function ProgressRing({ done, total, children }: { done: number; total: number; children?: ReactNode }) {
+  const r = 7
+  const c = 2 * Math.PI * r
+  return (
+    <span className="relative grid size-4 place-items-center">
+      <svg viewBox="0 0 16 16" className="absolute inset-0 -rotate-90" aria-hidden>
+        <circle cx="8" cy="8" r={r} fill="none" strokeWidth="1.5" className="stroke-surface-2" />
+        <circle
+          cx="8"
+          cy="8"
+          r={r}
+          fill="none"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - Math.min(done / total, 1))}
+          className="stroke-ok transition-[stroke-dashoffset] duration-500"
+        />
+      </svg>
+      {children}
     </span>
   )
 }
