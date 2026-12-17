@@ -235,6 +235,12 @@ func MergeProviderSubagentEvent(prev, next ProviderSubagentEvent) ProviderSubage
 	if next.Model == "" {
 		next.Model = prev.Model
 	}
+	if next.Steps == 0 {
+		next.Steps = prev.Steps
+	}
+	if len(next.RecentSteps) == 0 {
+		next.RecentSteps = prev.RecentSteps
+	}
 	if next.ReasoningEffort == "" {
 		next.ReasoningEffort = prev.ReasoningEffort
 	}
