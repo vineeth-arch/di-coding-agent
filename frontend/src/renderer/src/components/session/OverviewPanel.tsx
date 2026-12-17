@@ -29,16 +29,16 @@ import { writeClipboard } from '@/lib/clipboard'
 import type { ProviderSubagentView } from '@/lib/providerSubagents'
 import type { SendMessageHandler } from '@/lib/sendMessage'
 import type { SpawnedThreadView } from '@/lib/spawnedThreads'
-import { taskStepState, type TaskSurface } from '@/lib/taskSurface'
+import { taskStepState, type TaskStepState, type TaskSurface } from '@/lib/taskSurface'
 import { modalDialogOpen } from '@/lib/dom/modal'
 import { useWindowEvent } from '@/lib/hooks/useWindowEvent'
 import { keys } from '@/lib/query/keys'
 import { SidePanelShell } from './SidePanelShell'
 import { encodeMention } from './mentionCodec'
 import { OverviewDisclosureSection, OverviewRuns, SectionHeader } from './OverviewRuns'
-import { TaskStepIcon } from './TaskStepIcon'
 import { CloudGitSection } from './CloudGitSection'
 import { OverviewActivity } from './OverviewActivity'
+import { countOf } from './overviewCopy'
 import { useRepoActions } from './useRepoActions'
 import { RepoStatus } from './RepoStatus'
 
@@ -65,22 +65,24 @@ export function OverviewPanel({
   const repo = useRepoActions(session)
   const showGit = !isCloudSession && Boolean(repo.cwd && (repo.info?.git || repo.info?.worktree_missing || repo.error))
   return (
-    <SidePanelShell scroll className="gap-6 px-4 py-4">
-      <OverviewRuns threads={spawnedThreads} subagents={subagents} />
+    <SidePanelShell scroll className="gap-2 px-4 py-4">
       {progress ? <ProgressSection progress={progress} working={working} /> : null}
+      <OverviewRuns threads={spawnedThreads} subagents={subagents} />
       <OverviewActivity session={session} working={working} />
-      {isCloudSession ? (
-        <CloudGitSection session={session} onOpenDiff={onOpenDiff} />
-      ) : showGit ? (
-        <GitSection repo={repo} queueAction={queue?.actionHandler} />
-      ) : null}
-      <ManageSection
-        session={session}
-        repo={repo}
-        working={working}
-        onSend={onSend}
-        queue={queue}
-      />
+      <div className="mt-4 flex flex-col gap-6">
+        {isCloudSession ? (
+          <CloudGitSection session={session} onOpenDiff={onOpenDiff} />
+        ) : showGit ? (
+          <GitSection repo={repo} queueAction={queue?.actionHandler} />
+        ) : null}
+        <ManageSection
+          session={session}
+          repo={repo}
+          working={working}
+          onSend={onSend}
+          queue={queue}
+        />
+      </div>
     </SidePanelShell>
   )
 }
@@ -190,7 +192,7 @@ function ProgressSection({ progress, working }: { progress: TaskSurface; working
   return (
     <OverviewDisclosureSection
       title={progress.title}
-      meta={showSteps ? `${completedCount}/${entries.length}` : undefined}
+      meta={showSteps ? countOf(completedCount, entries.length) : undefined}
       open={open}
       onToggle={() => setOpen((value) => !value)}
     >
@@ -205,10 +207,12 @@ function ProgressSection({ progress, working }: { progress: TaskSurface; working
               >
                 {showSteps ? (
                   <span className="mt-[2px] shrink-0" title={state}>
-                    <TaskStepIcon state={state ?? 'pending'} animate={working} />
+                    <StepMark state={state ?? 'pending'} animate={working} />
                   </span>
                 ) : null}
-                <span className={`min-w-0 flex-1 ${state === 'completed' ? 'opacity-50' : ''}`}>
+                <span
+                  className={`min-w-0 flex-1 ${state === 'completed' ? 'text-ink-3 line-through' : ''} ${state === 'active' ? 'text-ink' : ''}`}
+                >
                   {entry.content}
                 </span>
               </li>
@@ -219,6 +223,24 @@ function ProgressSection({ progress, working }: { progress: TaskSurface; working
         <p className="mt-2.5 text-[12px] italic text-ink-3">(no steps provided)</p>
       )}
     </OverviewDisclosureSection>
+  )
+}
+
+// Done = green check, active = filled accent dot (pulses while working), pending = hollow ring.
+function StepMark({ state, animate }: { state: TaskStepState; animate: boolean }) {
+  const reduceMotion = useReducedMotion()
+  if (state === 'completed') return <Check size={14} className="text-ok" strokeWidth={2.5} aria-hidden />
+  if (state === 'active') {
+    return (
+      <span className="grid size-[14px] place-items-center" aria-hidden>
+        <span className={`size-2 rounded-full bg-primary ${animate && !reduceMotion ? 'animate-pulse' : ''}`} />
+      </span>
+    )
+  }
+  return (
+    <span className="grid size-[14px] place-items-center" aria-hidden>
+      <span className="size-2.5 rounded-full border border-ink-3" />
+    </span>
   )
 }
 

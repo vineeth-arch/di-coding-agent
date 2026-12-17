@@ -3,13 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Copy, Download } from 'lucide-react'
 import { isCloudApiSession } from '@/lib/api/client'
 import { fetchDIHandoffMarkdown } from '@/lib/api/dicoding'
-import { fetchSessionMarkdown, sessionActivityQuery, type SessionActivityPlan, type SessionActivityUse } from '@/lib/api/sessions'
+import { fetchSessionMarkdown, sessionActivityQuery, type SessionActivityFile, type SessionActivityPlan, type SessionActivityUse, type SessionContextFile } from '@/lib/api/sessions'
 import type { Session } from '@/lib/api/types'
 import { useRefetchAfterWork } from '@/lib/hooks/useRefetchAfterWork'
 import { useToast } from '@/components/ui/toast'
 import { MessageMarkdown } from '@/components/session/MessageMarkdown'
 import { OverviewDisclosureSection } from '@/components/session/OverviewRuns'
-import { copyText, saveMarkdown } from '@/components/session/overviewCopy'
+import { copyText, overviewText, saveMarkdown, splitPath, splitPlugins } from '@/components/session/overviewCopy'
 
 const TOOL_LIMIT = 12
 const PREVIEW_LINES = 200
@@ -27,20 +27,25 @@ export function OverviewActivity({ session, working }: { session: Session; worki
   const { data, error, isPending, refetch } = useQuery({ ...sessionActivityQuery(session.id), enabled: !cloud })
   useRefetchAfterWork(working, refetch)
   if (cloud) return null
-  const plans = data ? [...data.plans].sort((a, b) => b.created_at.localeCompare(a.created_at)) : []
+  const plans = data ? [...(data.plans ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at)) : []
+  const { connectors, skills } = splitPlugins(data?.plugins)
   // Handoff never waits on activity: when a thread is broken, activity may be too.
   return (
     <>
-      <HandoffSection session={session} working={working} stopped={data?.stopped_reason} plan={plans[0]?.markdown} />
       {isPending || error || !data ? (
-        <p className={muted}>{error ? 'Couldn’t load activity.' : 'Loading…'}</p>
+        <p className="rounded-xl border border-border/60 bg-surface px-4 py-3 text-[12px] text-ink-3">
+          {error ? overviewText.activityError : overviewText.loading}
+        </p>
       ) : (
         <>
+          <UsesSection title={overviewText.connectors} uses={connectors} />
+          <ContextFilesSection context={data.context_files ?? []} read={data.files_read ?? []} />
+          <UsesSection title={overviewText.skills} uses={skills} />
+          <ToolsSection uses={data.tools ?? []} />
           <PlansSection plans={plans} compacted={data.plans_compacted} />
-          <PluginsSection uses={data.plugins} />
-          <ToolsSection uses={data.tools} />
         </>
       )}
+      <HandoffSection session={session} working={working} stopped={data?.stopped_reason} plan={plans[0]?.markdown} />
     </>
   )
 }
@@ -168,22 +173,60 @@ function PlanRow({ plan }: { plan: Plan }) {
   )
 }
 
-function PluginsSection({ uses }: { uses: SessionActivityUse[] }) {
-  const [open, toggle] = useToggle()
+function UsesSection({ title, uses }: { title: string; uses: SessionActivityUse[] }) {
+  const [open, toggle] = useToggle(true)
   return (
-    <OverviewDisclosureSection title="Plugins & skills" meta={uses.length || undefined} open={open} onToggle={toggle}>
+    <OverviewDisclosureSection title={title} meta={uses.length} open={open} onToggle={toggle}>
       {uses.length ? (
-        <ul className="mt-2 flex flex-wrap gap-1.5">
+        <ul className="mt-2 flex flex-col">
           {uses.map((u) => (
-            <li key={`${u.kind}:${u.name}`} className="inline-flex max-w-full items-center gap-1.5 rounded-control border border-border px-2 py-0.5 text-[12px] text-ink-2">
-              <span className="truncate">{u.name}</span>
-              <span className="font-mono tabular-nums text-ink-3">×{u.count}</span>
-              {u.kind !== 'tool' ? <span className="text-[10px] tracking-wide text-ink-3 uppercase">{u.kind === 'mcp' ? 'MCP' : 'skill'}</span> : null}
+            <li key={u.name} className="flex min-h-7 items-center justify-between gap-2 text-[13px]">
+              <span className="min-w-0 truncate text-ink-2">{u.name}</span>
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-3">{u.count}</span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className={muted}>None used</p>
+        <p className={muted}>{overviewText.none}</p>
+      )}
+    </OverviewDisclosureSection>
+  )
+}
+
+function FileRow({ path, tag, count }: { path: string; tag?: string; count?: number }) {
+  const { base, dir } = splitPath(path)
+  return (
+    <li title={path} className="flex min-h-7 items-baseline gap-2 text-[13px]">
+      <span className="min-w-0 truncate text-ink-2">
+        {base}
+        {dir ? <span className="ml-2 text-[11px] text-ink-3">{dir}</span> : null}
+      </span>
+      {tag ? <span className="ml-auto shrink-0 text-[11px] text-primary">{tag}</span> : null}
+      {count != null ? <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-ink-3">{count}</span> : null}
+    </li>
+  )
+}
+
+// No file-open handler reaches the Overview panel, so rows are plain text with the full path on hover.
+function ContextFilesSection({ context, read }: { context: SessionContextFile[]; read: SessionActivityFile[] }) {
+  const [open, toggle] = useToggle(true)
+  return (
+    <OverviewDisclosureSection title={overviewText.contextFiles} meta={context.length} open={open} onToggle={toggle}>
+      {context.length ? (
+        <ul className="mt-2 flex flex-col">
+          {context.map((f) => <FileRow key={f.path} path={f.path} tag={overviewText.auto} />)}
+        </ul>
+      ) : null}
+      <div className="mt-2 flex items-center justify-between gap-2 text-[12px] font-medium text-ink-3">
+        <span>{overviewText.filesRead}</span>
+        <span className="font-mono tabular-nums">{read.length}</span>
+      </div>
+      {read.length ? (
+        <ul className="mt-1 flex flex-col">
+          {read.map((f) => <FileRow key={f.path} path={f.path} count={f.count} />)}
+        </ul>
+      ) : (
+        <p className="mt-1 text-[12px] text-ink-3">{overviewText.none}</p>
       )}
     </OverviewDisclosureSection>
   )
