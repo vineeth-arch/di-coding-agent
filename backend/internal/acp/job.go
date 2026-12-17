@@ -115,6 +115,7 @@ type jobState struct {
 	toolByID              map[string]sessionevents.ACPToolCall
 	pendingToolUpdateByID map[string]sessionevents.ACPToolCall
 	subagentToolIDs       map[string]struct{}
+	subagentSteps         subagentStepTracker
 	deferredToolIDs       map[string]struct{}
 	savedAssistantLen     int
 	usage                 usageAccumulator
