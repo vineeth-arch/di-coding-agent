@@ -27,16 +27,20 @@ export function OverviewActivity({ session, working }: { session: Session; worki
   const { data, error, isPending, refetch } = useQuery({ ...sessionActivityQuery(session.id), enabled: !cloud })
   useRefetchAfterWork(working, refetch)
   if (cloud) return null
-  if (isPending || error || !data) {
-    return <p className={muted}>{error ? 'Couldn’t load activity.' : 'Loading…'}</p>
-  }
-  const plans = [...data.plans].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const plans = data ? [...data.plans].sort((a, b) => b.created_at.localeCompare(a.created_at)) : []
+  // Handoff never waits on activity: when a thread is broken, activity may be too.
   return (
     <>
-      <HandoffSection session={session} working={working} stopped={data.stopped_reason} plan={plans[0]?.markdown} />
-      <PlansSection plans={plans} compacted={data.plans_compacted} />
-      <PluginsSection uses={data.plugins} />
-      <ToolsSection uses={data.tools} />
+      <HandoffSection session={session} working={working} stopped={data?.stopped_reason} plan={plans[0]?.markdown} />
+      {isPending || error || !data ? (
+        <p className={muted}>{error ? 'Couldn’t load activity.' : 'Loading…'}</p>
+      ) : (
+        <>
+          <PlansSection plans={plans} compacted={data.plans_compacted} />
+          <PluginsSection uses={data.plugins} />
+          <ToolsSection uses={data.tools} />
+        </>
+      )}
     </>
   )
 }
