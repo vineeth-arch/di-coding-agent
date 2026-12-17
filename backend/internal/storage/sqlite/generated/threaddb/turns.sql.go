@@ -125,6 +125,17 @@ func (q *Queries) ClaimTurn(ctx context.Context, arg ClaimTurnParams) (int64, er
 	return result.RowsAffected()
 }
 
+const clearTurnPlan = `-- name: ClearTurnPlan :exec
+UPDATE threads
+SET turn = json_remove(turn, '$.plan_requested')
+WHERE id = ?1 AND status = 'running' AND turn <> ''
+`
+
+func (q *Queries) ClearTurnPlan(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, clearTurnPlan, id)
+	return err
+}
+
 const deletePendingMessage = `-- name: DeletePendingMessage :exec
 DELETE FROM messages
 WHERE messages.thread_id = ?1 AND messages.seq = (

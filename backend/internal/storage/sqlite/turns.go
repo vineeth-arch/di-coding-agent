@@ -269,6 +269,14 @@ func (s *Store) SetTurnRetries(id string, retries int) error {
 	return err
 }
 
+// ClearTurnPlan drops Plan mode from the running turn once its plan is
+// approved, so a resumed turn implements instead of planning again.
+func (s *Store) ClearTurnPlan(id string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return threaddb.New(s.db).ClearTurnPlan(context.Background(), id)
+}
+
 func (s *Store) ClaimQueuedTurn(session storage.Session, prompt storage.QueuedMessage) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

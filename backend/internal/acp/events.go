@@ -144,6 +144,19 @@ func (m *Manager) AnswerInteractive(ctx context.Context, req InteractiveAnswer) 
 	// The agent owns the mode transition out of plan: Claude's ExitPlanMode
 	// approval makes the adapter switch modes and emit current_mode_update, and
 	// the next non-plan turn re-applies the baseline. Jaz does not second-guess it.
+	// It does drop Plan mode from the stored turn: otherwise a turn resumed after
+	// a restart or provider failure is re-sent with plan_requested, and the agent
+	// plans again and asks for approval again.
+	if option, _ := permissionOption(pending.request.Options, req.OptionID); pending.request.VaultRequest == nil && strings.HasPrefix(option.Kind, "allow") {
+		job.mu.Lock()
+		if job.turn != nil {
+			job.turn.planRequested = false
+		}
+		job.mu.Unlock()
+		if err := m.store.ClearTurnPlan(job.ID); err != nil {
+			m.log.Warn("clear plan after approval", "session", job.ID, "err", err)
+		}
+	}
 	resolved := pending.request
 	resolved.Status = "selected"
 	resolved.SelectedOptionID = req.OptionID

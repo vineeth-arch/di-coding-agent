@@ -65,6 +65,11 @@ SET turn = json_set(turn,
 WHERE id = sqlc.arg(id) AND status = 'running'
   AND json_array_length(NULLIF(turn, ''), '$.steers') > CAST(sqlc.arg(keep) AS INTEGER);
 
+-- name: ClearTurnPlan :exec
+UPDATE threads
+SET turn = json_remove(turn, '$.plan_requested')
+WHERE id = sqlc.arg(id) AND status = 'running' AND turn <> '';
+
 -- name: SetTurnRetries :execrows
 UPDATE threads
 SET turn = json_set(turn, '$.retries', CAST(sqlc.arg(retries) AS INTEGER))

@@ -65,6 +65,7 @@ type Store interface {
 	UpdateTurn(id string, update storage.TurnUpdate, messages ...storage.Message) error
 	KeepTurnSteers(id string, n int) error
 	SetTurnRetries(id string, retries int) error
+	ClearTurnPlan(id string) error
 	SetTurnPromptState(id, agentSessionID string, startedAt time.Time, state storage.PromptState) error
 	UpdateSessionModel(id, model, effort string) error
 	UpdateSessionStatus(id, status, errorMessage string, attentionAt time.Time) error

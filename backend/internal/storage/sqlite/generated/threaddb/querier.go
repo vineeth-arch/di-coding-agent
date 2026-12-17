@@ -18,6 +18,7 @@ type Querier interface {
 	ClaimQueuedTurn(ctx context.Context, arg ClaimQueuedTurnParams) (int64, error)
 	ClaimTurn(ctx context.Context, arg ClaimTurnParams) (int64, error)
 	ClearBackgroundWork(ctx context.Context) error
+	ClearTurnPlan(ctx context.Context, id string) error
 	CompleteSession(ctx context.Context, arg CompleteSessionParams) error
 	DeletePendingMessage(ctx context.Context, arg DeletePendingMessageParams) error
 	DeleteThread(ctx context.Context, id string) (int64, error)

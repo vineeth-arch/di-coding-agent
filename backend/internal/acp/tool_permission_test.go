@@ -251,3 +251,81 @@ func TestClaudeStylePlanExitPermissionPublishesRequest(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+
+// Approving the plan ends Plan mode for the turn, so resuming it after a
+// restart implements the plan instead of planning and asking again.
+func TestApprovedPlanClearsTurnPlanIntent(t *testing.T) {
+	for _, tc := range []struct {
+		option   string
+		wantPlan bool
+	}{{"default", false}, {"plan", true}} {
+		t.Run(tc.option, func(t *testing.T) {
+			store, err := jsonstore.New(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, err := store.CreateSession(storage.CreateSession{Slug: "plan-approve-" + tc.option, Runtime: storage.RuntimeACP})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.StartSessionTurn(session.ID, storage.Turn{ID: "turn", PlanRequested: true}); err != nil {
+				t.Fatal(err)
+			}
+			manager := NewManager(store, Config{}, nil)
+			manager.Events = sessionevents.New()
+			job := &jobState{Job: Job{ID: session.ID, ACPAgent: AgentClaude, ACPSession: "acp-session",
+				Modes: ModeState{CurrentModeID: "plan", PlanModeID: "plan"}}}
+			job.startStoredTurn(CompletionAsync, storage.Turn{ID: "turn", PlanRequested: true})
+			manager.jobsByID[session.ID] = job
+			manager.jobsByACP["acp-session"] = job
+			if _, rpcErr := manager.handleJSONRPC(context.Background(), jsonrpc.Request{
+				Method: acpschema.ClientMethodSessionUpdate,
+				Params: json.RawMessage(`{"sessionId":"acp-session","update":{"sessionUpdate":"tool_call","toolCallId":"exit","title":"Approve Plan","kind":"switch_mode","status":"pending","content":[]}}`),
+			}); rpcErr != nil {
+				t.Fatal(rpcErr)
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			sub := manager.Events.Subscribe(ctx, session.ID)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_, _ = manager.handleJSONRPC(ctx, jsonrpc.Request{
+					Method: acpschema.ClientMethodSessionRequestPermission,
+					Params: mustJSON(t, acpschema.RequestPermissionRequest{
+						SessionID: "acp-session",
+						Options: []acpschema.PermissionOption{
+							{OptionID: "default", Name: "Yes", Kind: acpschema.PermissionOptionKindAllowOnce},
+							{OptionID: "plan", Name: "No, keep planning", Kind: acpschema.PermissionOptionKindRejectOnce},
+						},
+						ToolCall: acpschema.ToolCallUpdate{ToolCallID: "exit", Title: "Approve Plan",
+							RawInput: mustJSON(t, map[string]string{"plan": "1. Do it."})},
+					}),
+				})
+			}()
+			var requestID string
+			for requestID == "" {
+				select {
+				case event := <-sub:
+					if event.Type == "permission_request" && event.Permission != nil {
+						requestID = event.Permission.ID
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			if err := manager.AnswerInteractive(ctx, InteractiveAnswer{Session: session.ID, RequestID: requestID, OptionID: tc.option}); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			loaded, err := store.LoadSession(session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if loaded.Turn == nil || loaded.Turn.PlanRequested != tc.wantPlan || job.turn.planRequested != tc.wantPlan {
+				t.Fatalf("plan intent after %q: stored=%#v job=%v, want %v", tc.option, loaded.Turn, job.turn.planRequested, tc.wantPlan)
+			}
+		})
+	}
+}

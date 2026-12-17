@@ -203,6 +203,17 @@ func (s *Store) SetTurnRetries(id string, retries int) error {
 	return s.saveSession(session)
 }
 
+func (s *Store) ClearTurnPlan(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, err := s.loadSessionByID(id)
+	if err != nil || session.Turn == nil || session.Status != storage.StatusRunning {
+		return err
+	}
+	session.Turn.PlanRequested = false
+	return s.saveSession(session)
+}
+
 func (s *Store) FinishSessionTurn(id, status, errorMessage string, at time.Time, deliveries []storage.TurnDelivery) error {
 	if len(deliveries) > 0 {
 		return fmt.Errorf("JSON storage does not support atomic turn delivery")
