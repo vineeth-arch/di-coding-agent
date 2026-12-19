@@ -24,3 +24,8 @@ This implementation milestone is **complete and packaged**.
 - Repos list/clone needs `gh auth login`; nothing else. Routes in `backend/internal/httpapi/github`.
 - Model/agent switch: `backend/internal/server/agent_model.go`; auto-failover hook `backend/internal/app/failover_hook.go`. Paid APIs still never auto-selected.
 - Not click-tested in UI yet: header model picker cross-agent switch, Finder picker, repo clone.
+
+## 2026-12-19 — "Reconnecting to backend…" never recovered
+- Cause: if the local backend process died mid-session (crash, killed port holder), nothing restarted it; the renderer poll showed "Reconnecting…" / "Couldn't load agents" forever.
+- Fix: `frontend/src/renderer/src/lib/connection.ts` `schedulePoll` calls `startLocalBackend()` after the second consecutive missed poll on the local URL (idempotent: adopts a healthy backend, else respawns; `auth.json` key is stable so the token stays valid). Test in `connection.test.mjs`.
+- Root cause of the original death is unknown; `main.log` in the app's logs dir has `local backend child exit ... detail=` lines.

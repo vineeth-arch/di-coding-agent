@@ -487,6 +487,41 @@ test('one missed health poll keeps the session; consecutive misses show reconnec
   expect(await poll(true)).toBe('connected')
 })
 
+test('a local backend that stays down across consecutive polls is restarted', async () => {
+  const target = 'http://127.0.0.1:5399'
+  let online = true
+  let starts = 0
+  const { connection, timers } = await fixture({
+    startLocalBackend: async () => {
+      starts += 1
+      online = true
+      return { ok: true, url: target, key: 'local-bootstrap-key' }
+    },
+    discovery: () => online
+      ? Response.json({ ok: true, mode: 'local', auth: 'bearer', capabilities: {} })
+      : Response.json({ ok: false }, { status: 503 }),
+    auth: () => Response.json({ ok: true, auth_kind: 'bearer' }),
+  })
+  const poll = async (up) => {
+    online = up
+    const [id, timer] = [...timers.entries()].find(([, entry]) => entry.delay === 5_000)
+    timers.delete(id)
+    await timer.callback()
+    await settle()
+    return connection.useConnection().status
+  }
+  expect(connection.useConnection().status).toBe('connected')
+  expect(starts).toBe(1)
+  expect(await poll(false)).toBe('connected')
+  expect(starts).toBe(1)
+  expect(await poll(false)).toBe('reconnecting')
+  expect(starts).toBe(2)
+  expect(await poll(false)).toBe('reconnecting')
+  expect(starts).toBe(3)
+  expect(await poll(true)).toBe('connected')
+  expect(starts).toBe(3)
+})
+
 test('an unauthenticated health probe does not unlock saved credentials', async () => {
   let unlocks = 0
   const target = 'https://jaz.example'

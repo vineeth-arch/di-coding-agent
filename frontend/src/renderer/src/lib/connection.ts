@@ -547,6 +547,12 @@ function schedulePoll(value: Attempt, candidate: Candidate, missed = false): voi
       }
       if (missed) {
         setState({ status: 'reconnecting', error: access.error })
+        if (ownsConnection && isLocalBackendUrl(value.url)) {
+          await clientRuntime.startLocalBackend?.()
+          if (!current(value)) {
+            return
+          }
+        }
       }
     } else {
       if ('ticket' in access && access.ticket) {
