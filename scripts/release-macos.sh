@@ -25,6 +25,7 @@ fi
 git push origin main "${TAG}"
 
 if command -v gh >/dev/null 2>&1; then
+  GH_REPO="$(git remote get-url origin | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##')"
   NOTES_FILE="$(mktemp)"
   awk -v ver="## ${TAG}" '
     $0 ~ "^"ver { in_sec=1; next }
@@ -34,10 +35,10 @@ if command -v gh >/dev/null 2>&1; then
   if [[ ! -s "${NOTES_FILE}" ]]; then
     git log -n 10 --pretty=format:"- %s" > "${NOTES_FILE}"
   fi
-  if gh release view "${TAG}" >/dev/null 2>&1; then
-    gh release edit "${TAG}" --notes-file "${NOTES_FILE}"
+  if gh release view "${TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then
+    gh release edit "${TAG}" -R "${GH_REPO}" --notes-file "${NOTES_FILE}"
   else
-    gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}"
+    gh release create "${TAG}" -R "${GH_REPO}" --title "${TAG}" --notes-file "${NOTES_FILE}"
   fi
   rm -f "${NOTES_FILE}"
 fi
