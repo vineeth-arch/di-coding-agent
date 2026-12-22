@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,7 +62,7 @@ func (s *Server) handleAgentSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		normalized, err := agentsettings.NormalizeAgentDefaults(input.AgentDefaults, s.selectableACPAgentCatalog(), acp.ModelCapabilities{Catalog: s.ModelCatalog})
+		normalized, err := s.normalizeAgentDefaultsWithWarm(r.Context(), input.AgentDefaults, s.selectableACPAgentCatalog())
 		if err != nil {
 			writeError(w, agentSettingsValidationStatus(err), err)
 			return
@@ -86,6 +87,19 @@ func (s *Server) handleAgentSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
 	}
+}
+
+func (s *Server) normalizeAgentDefaultsWithWarm(ctx context.Context, input agentsettings.AgentDefaults, catalog acp.AgentCatalog) (agentsettings.AgentDefaults, error) {
+	capabilities := acp.ModelCapabilities{Catalog: s.ModelCatalog}
+	normalized, err := agentsettings.NormalizeAgentDefaults(input, catalog, capabilities)
+	if errors.Is(err, modelcatalog.ErrCatalogUnavailable) && s.ModelCatalog != nil {
+		if warmer, ok := s.ModelCatalog.(interface{ Warm(context.Context) error }); ok {
+			if warmErr := warmer.Warm(ctx); warmErr == nil {
+				return agentsettings.NormalizeAgentDefaults(input, catalog, capabilities)
+			}
+		}
+	}
+	return normalized, err
 }
 
 func agentSettingsValidationStatus(err error) int {

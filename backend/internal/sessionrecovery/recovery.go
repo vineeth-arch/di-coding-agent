@@ -23,7 +23,7 @@ type Runtime interface {
 // failed, as when an agent's process dies on its way up. A chat that fails its
 // last try ends its turn as failed, so no later startup tries it again; one
 // whose failure cannot be recorded stays interrupted for the next startup.
-var retryDelays = []time.Duration{2 * time.Second, 8 * time.Second}
+var retryDelays = []time.Duration{5 * time.Second, 15 * time.Second}
 
 // resumeTimeout bounds one try.
 var resumeTimeout = 2 * time.Minute

@@ -71,7 +71,7 @@ func (s *Server) handleOnboarding(w http.ResponseWriter, r *http.Request) {
 		}
 		var normalized *agentsettings.AgentDefaults
 		if input.Settings != nil {
-			next, err := agentsettings.NormalizeAgentDefaults(*input.Settings, s.acpAgentCatalog(), acp.ModelCapabilities{Catalog: s.ModelCatalog})
+			next, err := s.normalizeAgentDefaultsWithWarm(r.Context(), *input.Settings, s.acpAgentCatalog())
 			if err != nil {
 				writeError(w, agentSettingsValidationStatus(err), err)
 				return

@@ -164,18 +164,17 @@ export function SessionRow({
           {({ isActive }) => (
             <>
               {isActive ? <ActiveRowHighlight layoutId="sidebar-session" /> : null}
-              {mark && markable ? (
-                <MarkSlot session={session} mark={mark} />
-              ) : !session.pinned && (reserveIconSpace || icon) ? (
+              {!session.pinned && (reserveIconSpace || icon) ? (
                 <span className="relative grid size-[18px] shrink-0 place-items-center">
-                  <span className={markable ? 'group-hover:invisible' : ''}>{icon}</span>
-                  {!markable ? null : (
+                  <span className={markable && !mark ? 'group-hover:invisible' : ''}>{icon}</span>
+                  {!markable || mark ? null : (
                     <span className="invisible absolute inset-0 grid place-items-center group-hover:visible">
                       <MarkSlot session={session} mark={null} />
                     </span>
                   )}
                 </span>
               ) : null}
+              {mark && markable ? <MarkSlot session={session} mark={mark} /> : null}
               {inlineEditing ? (
                 <RenameField session={session} onDone={() => setRename(null)} />
               ) : (
