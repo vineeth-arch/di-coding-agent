@@ -18,7 +18,7 @@ export async function importProfilePasswords(
   password = readKeychainPassword,
 ): Promise<BrowserImportCount> {
   if (!profile.passwordDatabases.length || !profile.keychainService) {
-    throw new Error('Password import is available from Chrome and Edge on macOS.')
+    throw new Error('Password import is available from Chrome, Edge, Arc, and Ardia on macOS.')
   }
   const rows = profile.passwordDatabases.flatMap((file) => {
     const db = new DatabaseSync(file, { readOnly: true, timeout: 1000 })

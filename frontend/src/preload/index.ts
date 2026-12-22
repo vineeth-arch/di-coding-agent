@@ -200,6 +200,8 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
     browserProfiles: {
       list: () => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.list),
       import: (profileId, selection) => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.import, profileId, selection),
+      bitwardenStatus: () => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.bitwardenStatus),
+      importBitwarden: (input) => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.bitwardenImport, input),
     } satisfies BrowserProfileAPI,
     browserCommand: (request: BrowserCommandRequest): Promise<unknown> =>
       ipcRenderer.invoke(BROWSER_COMMAND_CHANNEL, request),

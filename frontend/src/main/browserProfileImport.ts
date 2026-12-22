@@ -1,7 +1,8 @@
 import { ipcMain, session, webContents, type IpcMainInvokeEvent } from 'electron'
-import { BROWSER_PROFILE_CHANNELS, type BrowserImportCount, type BrowserImportSelection, type BrowserProfileAPI } from '@shared/browserProfile'
+import { BROWSER_PROFILE_CHANNELS, type BitwardenImportInput, type BrowserImportCount, type BrowserImportSelection, type BrowserProfileAPI } from '@shared/browserProfile'
 import { PREVIEW_PARTITION } from '@shared/preview'
 import { PASSWORD_CHANGED_CHANNEL } from '@shared/browserPasswords'
+import { getBitwardenStatus, importBitwardenLogins } from '@main/bitwardenImport'
 import { discoverBrowserProfiles } from '@main/browserProfiles'
 import { importProfileCookies } from '@main/browserCookies'
 import { importProfilePasswords } from '@main/browserPasswordImport'
@@ -47,15 +48,39 @@ export class BrowserProfileImporter implements BrowserProfileAPI {
         selection.passwords ? attemptImport(() => importProfilePasswords(profile, this.store, unlock)) : undefined,
       ])
       if (passwordResult?.imported) {
-        for (const browser of webContents.getAllWebContents()) {
-          if (browser.getType() === 'webview' && browser.session === session.fromPartition(PREVIEW_PARTITION)) {
-            browser.hostWebContents?.send(PASSWORD_CHANGED_CHANNEL, browser.id)
-          }
-        }
+        notifyPasswordChange()
       }
       return { ...(cookieResult && { cookies: cookieResult }), ...(passwordResult && { passwords: passwordResult }) }
     } finally {
       this.importing = false
+    }
+  }
+
+  async bitwardenStatus() {
+    return getBitwardenStatus()
+  }
+
+  async importBitwarden(input: BitwardenImportInput) {
+    if (this.importing) {
+      throw new Error('A browser import is already running.')
+    }
+    this.importing = true
+    try {
+      const result = await importBitwardenLogins(input, this.store)
+      if (result.imported) {
+        notifyPasswordChange()
+      }
+      return result
+    } finally {
+      this.importing = false
+    }
+  }
+}
+
+function notifyPasswordChange() {
+  for (const browser of webContents.getAllWebContents()) {
+    if (browser.getType() === 'webview' && browser.session === session.fromPartition(PREVIEW_PARTITION)) {
+      browser.hostWebContents?.send(PASSWORD_CHANGED_CHANNEL, browser.id)
     }
   }
 }
@@ -71,6 +96,8 @@ async function attemptImport(action: () => Promise<BrowserImportCount>): Promise
 export function installBrowserProfileImport(importer = new BrowserProfileImporter()): void {
   ipcMain.handle(BROWSER_PROFILE_CHANNELS.list, (event) => fromApp(event, () => importer.list()))
   ipcMain.handle(BROWSER_PROFILE_CHANNELS.import, (event, profileId: string, selection: BrowserImportSelection) => fromApp(event, () => importer.import(profileId, selection)))
+  ipcMain.handle(BROWSER_PROFILE_CHANNELS.bitwardenStatus, (event) => fromApp(event, () => importer.bitwardenStatus()))
+  ipcMain.handle(BROWSER_PROFILE_CHANNELS.bitwardenImport, (event, input: BitwardenImportInput) => fromApp(event, () => importer.importBitwarden(input)))
 }
 
 function fromApp(event: IpcMainInvokeEvent, action: () => unknown): unknown {

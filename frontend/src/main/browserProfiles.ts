@@ -22,6 +22,8 @@ export async function discoverBrowserProfiles(
     for (const [browser, directory, keychainService] of [
       ['Chrome', 'Google/Chrome', 'Chrome Safe Storage'],
       ['Edge', 'Microsoft Edge', 'Microsoft Edge Safe Storage'],
+      ['Arc', 'Arc/User Data', 'Arc Safe Storage'],
+      ['Ardia', 'com.ardia.browser/Chromium', 'Ardia Safe Storage'],
     ]) {
       const root = join(home, 'Library/Application Support', directory)
       let state: string | undefined
