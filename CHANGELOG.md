@@ -2,6 +2,14 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.11 (2026-12-22)
+
+- Route Antigravity plan proposals to their thread and persist them for reload; proposals previously omitted the session ID and were never delivered.
+- Display the full proposed plan document, falling back to its summary when the document is unavailable.
+- Preserve approval controls for mode-switch requests that carry plan text as tool content or only a title.
+- Remove Antigravity's blanket permission-bypass launch flag. Ordinary ACP tool permissions retain the existing automatic handling; mode switches require a user decision.
+- Built as an isolated plan-approval candidate; excludes unfinished Done/Not done and model-picker changes from the other checkout.
+
 ## v0.1.10 (2026-12-22)
 
 ### Features

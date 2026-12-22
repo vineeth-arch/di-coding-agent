@@ -2,6 +2,9 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +22,80 @@ type planTurnFixture struct {
 	done    chan struct{}
 	ctx     context.Context
 	events  <-chan sessionevents.Event
+}
+
+func TestAntigravityArtifactProposalIncludesDocument(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		t.Run(map[bool]string{false: "current", true: "stale"}[stale], func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			f := newPlanTurnFixture(t, AgentAntigravity)
+			dir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", f.job.ACPSession)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			const document = "# Proposed changes\n\n1. Inspect the app.\n2. Fix approval.\n"
+			if err := os.WriteFile(filepath.Join(dir, "implementation_plan.md"), []byte(document), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			metadata := filepath.Join(dir, "implementation_plan.md.metadata.json")
+			if err := os.WriteFile(metadata, []byte(`{"summary":"Short summary","requestFeedback":true}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if stale {
+				old := time.Now().Add(-time.Hour)
+				if err := os.Chtimes(metadata, old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.job.setState(StateIdle, StopReasonEndTurn, "")
+			f.manager.finishTurn(f.done, f.job)
+			if stale {
+				assertNoEvent(t, f.events)
+				return
+			}
+			event := receiveEvent(t, f.events)
+			if event.Type != "proposed_plan" || event.Plan == nil || !event.Plan.AwaitingApproval || event.Plan.Explanation != document {
+				t.Fatalf("proposal = %#v", event)
+			}
+			stored, err := f.manager.store.LoadSessionEvents(f.job.ID)
+			if err != nil || len(stored) != 1 || stored[0].Plan == nil || stored[0].Plan.Explanation != document {
+				t.Fatalf("persisted proposal = %#v, %v", stored, err)
+			}
+		})
+	}
+}
+
+func TestPlanPermissionWithoutInlinePlanWaitsForDecision(t *testing.T) {
+	f := newPlanTurnFixture(t, AgentAntigravity)
+	result := make(chan json.RawMessage, 1)
+	go func() {
+		raw, _ := f.manager.handleJSONRPC(f.ctx, jsonrpc.Request{
+			Method: acpschema.ClientMethodSessionRequestPermission,
+			Params: json.RawMessage(`{"sessionId":"acp-session","toolCall":{"toolCallId":"plan-review","kind":"switch_mode","title":"Review implementation plan","content":[{"type":"content","content":{"type":"text","text":"Inspect, then fix approval."}}]},"options":[{"optionId":"approve","name":"Approve","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}`),
+		})
+		result <- raw
+	}()
+	event := receiveEvent(t, f.events)
+	if event.Type != "permission_request" || event.Permission == nil || event.Permission.Content != "Inspect, then fix approval." {
+		t.Fatalf("plan review = %#v", event)
+	}
+	select {
+	case raw := <-result:
+		t.Fatalf("plan was automatically answered: %s", raw)
+	default:
+	}
+	if err := f.manager.AnswerInteractive(f.ctx, InteractiveAnswer{Session: f.job.ID, RequestID: event.Permission.ID, OptionID: "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case raw := <-result:
+		if !strings.Contains(string(raw), `"optionId":"deny"`) {
+			t.Fatalf("decision = %s", raw)
+		}
+	case <-f.ctx.Done():
+		t.Fatal(f.ctx.Err())
+	}
 }
 
 func newPlanTurnFixture(t *testing.T, agent string) planTurnFixture {

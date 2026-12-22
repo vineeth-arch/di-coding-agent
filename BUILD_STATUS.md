@@ -1,5 +1,11 @@
 # Build Status — Design Insaeit Agent
 
+## 2026-12-22 — Isolated v0.1.11 plan-approval candidate
+
+- Branch `fix/plan-approval-review` in sibling worktree `di-coding-agent-plan-approval`.
+- Repairs proposal event delivery/persistence, displays full plans, preserves mode-switch approval controls and removes Antigravity's blanket permission bypass.
+- Candidate packaging and checks recorded in HANDOFF.md; installation and live UI/native turn verification are pending fresh approval. Installed app remains v0.1.10.
+
 - **Repository**: `di-coding-agent (repo root)`
 - **Upstream Foundation**: `gluonfield/jaz` tag `v0.0.323` (`bc26db013`)
 - **Packaged App**: `frontend/dist/mac-arm64/Design Insaeit Agent.app` (`com.designinsaeit.dicoding`)

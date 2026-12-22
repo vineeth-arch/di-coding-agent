@@ -345,7 +345,7 @@ func BuiltinAgents() AgentCatalog {
 		},
 		AgentAntigravity: {
 			ManagedAdapter:     "antigravity",
-			ManagedAdapterArgs: []string{"acp", "--process-per-session", "--dangerously-skip-permissions"},
+			ManagedAdapterArgs: []string{"acp", "--process-per-session"},
 		},
 		AgentMuse: {
 			ManagedAdapter: "muse",

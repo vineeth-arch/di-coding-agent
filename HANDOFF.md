@@ -1,5 +1,15 @@
 # Agent Handoff — Design Insaeit Agent
 
+## 2026-12-22 — Plan approval repair candidate
+
+- Worktree: `/Users/vineethnair/Vibe Code/di-coding-agent-plan-approval`, branch `fix/plan-approval-review`, based on `14233b0c6`.
+- Fixed missing session ID in Antigravity proposal events (delivery and persistence), included full plan documents, retained approval UI for mode switches without inline raw-input plan text, and removed the native blanket permission-bypass flag.
+- Regression coverage exercises real ACP permission handling and turn completion, event delivery, persisted plan text, stale-artifact exclusion, and explicit denial.
+- Native Antigravity 1.5.14 accepted initialize, session creation, and Plan mode without the bypass flag. No AI prompt was sent.
+- v0.1.11 candidate is separate from ongoing edits in `di-coding-agent`; do not overwrite or bundle those edits accidentally.
+- Verification: focused ACP regressions passed normally and with `-race`; `go vet ./internal/acp` passed. Desktop/web builds completed. The initial local signature was invalid; re-signed the candidate ad hoc with preserved identifiers/entitlements and regenerated the DMG. DMG checksum and deep/strict signature of the app mounted from that DMG both passed. The reusable build script's signing path still needs separate investigation.
+- Installation, restart, GitHub push/release and live authenticated plan execution remain pending. Earlier approvals were explicitly invalidated.
+
 This implementation milestone is **complete and packaged**.
 
 1. **Repository & Remotes**:

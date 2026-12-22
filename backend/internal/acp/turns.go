@@ -328,20 +328,28 @@ func (m *Manager) maybePublishAntigravityProposedPlan(event eventView, snapshot 
 		}
 		if !found || strings.HasPrefix(name, "implementation_plan.") {
 			explanation = strings.TrimSpace(meta.Summary)
+			if document, err := os.ReadFile(filepath.Join(brainDir, strings.TrimSuffix(name, ".metadata.json"))); err == nil && len(bytes.TrimSpace(document)) > 0 {
+				explanation = string(document)
+			}
 			found = true
 		}
 	}
 	if !found {
 		return
 	}
-	_ = m.publishOrderedACPEvents(event, sessionevents.Event{
-		Type: "proposed_plan",
-		Plan: &sessionevents.PlanEvent{
-			Explanation:      explanation,
-			AwaitingApproval: true,
-		},
-		ACP: &sessionevents.ACPEvent{ID: event.ID},
-	})
+	proposals := make([]sessionevents.Event, 0, len(surfaceSessionIDs(event)))
+	for _, sessionID := range surfaceSessionIDs(event) {
+		proposals = append(proposals, sessionevents.Event{
+			SessionID: sessionID,
+			Type:      "proposed_plan",
+			Plan: &sessionevents.PlanEvent{
+				Explanation:      explanation,
+				AwaitingApproval: true,
+			},
+			ACP: &sessionevents.ACPEvent{ID: event.ID},
+		})
+	}
+	_ = m.publishOrderedACPEvents(event, proposals...)
 }
 
 func (m *Manager) attachmentResourceResolver(job *jobState) (attachmentResourceResolver, error) {

@@ -212,6 +212,14 @@ func (j *jobState) permissionEvent(req acpschema.RequestPermissionRequest) sessi
 		Options:    make([]sessionevents.ACPPermissionOption, 0, len(req.Options)),
 		Locations:  make([]sessionevents.ACPPermissionLocation, 0, len(call.Locations)),
 	}
+	if call.Kind == string(acpschema.ToolKindSwitchMode) && out.Content == "" {
+		for _, block := range call.Content {
+			if block.Text != "" {
+				out.Content += block.Text + "\n"
+			}
+		}
+		out.Content = firstNonEmpty(strings.TrimSpace(out.Content), out.Title)
+	}
 	for _, option := range req.Options {
 		out.Options = append(out.Options, sessionevents.ACPPermissionOption{
 			ID:   string(option.OptionID),
