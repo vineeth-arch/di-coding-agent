@@ -154,7 +154,7 @@ func TestServiceFetchesOllamaModels(t *testing.T) {
 			shown = append(shown, input.Model)
 			shownMu.Unlock()
 			if input.Model == "qwen3.6:latest" {
-				_, _ = w.Write([]byte(`{"capabilities":["completion","thinking","tools"]}`))
+				_, _ = w.Write([]byte(`{"capabilities":["thinking","completion","vision","tools"],"model_info":{"general.architecture":"qwen3","qwen3.context_length":262144}}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"capabilities":["completion"]}`))
@@ -176,6 +176,9 @@ func TestServiceFetchesOllamaModels(t *testing.T) {
 	}
 	if models[0].Reasoning.Status != ReasoningReady || !models[0].Reasoning.Automatic || len(models[0].Reasoning.Efforts) != 0 {
 		t.Fatalf("reasoning = %#v", models[0].Reasoning)
+	}
+	if models[0].ContextLength != 262144 || !slices.Equal(models[0].InputModalities, []string{"text", "image"}) {
+		t.Fatalf("Ollama launch metadata = %#v", models[0])
 	}
 	if models[1].Reasoning.Status != ReasoningUnavailable {
 		t.Fatalf("non-thinking reasoning status = %q", models[1].Reasoning.Status)

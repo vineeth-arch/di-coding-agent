@@ -2,6 +2,7 @@ package modelcatalog
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,7 +12,8 @@ import (
 const ollamaShowConcurrency = 8
 
 type ollamaShowResponse struct {
-	Capabilities []string `json:"capabilities"`
+	Capabilities []string                   `json:"capabilities"`
+	ModelInfo    map[string]json.RawMessage `json:"model_info"`
 }
 
 type ollamaShowRequest struct {
@@ -39,11 +41,22 @@ func fetchOllamaModels(ctx context.Context, baseURL string) ([]Model, error) {
 			if err := fetchJSON(ctx, http.MethodPost, endpoint, "", ollamaShowRequest{Model: models[i].Value}, &show); err != nil {
 				return
 			}
+			var architecture string
+			if json.Unmarshal(show.ModelInfo["general.architecture"], &architecture) == nil {
+				var contextLength int
+				if json.Unmarshal(show.ModelInfo[architecture+".context_length"], &contextLength) == nil && contextLength > 0 {
+					models[i].ContextLength = contextLength
+				}
+			}
 			for _, capability := range show.Capabilities {
-				if strings.EqualFold(strings.TrimSpace(capability), "thinking") {
+				switch strings.ToLower(strings.TrimSpace(capability)) {
+				case "completion":
+					models[i].InputModalities = append(models[i].InputModalities, "text")
+				case "vision":
+					models[i].InputModalities = append(models[i].InputModalities, "image")
+				case "thinking":
 					models[i].Reasoning.Status = ReasoningReady
 					models[i].Reasoning.Automatic = true
-					return
 				}
 			}
 		})
