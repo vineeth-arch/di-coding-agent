@@ -386,3 +386,44 @@ func TestDisconnectAndRemoveClearPluginConnectionsAndMCPTokens(t *testing.T) {
 		t.Fatalf("RemoveSource(official) = %v, want ErrInvalid", err)
 	}
 }
+
+func TestMarketplaceSymlinkedPluginInstall(t *testing.T) {
+	repo := t.TempDir()
+	fixtureGit(t, repo, "init", "--quiet")
+	fixtureFiles(t, repo, map[string]string{
+		".agents/plugins/marketplace.json": `{
+			"name": "symlinked",
+			"plugins": [{"name": "base44", "source": {"source": "local", "path": "./plugins/base44"}}]
+		}`,
+		".codex-plugin/plugin.json": `{"name": "base44", "version": "1.0.0"}`,
+		"skills/hello/SKILL.md":     "---\nname: hello\ndescription: hi\n---\n",
+	})
+	pluginDir := filepath.Join(repo, "plugins", "base44")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../.codex-plugin", filepath.Join(pluginDir, ".codex-plugin")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../skills", filepath.Join(pluginDir, "skills")); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, repo, "add", "--all")
+	testgit.Snapshot(t, repo)
+
+	layout := runtimefiles.New(t.TempDir())
+	db, err := sqlitestore.New(layout.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store := New(layout).WithStateStore(db)
+
+	res, err := store.InstallRepository(t.Context(), RepositoryInput{Repository: repo, PluginID: "base44"})
+	if err != nil {
+		t.Fatalf("InstallRepository(base44) = %v", err)
+	}
+	if len(res.Plugins) != 1 || res.Plugins[0].ID != "base44" || len(res.Plugins[0].Skills) != 1 {
+		t.Fatalf("unexpected install result: %+v", res)
+	}
+}

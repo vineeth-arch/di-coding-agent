@@ -218,7 +218,7 @@ func (s *Store) marketplace(repoRoot, repoLabel string) ([]preparedPlugin, []Mar
 			skipped = append(skipped, SkippedPlugin{Name: item.Name, Reason: "local source must stay inside the repository"})
 			continue
 		}
-		plugin, err := readPackage(resolved, dataDir, nil)
+		plugin, err := readRepoPackage(repoRoot, resolved, dataDir)
 		if err != nil || plugin.ID != item.Name {
 			skipped = append(skipped, SkippedPlugin{Name: item.Name, Reason: "local source has no valid matching plugin manifest"})
 			continue

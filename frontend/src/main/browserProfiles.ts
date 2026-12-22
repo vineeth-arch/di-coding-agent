@@ -17,13 +17,23 @@ export async function discoverBrowserProfiles(
   appData = process.env.APPDATA,
 ): Promise<LocalBrowserProfile[]> {
   const profiles: LocalBrowserProfile[] = []
+  const permissionDenied: string[] = []
   if (platform === 'darwin') {
     for (const [browser, directory, keychainService] of [
       ['Chrome', 'Google/Chrome', 'Chrome Safe Storage'],
       ['Edge', 'Microsoft Edge', 'Microsoft Edge Safe Storage'],
     ]) {
       const root = join(home, 'Library/Application Support', directory)
-      const state = await optionalText(join(root, 'Local State'))
+      let state: string | undefined
+      try {
+        state = await optionalText(join(root, 'Local State'))
+      } catch (error) {
+        if (isPermissionError(error)) {
+          permissionDenied.push(browser)
+          continue
+        }
+        throw error
+      }
       if (!state) {
         continue
       }
@@ -38,18 +48,26 @@ export async function discoverBrowserProfiles(
           continue
         }
         const directory = join(root, folder)
-        const databases = await Promise.all(['Network/Cookies', 'Cookies', 'Login Data', 'Login Data For Account'].map(async (name) => {
-          const file = join(directory, name)
-          return await exists(file) ? file : undefined
-        }))
-        const database = databases[0] ?? databases[1]
-        const passwordDatabases = databases.slice(2).filter((file): file is string => Boolean(file))
-        if (database || passwordDatabases.length) {
-          profiles.push({
-            id: profileID(directory), browser,
-            name: typeof metadata?.name === 'string' ? metadata.name : folder,
-            database, passwordDatabases, family: 'chromium', keychainService,
-          })
+        try {
+          const databases = await Promise.all(['Network/Cookies', 'Cookies', 'Login Data', 'Login Data For Account'].map(async (name) => {
+            const file = join(directory, name)
+            return await exists(file) ? file : undefined
+          }))
+          const database = databases[0] ?? databases[1]
+          const passwordDatabases = databases.slice(2).filter((file): file is string => Boolean(file))
+          if (database || passwordDatabases.length) {
+            profiles.push({
+              id: profileID(directory), browser,
+              name: typeof metadata?.name === 'string' ? metadata.name : folder,
+              database, passwordDatabases, family: 'chromium', keychainService,
+            })
+          }
+        } catch (error) {
+          if (isPermissionError(error)) {
+            permissionDenied.push(browser)
+            break
+          }
+          throw error
         }
       }
     }
@@ -60,7 +78,16 @@ export async function discoverBrowserProfiles(
       ? [join(appData || join(home, 'AppData/Roaming'), 'Mozilla/Firefox')]
       : [join(home, '.mozilla/firefox'), join(home, 'snap/firefox/common/.mozilla/firefox'), join(home, '.var/app/org.mozilla.firefox/.mozilla/firefox')]
   for (const root of firefoxRoots) {
-    const ini = await optionalText(join(root, 'profiles.ini'))
+    let ini: string | undefined
+    try {
+      ini = await optionalText(join(root, 'profiles.ini'))
+    } catch (error) {
+      if (isPermissionError(error)) {
+        permissionDenied.push('Firefox')
+        continue
+      }
+      throw error
+    }
     if (!ini) {
       continue
     }
@@ -78,12 +105,33 @@ export async function discoverBrowserProfiles(
       }
       const directory = fields.get('IsRelative') === '0' ? resolve(folder) : resolve(root, folder.split('/').join(sep))
       const database = join(directory, 'cookies.sqlite')
-      if (await exists(database)) {
-        profiles.push({ id: profileID(database), browser: 'Firefox', name: fields.get('Name') || basename(directory), database, passwordDatabases: [], family: 'firefox' })
+      try {
+        if (await exists(database)) {
+          profiles.push({ id: profileID(database), browser: 'Firefox', name: fields.get('Name') || basename(directory), database, passwordDatabases: [], family: 'firefox' })
+        }
+      } catch (error) {
+        if (isPermissionError(error)) {
+          permissionDenied.push('Firefox')
+          break
+        }
+        throw error
       }
     }
   }
+  if (profiles.length === 0 && permissionDenied.length > 0) {
+    const browsers = [...new Set(permissionDenied)].join(', ')
+    const hint = platform === 'darwin'
+      ? ' Grant access in System Settings → Privacy & Security → Full Disk Access (or App Data), then try again.'
+      : ''
+    throw new Error(`Cannot read ${browsers} profile data (permission denied).${hint}`)
+  }
   return [...new Map(profiles.map((profile) => [profile.id, profile])).values()]
+}
+
+function isPermissionError(error: unknown): boolean {
+  const cause = (error as { cause?: NodeJS.ErrnoException } | undefined)?.cause
+  const code = cause?.code ?? (error as NodeJS.ErrnoException | undefined)?.code
+  return code === 'EPERM' || code === 'EACCES'
 }
 
 function profileID(database: string): string {

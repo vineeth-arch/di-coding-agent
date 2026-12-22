@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -149,8 +150,16 @@ func (s *Store) cloneCheckout(ctx context.Context, input RepositoryInput) (workD
 		return "", "", "", "", err
 	}
 	checkoutDir = filepath.Join(workDir, "repository")
-	if _, err = gitCommand(ctx, "", "clone", "--quiet", "--no-checkout", "--no-hardlinks", "--", repoURL, checkoutDir); err != nil {
+	cloneArgs := []string{"clone", "--quiet", "--no-checkout", "--no-hardlinks"}
+	if input.Ref == "" {
+		cloneArgs = append(cloneArgs, "--depth", "1")
+	}
+	cloneArgs = append(cloneArgs, "--", repoURL, checkoutDir)
+	if _, err = gitCommand(ctx, "", cloneArgs...); err != nil {
 		_ = os.RemoveAll(workDir)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", "", "", "", fmt.Errorf("Git clone timed out for %s", input.Repository)
+		}
 		return "", "", "", "", fmt.Errorf("Git repository unavailable; the backend machine needs access through its existing Git credentials")
 	}
 	ref := "HEAD"
@@ -179,7 +188,7 @@ func (s *Store) cloneCheckout(ctx context.Context, input RepositoryInput) (workD
 }
 
 func (s *Store) InspectSource(ctx context.Context, input RepositoryInput) (storage.PluginSourceRecord, []MarketplaceEntry, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	work, checkout, repoURL, commit, err := s.cloneCheckout(ctx, input)
 	if err != nil {
@@ -195,7 +204,7 @@ func (s *Store) InspectSource(ctx context.Context, input RepositoryInput) (stora
 			if err != nil {
 				return storage.PluginSourceRecord{}, nil, fmt.Errorf("%w: path %q: %v", ErrInvalid, sub, err)
 			}
-			plugin, err := readPackage(resolved, dataDir, nil)
+			plugin, err := readRepoPackage(checkout, resolved, dataDir)
 			if err != nil {
 				return storage.PluginSourceRecord{}, nil, err
 			}
@@ -258,7 +267,7 @@ func (s *Store) Update(ctx context.Context, pluginID string) (InstallResult, err
 }
 
 func (s *Store) installRepository(ctx context.Context, input RepositoryInput, wanted, expectedCommit string) (result InstallResult, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	work, checkout, repoURL, commit, err := s.cloneCheckout(ctx, input)
 	if err != nil {
@@ -276,7 +285,7 @@ func (s *Store) installRepository(ctx context.Context, input RepositoryInput, wa
 			if err != nil {
 				return result, fmt.Errorf("%w: path %q: %v", ErrInvalid, sub, err)
 			}
-			plugin, err := readPackage(resolved, dataDir, nil)
+			plugin, err := readRepoPackage(checkout, resolved, dataDir)
 			if err != nil {
 				return result, err
 			}
@@ -339,4 +348,23 @@ func (s *Store) installRepository(ctx context.Context, input RepositoryInput, wa
 	}
 	installed, err := s.publish(ctx, prepared)
 	return InstallResult{Plugins: installed, Skipped: skipped}, err
+}
+
+// readRepoPackage reads a plugin directory, materializing intra-repo symlinks
+// into a temporary directory if direct reading fails (e.g. symlinked sub-plugins).
+func readRepoPackage(repoRoot, dir, dataDir string) (Plugin, error) {
+	plugin, err := readPackage(dir, dataDir, nil)
+	if err == nil || dir == repoRoot {
+		return plugin, err
+	}
+	tmp, tmpErr := os.MkdirTemp("", "jaz-pkg-*")
+	if tmpErr != nil {
+		return Plugin{}, err
+	}
+	defer os.RemoveAll(tmp)
+	staged := filepath.Join(tmp, filepath.Base(dir))
+	if matErr := materializeTree(repoRoot, dir, staged); matErr != nil {
+		return Plugin{}, err
+	}
+	return readPackage(staged, dataDir, nil)
 }
