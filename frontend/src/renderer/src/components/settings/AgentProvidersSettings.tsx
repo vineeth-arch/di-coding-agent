@@ -623,7 +623,7 @@ function ProviderField({
 }
 
 function IconPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const options = ['', 'openai', 'openrouter']
+  const options = ['', 'openai', 'openrouter', 'deepseek', 'kimi']
   return (
     <div className="flex items-center gap-1.5">
       {options.map((icon) => {

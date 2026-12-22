@@ -10,7 +10,9 @@ export type PlanApprovalAction =
       sessionId: string
       requestId: string
       approveOptionId: string
+      approveOptions: ACPPermissionOption[]
       clarifyOptionId?: string
+      denyOptionId?: string
     }
 
 export interface TaskSurface {
@@ -94,21 +96,30 @@ function kindHasPrefix(option: ACPPermissionOption, prefix: string): boolean {
   return normalized(option.kind).startsWith(prefix)
 }
 
+function isApprovePlanOption(option: ACPPermissionOption): boolean {
+  return kindHasPrefix(option, 'allow') || approvePlanOptionPriority.includes(option.id)
+}
+
 function permissionApprovalAction(event: SessionEvent): PlanApprovalAction | undefined {
   const permission = event.permission
   if (!isPlanApprovalPermission(permission)) return undefined
   const options = permission.options ?? []
+  const approveOptions = options.filter(isApprovePlanOption)
   const approveOption =
-    preferredOption(options, approvePlanOptionPriority) ?? options.find((option) => kindHasPrefix(option, 'allow'))
+    preferredOption(approveOptions, approvePlanOptionPriority) ?? approveOptions[0]
   if (!approveOption) return undefined
   const clarifyOption =
     preferredOption(options, ['plan']) ?? options.find((option) => kindHasPrefix(option, 'reject'))
+  const denyOption =
+    options.find((option) => kindHasPrefix(option, 'reject')) ?? clarifyOption
   return {
     type: 'permission',
     sessionId: event.session_id,
     requestId: permission.id,
     approveOptionId: approveOption.id,
+    approveOptions,
     clarifyOptionId: clarifyOption?.id,
+    denyOptionId: denyOption?.id,
   }
 }
 

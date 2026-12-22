@@ -13,6 +13,8 @@ import (
 const (
 	ProviderOpenRouter = "openrouter"
 	ProviderOpenAI     = "openai"
+	ProviderDeepSeek   = "deepseek"
+	ProviderKimi       = "kimi"
 	ProviderOllama     = "ollama"
 	ProviderLMStudio   = "lmstudio"
 	ProviderMLX        = "mlx"
@@ -20,6 +22,8 @@ const (
 
 	DefaultOpenRouterModel = "z-ai/glm-5.2"
 	DefaultOpenAIModel     = "gpt-6-luna"
+	DefaultDeepSeekModel   = "deepseek-chat"
+	DefaultKimiModel       = "kimi-k2.5"
 
 	OpenAIModelGPT6Astra  = "gpt-6-astra"
 	OpenAIModelGPT63Astra = schema.OpenAIAstra63Model
@@ -87,6 +91,30 @@ func ModelProviders() []ModelProvider {
 			Capabilities:           []string{CapabilityChatCompletions, CapabilityResponses},
 			RequiresAPIKey:         true,
 			PaidAPI:                true,
+		},
+		{
+			ID:               ProviderDeepSeek,
+			Label:            "DeepSeek",
+			BaseURL:          "https://api.deepseek.com/v1",
+			APIKeyEnv:        "DEEPSEEK_API_KEY",
+			DefaultModel:     DefaultDeepSeekModel,
+			Implemented:      true,
+			Capabilities:     []string{CapabilityChatCompletions},
+			OpenAICompatible: true,
+			RequiresAPIKey:   true,
+			PaidAPI:          true,
+		},
+		{
+			ID:               ProviderKimi,
+			Label:            "Kimi (Moonshot)",
+			BaseURL:          "https://api.moonshot.ai/v1",
+			APIKeyEnv:        "MOONSHOT_API_KEY",
+			DefaultModel:     DefaultKimiModel,
+			Implemented:      true,
+			Capabilities:     []string{CapabilityChatCompletions},
+			OpenAICompatible: true,
+			RequiresAPIKey:   true,
+			PaidAPI:          true,
 		},
 		{
 			ID:               ProviderOllama,

@@ -122,6 +122,16 @@ func applyProvider(cfg *Config) error {
 		BaseURL: modelProviderBaseURL(provider.ProviderOpenRouter),
 		APIKey:  cfg.OpenRouter.APIKey,
 	})
+	mergeProviderConfig(cfg.Jaz.ModelProviders, provider.ProviderDeepSeek, provider.ModelProviderConfig{
+		Type:    "openai-compatible",
+		BaseURL: modelProviderBaseURL(provider.ProviderDeepSeek),
+		APIKey:  os.Getenv("DEEPSEEK_API_KEY"),
+	})
+	mergeProviderConfig(cfg.Jaz.ModelProviders, provider.ProviderKimi, provider.ModelProviderConfig{
+		Type:    "openai-compatible",
+		BaseURL: modelProviderBaseURL(provider.ProviderKimi),
+		APIKey:  os.Getenv("MOONSHOT_API_KEY"),
+	})
 	return nil
 }
 

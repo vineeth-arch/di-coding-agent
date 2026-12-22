@@ -362,6 +362,7 @@ export function deriveSessionView(
     hasBlockingPendingPermission,
     latestPlanDecisionSurface,
     planDecisionApproval: latestPlanDecisionSurface?.approval,
+    planDecisionId: latestPlanDecisionEvent?.at,
     planDecisionIsCurrent: !Number.isNaN(planDecisionAt) && planDecisionAt >= latestUserAt,
     panelProgress: panelProgressEvent ? progressSurfaceFromEvent(panelProgressEvent) : undefined,
     providerSubagents: providerSubagentsFromSources(overview?.subagents, settledTranscriptEvents),

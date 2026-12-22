@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
 if (process.env.JAZ_FILE_ACTIONS_TEST_CHILD === '1') {
@@ -103,6 +103,26 @@ if (process.env.JAZ_FILE_ACTIONS_TEST_CHILD === '1') {
     expect(revealed).toEqual([target])
   })
 
+  test('normalizes file:// URLs and #line / :line suffixes for external files', async () => {
+    fileStatus = 400
+    const fileUrl = pathToFileURL(target).href
+    for (const candidate of [
+      fileUrl,
+      `${fileUrl}#L10-L20`,
+      `${fileUrl}?view=1#page=2`,
+      `${target}#L10-L20`,
+      `${target}#page=34&text=hello`,
+      `${target}:27`,
+      `${target}:27:5`,
+      `${target}:27#text=hello`,
+    ]) {
+      revealed.length = 0
+      await invoke('reveal', candidate)
+      expect(revealed).toEqual([target])
+    }
+    await expect(invoke('reveal', 'file://remote/share/report.md')).rejects.toThrow('could not be located on this machine')
+  })
+
   test('a local fallback rejects a file addressed through a symlinked directory', async () => {
     fileStatus = 400
     const alias = join(directory, 'alias')
@@ -144,7 +164,12 @@ if (process.env.JAZ_FILE_ACTIONS_TEST_CHILD === '1') {
 } else {
   test('native file actions', () => {
     const result = spawnSync(process.execPath, ['test', fileURLToPath(import.meta.url)], {
-      env: { ...process.env, JAZ_FILE_ACTIONS_TEST_CHILD: '1' },
+      env: {
+        ...process.env,
+        JAZ_FILE_ACTIONS_TEST_CHILD: '1',
+        NO_PROXY: 'localhost,127.0.0.1,::1',
+        no_proxy: 'localhost,127.0.0.1,::1',
+      },
       encoding: 'utf8',
     })
     if (result.status !== 0) throw new Error(result.stdout + result.stderr)

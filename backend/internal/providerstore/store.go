@@ -27,6 +27,8 @@ const (
 var reservedIDs = map[string]struct{}{
 	provider.ProviderOpenRouter: {},
 	provider.ProviderOpenAI:     {},
+	provider.ProviderDeepSeek:   {},
+	provider.ProviderKimi:       {},
 	provider.ProviderOllama:     {},
 	provider.ProviderMock:       {},
 }

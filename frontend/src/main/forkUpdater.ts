@@ -1,8 +1,9 @@
 import { app } from 'electron'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { createWriteStream } from 'node:fs'
-import { mkdtemp, readdir, rename, rm } from 'node:fs/promises'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { access, constants, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
@@ -17,9 +18,135 @@ import { promisify } from 'node:util'
 const RELEASES_URL = 'https://api.github.com/repos/vineeth-arch/di-coding-agent/releases/latest'
 const BUNDLE_ID = 'com.designinsaeit.dicoding'
 const HEADERS = { 'user-agent': 'Mozilla/5.0 (Macintosh)', accept: 'application/vnd.github+json' }
+const METADATA_TIMEOUT_MS = 15_000
+const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
+const TEMP_PREFIXES = ['dia-update-', 'dia-mount-']
 const run = promisify(execFile)
 
-type Release = { tag_name?: string; assets?: { name: string; browser_download_url: string; size: number }[] }
+type ReleaseAsset = { name: string; browser_download_url: string; size: number }
+type Release = { tag_name?: string; assets?: ReleaseAsset[] }
+
+export type FetchRetryOptions = {
+  timeoutMs?: number
+  retries?: number
+  backoffMs?: number
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status < 600)
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
+}
+
+export async function fetchWithRetry(
+  url: string,
+  init: RequestInit = {},
+  options: FetchRetryOptions = {},
+): Promise<Response> {
+  const timeoutMs = options.timeoutMs ?? METADATA_TIMEOUT_MS
+  const retries = options.retries ?? 2
+  const backoffMs = options.backoffMs ?? 500
+  let lastError: unknown
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (init.signal?.aborted) {
+      throw init.signal.reason instanceof Error ? init.signal.reason : new Error('Request aborted')
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(
+      () => controller.abort(new Error(`Request timed out after ${timeoutMs}ms`)),
+      timeoutMs,
+    )
+    const onExternalAbort = () => controller.abort(init.signal?.reason)
+    init.signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal })
+      if (!isRetryableStatus(res.status) || attempt === retries) {
+        return res
+      }
+      await res.body?.cancel().catch(() => {})
+      lastError = new Error(`HTTP ${res.status}`)
+    } catch (err) {
+      lastError = err
+      if (init.signal?.aborted || attempt === retries) {
+        throw err
+      }
+    } finally {
+      clearTimeout(timer)
+      init.signal?.removeEventListener('abort', onExternalAbort)
+    }
+
+    await sleep(backoffMs * 2 ** attempt)
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError))
+}
+
+export function parseSha256(text: string, assetName: string): string | undefined {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+  for (const line of lines) {
+    // Matches "<hash>  <file>", "<hash> *<file>", or "SHA256 (<file>) = <hash>"
+    const bsd = line.match(/^SHA256\s*\((.+)\)\s*=\s*([a-fA-F0-9]{64})$/)
+    if (bsd && bsd[1].trim() === assetName) return bsd[2].toLowerCase()
+
+    const gnu = line.match(/^([a-fA-F0-9]{64})\s+[*]?(.+)$/)
+    if (gnu && gnu[2].trim() === assetName) return gnu[1].toLowerCase()
+  }
+
+  if (lines.length === 1) {
+    const bare = lines[0].match(/^([a-fA-F0-9]{64})$/)
+    if (bare) return bare[1].toLowerCase()
+  }
+
+  return undefined
+}
+
+async function sha256File(filePath: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk)
+  }
+  return hash.digest('hex')
+}
+
+export async function cleanupStaleTempDirs(keepDir?: string): Promise<void> {
+  try {
+    const entries = await readdir(tmpdir())
+    await Promise.all(
+      entries
+        .filter((name) => TEMP_PREFIXES.some((prefix) => name.startsWith(prefix)))
+        .map((name) => join(tmpdir(), name))
+        .filter((fullPath) => fullPath !== keepDir)
+        .map((fullPath) => rm(fullPath, { recursive: true, force: true }).catch(() => {})),
+    )
+  } catch {
+    // Best-effort cleanup; never block updates
+  }
+}
+
+export async function assertInstallTargetWritable(target: string): Promise<void> {
+  if (!target.endsWith('.app')) throw new Error(`Cannot locate the app bundle: ${target}`)
+  if (target.startsWith('/Volumes/')) {
+    throw new Error('Move the app to Applications before updating (cannot update while running from a disk image).')
+  }
+  if (target.includes('/AppTranslocation/')) {
+    throw new Error('Move the app to Applications before updating (app is running from a translocated path).')
+  }
+  try {
+    await access(dirname(target), constants.W_OK)
+  } catch {
+    throw new Error(
+      `Cannot write to ${dirname(target)}. Move the app to a writable folder such as ~/Applications or update with administrator permissions.`,
+    )
+  }
+}
 
 export function isNewer(latest: string, current: string): boolean {
   const parse = (v: string) => v.replace(/^v/, '').split('-')[0].split('.').map((n) => Number(n) || 0)
@@ -29,19 +156,30 @@ export function isNewer(latest: string, current: string): boolean {
   return false
 }
 
-class ForkUpdater extends EventEmitter {
+export class ForkUpdater extends EventEmitter {
   autoDownload = true
   autoInstallOnAppQuit = false
   autoRunAppAfterInstall = true
   private dmg?: string
   private fetched?: string
+  private checking?: Promise<null>
+  private downloading?: Promise<void>
 
-  async checkForUpdates(): Promise<null> {
+  checkForUpdates(): Promise<null> {
+    if (this.checking) return this.checking
+    this.checking = this.runCheck().finally(() => {
+      this.checking = undefined
+    })
+    return this.checking
+  }
+
+  private async runCheck(): Promise<null> {
+    await cleanupStaleTempDirs(this.dmg ? dirname(this.dmg) : undefined)
     if (process.platform !== 'darwin') {
       this.emit('update-not-available')
       return null
     }
-    const res = await fetch(RELEASES_URL, { headers: HEADERS })
+    const res = await fetchWithRetry(RELEASES_URL, { headers: HEADERS }, { timeoutMs: METADATA_TIMEOUT_MS, retries: 2 })
     if (res.status === 404) {
       this.emit('update-not-available') // no releases published yet
       return null
@@ -60,30 +198,84 @@ class ForkUpdater extends EventEmitter {
       this.emit('update-downloaded', { version })
       return null
     }
-    void this.download(asset.browser_download_url, asset.size, version).catch((err: unknown) => this.emit('error', err))
+    const checksumAsset =
+      assets.find((a) => a.name === `${asset.name}.sha256`) ?? assets.find((a) => a.name === 'checksums.txt')
+    void this.download(asset.browser_download_url, asset.size, version, asset.name, checksumAsset?.browser_download_url).catch(
+      (err: unknown) => this.emit('error', err),
+    )
     return null
   }
 
-  private async download(url: string, size: number, version: string): Promise<void> {
-    const res = await fetch(url, { headers: { 'user-agent': HEADERS['user-agent'] } })
+  private download(
+    url: string,
+    size: number,
+    version: string,
+    assetName?: string,
+    checksumUrl?: string,
+  ): Promise<void> {
+    if (this.downloading) return this.downloading
+    this.downloading = this.runDownload(url, size, version, assetName, checksumUrl).finally(() => {
+      this.downloading = undefined
+    })
+    return this.downloading
+  }
+
+  private async runDownload(
+    url: string,
+    size: number,
+    version: string,
+    assetName?: string,
+    checksumUrl?: string,
+  ): Promise<void> {
+    const res = await fetchWithRetry(
+      url,
+      { headers: { 'user-agent': HEADERS['user-agent'] } },
+      { timeoutMs: DOWNLOAD_TIMEOUT_MS, retries: 2 },
+    )
     if (!res.ok || !res.body) throw new Error(`Update download failed: HTTP ${res.status}`)
     const total = Number(res.headers.get('content-length')) || size || 0
-    const file = join(await mkdtemp(join(tmpdir(), 'dia-update-')), 'update.dmg')
-    const body = Readable.fromWeb(res.body as WebReadableStream<Uint8Array>)
-    let received = 0
-    let last = -1
-    body.on('data', (chunk: Buffer) => {
-      received += chunk.length
-      const percent = total ? Math.floor((received / total) * 100) : 0
-      if (percent !== last) {
-        last = percent
-        this.emit('download-progress', { percent })
+    const dir = await mkdtemp(join(tmpdir(), 'dia-update-'))
+    const part = join(dir, 'update.dmg.part')
+    const file = join(dir, 'update.dmg')
+    try {
+      const body = Readable.fromWeb(res.body as WebReadableStream<Uint8Array>)
+      let received = 0
+      let last = -1
+      body.on('data', (chunk: Buffer) => {
+        received += chunk.length
+        const percent = total ? Math.floor((received / total) * 100) : 0
+        if (percent !== last) {
+          last = percent
+          this.emit('download-progress', { percent })
+        }
+      })
+      await pipeline(body, createWriteStream(part))
+      if (total > 0 && received !== total) {
+        throw new Error(`Update download incomplete: received ${received} of ${total} bytes`)
       }
-    })
-    await pipeline(body, createWriteStream(file))
-    this.dmg = file
-    this.fetched = version
-    this.emit('update-downloaded', { version })
+      if (checksumUrl && assetName) {
+        const csRes = await fetchWithRetry(
+          checksumUrl,
+          { headers: { 'user-agent': HEADERS['user-agent'] } },
+          { timeoutMs: METADATA_TIMEOUT_MS, retries: 2 },
+        )
+        if (!csRes.ok) throw new Error(`Checksum download failed: HTTP ${csRes.status}`)
+        const expected = parseSha256(await csRes.text(), assetName)
+        if (expected) {
+          const actual = await sha256File(part)
+          if (actual !== expected) {
+            throw new Error(`Update checksum mismatch: expected ${expected}, got ${actual}`)
+          }
+        }
+      }
+      await rename(part, file)
+      this.dmg = file
+      this.fetched = version
+      this.emit('update-downloaded', { version })
+    } catch (err) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {})
+      throw err
+    }
   }
 
   quitAndInstall(): void {
@@ -93,17 +285,17 @@ class ForkUpdater extends EventEmitter {
   private async install(): Promise<void> {
     if (!this.dmg) throw new Error('No downloaded update')
     const target = resolve(dirname(app.getPath('exe')), '..', '..') // …/Design Insaeit Agent.app
-    if (!target.endsWith('.app')) throw new Error(`Cannot locate the app bundle: ${target}`)
+    await assertInstallTargetWritable(target)
     const mount = await mkdtemp(join(tmpdir(), 'dia-mount-'))
-    await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, this.dmg])
+    const staged = `${target}.update`
+    const old = `${target}.old`
     try {
+      await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, this.dmg])
       const name = (await readdir(mount)).find((n) => n.endsWith('.app'))
       if (!name) throw new Error('Update image contains no app')
       const source = join(mount, name)
       const { stdout } = await run('/usr/bin/defaults', ['read', join(source, 'Contents', 'Info'), 'CFBundleIdentifier'])
       if (stdout.trim() !== BUNDLE_ID) throw new Error(`Update is not ${BUNDLE_ID}`)
-      const staged = `${target}.update`
-      const old = `${target}.old`
       await rm(staged, { recursive: true, force: true })
       await rm(old, { recursive: true, force: true })
       await run('/usr/bin/ditto', [source, staged])
@@ -116,8 +308,15 @@ class ForkUpdater extends EventEmitter {
         throw err
       }
       await rm(old, { recursive: true, force: true }).catch(() => {})
+      await rm(dirname(this.dmg), { recursive: true, force: true }).catch(() => {})
+      this.dmg = undefined
+      this.fetched = undefined
+    } catch (err) {
+      await rm(staged, { recursive: true, force: true }).catch(() => {})
+      throw err
     } finally {
       await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => {})
+      await rm(mount, { recursive: true, force: true }).catch(() => {})
     }
     app.relaunch()
     app.exit(0)

@@ -6,7 +6,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { SwitchRow } from '@/components/ui/Switch'
 import { composerPasteFiles } from '@/components/session/composerPasteFiles'
 import { subscribeComposerDraft } from '@/components/session/composerDraftChanges'
-import type { AgentSessionCommand, Attachment } from '@/lib/api/types'
+import type { ACPPermissionOption, AgentSessionCommand, Attachment } from '@/lib/api/types'
 import { contextInputs, hasMessageContextContent } from '@/lib/messageContext'
 import type { ComposerContext, SendMessageHandler } from '@/lib/sendMessage'
 import { Popover } from '@/components/ui/Popover'
@@ -709,17 +709,31 @@ export function Composer({
 export function PlanDecisionCard({
   disabled,
   pending,
+  approveOptions,
+  defaultApproveOptionId,
   onImplement,
   onClarify,
+  onDeny,
 }: {
   disabled?: boolean
   pending?: boolean
-  onImplement: () => void
+  approveOptions?: ACPPermissionOption[]
+  defaultApproveOptionId?: string
+  onImplement: (optionId?: string) => void
   onClarify: (text: string) => void
+  onDeny?: () => void
 }) {
   const [clarifying, setClarifying] = useState(false)
   const [text, setText] = useState('')
+  const [selectedOptionId, setSelectedOptionId] = useState<string | undefined>(defaultApproveOptionId)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setSelectedOptionId((current) => {
+      if (current && approveOptions?.some((option) => option.id === current)) return current
+      return defaultApproveOptionId ?? approveOptions?.[0]?.id
+    })
+  }, [approveOptions, defaultApproveOptionId])
 
   useEffect(() => {
     if (clarifying) inputRef.current?.focus()
@@ -733,14 +747,39 @@ export function PlanDecisionCard({
     setClarifying(false)
   }
 
+  const activeOptionId = selectedOptionId ?? defaultApproveOptionId
+
   return (
     <div className="rounded-[12px] bg-surface p-2.5">
       <p className="px-2 pt-0.5 pb-2 text-sm font-medium text-ink">Implement this plan?</p>
+      {approveOptions && approveOptions.length > 1 ? (
+        <div className="flex flex-wrap gap-1.5 px-2 pb-2" role="group" aria-label="Execution mode">
+          {approveOptions.map((option) => {
+            const selected = option.id === activeOptionId
+            return (
+              <button
+                key={option.id}
+                type="button"
+                disabled={disabled || pending}
+                aria-pressed={selected}
+                onClick={() => setSelectedOptionId(option.id)}
+                className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-default disabled:opacity-60 ${
+                  selected
+                    ? 'bg-primary-soft text-primary'
+                    : 'bg-bg text-ink-2 hover:bg-surface-2 hover:text-ink'
+                }`}
+              >
+                {option.name}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
       <div className="flex flex-col gap-0.5">
         <motion.button
           type="button"
           disabled={disabled || pending}
-          onClick={onImplement}
+          onClick={() => onImplement(activeOptionId)}
           whileTap={{ scale: 0.99 }}
           className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-full px-3 text-left text-sm font-medium text-ink transition-colors duration-150 hover:bg-primary-soft disabled:cursor-default disabled:opacity-60"
         >
@@ -796,10 +835,22 @@ export function PlanDecisionCard({
             whileTap={{ scale: 0.99 }}
             className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-full px-3 text-left text-sm text-ink-2 transition-colors duration-150 hover:bg-surface-2 hover:text-ink disabled:cursor-default disabled:opacity-60"
           >
-            <X size={15} className="shrink-0 text-ink-3" />
             No, I'll clarify first
           </motion.button>
         )}
+
+        {onDeny ? (
+          <motion.button
+            type="button"
+            disabled={disabled || pending}
+            onClick={onDeny}
+            whileTap={{ scale: 0.99 }}
+            className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-full px-3 text-left text-sm text-ink-2 transition-colors duration-150 hover:bg-danger-soft hover:text-danger disabled:cursor-default disabled:opacity-60"
+          >
+            <X size={15} className="shrink-0 text-ink-3" />
+            Deny plan
+          </motion.button>
+        ) : null}
       </div>
     </div>
   )

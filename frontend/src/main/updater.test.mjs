@@ -4,10 +4,9 @@ import { EventEmitter } from 'node:events'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 if (process.env.JAZ_UPDATER_TEST_CHILD === '1') {
-  const app = { isPackaged: true }
+  const app = { isPackaged: true, getVersion: () => '0.0.158' }
   const powerMonitor = new EventEmitter()
   const autoUpdater = new EventEmitter()
-  const nativeAutoUpdater = new EventEmitter()
   const handlers = new Map()
   const sent = []
   const timers = []
@@ -18,7 +17,7 @@ if (process.env.JAZ_UPDATER_TEST_CHILD === '1') {
     checks += 1
     return Promise.resolve(null)
   }
-  mock.module('electron', () => ({ app, powerMonitor, autoUpdater: nativeAutoUpdater, ipcMain: { handle: (name, handler) => handlers.set(name, handler) } }))
+  mock.module('electron', () => ({ app, powerMonitor, ipcMain: { handle: (name, handler) => handlers.set(name, handler) } }))
   mock.module('./forkUpdater', () => ({ autoUpdater }))
   mock.module('./backend', () => ({ terminateLocalBackend: (...args) => terminate(...args) }))
   const { createUpdateController } = await import('./updater')
@@ -105,7 +104,6 @@ if (process.env.JAZ_UPDATER_TEST_CHILD === '1') {
   test('install IPC accepts once, publishes progress, preserves retry and ignores stale work', async () => {
     app.isPackaged = true
     autoUpdater.removeAllListeners()
-    nativeAutoUpdater.removeAllListeners()
     const controller = createUpdateController(() => ({ webContents: { send: (...args) => sent.push(args) } }))
     controller.start()
     controller.registerIpc()
@@ -156,7 +154,6 @@ if (process.env.JAZ_UPDATER_TEST_CHILD === '1') {
       expect(getStatus()).toEqual({ state: 'installing', version: '0.0.159' })
       autoUpdater.emit('error', new Error('Installer failed asynchronously'))
       expect(getStatus()).toEqual({ state: 'downloaded', version: '0.0.159', error: 'Installer failed asynchronously' })
-      expect(nativeAutoUpdater.listenerCount('before-quit-for-update')).toBe(0)
       expect(install()).toEqual({ ok: true })
       pending[1].reject(new Error('Preparation failed'))
       await Promise.resolve()
@@ -180,6 +177,39 @@ if (process.env.JAZ_UPDATER_TEST_CHILD === '1') {
     } finally {
       log.mockRestore()
     }
+  })
+
+  test('manual check emits up-to-date on update-not-available and available state guards duplicate checks', async () => {
+    app.isPackaged = true
+    autoUpdater.removeAllListeners()
+    sent.length = 0
+    const beforeChecks = checks
+    autoUpdater.checkForUpdates = () => {
+      checks += 1
+      return Promise.resolve(null)
+    }
+    const controller = createUpdateController(() => ({ webContents: { send: (...args) => sent.push(args) } }))
+    controller.start()
+
+    // Manual check -> up-to-date
+    controller.checkForUpdates()
+    expect(checks).toBe(beforeChecks + 1)
+    expect(sent.at(-1)).toEqual(['jaz:update-status', { state: 'checking' }])
+    autoUpdater.emit('update-not-available')
+    expect(sent.at(-1)).toEqual(['jaz:update-status', { state: 'up-to-date', version: '0.0.158' }])
+
+    // Background check -> idle
+    powerMonitor.emit('resume')
+    expect(checks).toBe(beforeChecks + 2)
+    autoUpdater.emit('update-not-available')
+    expect(sent.at(-1)).toEqual(['jaz:update-status', { state: 'idle' }])
+
+    // available state guards check()
+    autoUpdater.emit('update-available', { version: '0.0.160' })
+    expect(sent.at(-1)).toEqual(['jaz:update-status', { state: 'available', version: '0.0.160' }])
+    controller.checkForUpdates()
+    powerMonitor.emit('resume')
+    expect(checks).toBe(beforeChecks + 2)
   })
 } else {
   test('desktop updater scheduling in an isolated Electron fixture', () => {

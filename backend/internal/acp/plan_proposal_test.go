@@ -173,6 +173,138 @@ func TestClaudePlanRequestedStreamsAssistantTextLive(t *testing.T) {
 	}
 }
 
+func TestPlanApprovalAndDenialClearTurnPlan(t *testing.T) {
+	options := []sessionevents.ACPPermissionOption{
+		{ID: "bypassPermissions", Name: "Bypass permissions", Kind: "allow_always"},
+		{ID: "acceptEdits", Name: "Accept edits", Kind: "allow_once"},
+		{ID: "plan", Name: "Deny", Kind: "reject_once"},
+	}
+
+	setupPending := func(t *testing.T, f planTurnFixture, requestID string) chan permissionAnswer {
+		t.Helper()
+		if err := f.manager.store.StartSessionTurn(f.job.ID, storage.Turn{
+			PlanRequested: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		published := make(chan struct{})
+		close(published)
+		answerCh := make(chan permissionAnswer, 1)
+		f.manager.permissionMu.Lock()
+		f.manager.pendingPermission[requestID] = &pendingPermission{
+			sessionID: f.job.ID,
+			request: sessionevents.ACPPermission{
+				ID:        requestID,
+				SessionID: f.job.ID,
+				Title:     "Approve plan",
+				Status:    "pending",
+				Options:   options,
+			},
+			answer:    answerCh,
+			published: published,
+		}
+		f.manager.permissionMu.Unlock()
+		return answerCh
+	}
+
+	t.Run("explicit approval clears turn plan", func(t *testing.T) {
+		f := newPlanTurnFixture(t, AgentClaude)
+		answerCh := setupPending(t, f, "perm-approve")
+
+		if err := f.manager.AnswerInteractive(f.ctx, InteractiveAnswer{
+			Session:   f.job.ID,
+			RequestID: "perm-approve",
+			OptionID:  "acceptEdits",
+		}); err != nil {
+			t.Fatalf("AnswerInteractive failed: %v", err)
+		}
+
+		ans := <-answerCh
+		if ans.OptionID != "acceptEdits" {
+			t.Fatalf("expected option acceptEdits, got %q", ans.OptionID)
+		}
+		f.job.mu.RLock()
+		planRequested := f.job.turn.planRequested
+		f.job.mu.RUnlock()
+		if planRequested {
+			t.Fatal("expected job.turn.planRequested to be false after approval")
+		}
+		session, err := f.manager.store.LoadSession(f.job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.Turn != nil && session.Turn.PlanRequested {
+			t.Fatal("expected stored turn PlanRequested to be cleared after approval")
+		}
+	})
+
+	t.Run("explicit denial clears turn plan", func(t *testing.T) {
+		f := newPlanTurnFixture(t, AgentClaude)
+		answerCh := setupPending(t, f, "perm-deny")
+
+		if err := f.manager.AnswerInteractive(f.ctx, InteractiveAnswer{
+			Session:       f.job.ID,
+			RequestID:     "perm-deny",
+			OptionID:      "plan",
+			Text:          "",
+			PlanRequested: false,
+		}); err != nil {
+			t.Fatalf("AnswerInteractive failed: %v", err)
+		}
+
+		ans := <-answerCh
+		if ans.OptionID != "plan" {
+			t.Fatalf("expected option plan, got %q", ans.OptionID)
+		}
+		f.job.mu.RLock()
+		planRequested := f.job.turn.planRequested
+		f.job.mu.RUnlock()
+		if planRequested {
+			t.Fatal("expected job.turn.planRequested to be false after explicit denial")
+		}
+		session, err := f.manager.store.LoadSession(f.job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.Turn != nil && session.Turn.PlanRequested {
+			t.Fatal("expected stored turn PlanRequested to be cleared after explicit denial")
+		}
+	})
+
+	t.Run("revision with prompt keeps turn plan", func(t *testing.T) {
+		f := newPlanTurnFixture(t, AgentClaude)
+		answerCh := setupPending(t, f, "perm-revise")
+
+		if err := f.manager.AnswerInteractive(f.ctx, InteractiveAnswer{
+			Session:       f.job.ID,
+			RequestID:     "perm-revise",
+			OptionID:      "plan",
+			Text:          "Add unit tests to step 2",
+			PlanRequested: true,
+		}); err != nil {
+			t.Fatalf("AnswerInteractive failed: %v", err)
+		}
+
+		ans := <-answerCh
+		if ans.OptionID != "plan" {
+			t.Fatalf("expected option plan, got %q", ans.OptionID)
+		}
+		f.job.mu.RLock()
+		planRequested := f.job.turn.planRequested
+		f.job.mu.RUnlock()
+		if !planRequested {
+			t.Fatal("expected job.turn.planRequested to remain true during revision")
+		}
+		session, err := f.manager.store.LoadSession(f.job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.Turn == nil || !session.Turn.PlanRequested {
+			t.Fatal("expected stored turn PlanRequested to remain true during revision")
+		}
+	})
+}
+
 func receiveEvent(t *testing.T, ch <-chan sessionevents.Event) sessionevents.Event {
 	t.Helper()
 	select {

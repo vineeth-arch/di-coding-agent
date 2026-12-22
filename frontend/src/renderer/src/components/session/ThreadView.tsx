@@ -346,14 +346,20 @@ export function ThreadView({
     queryClient.invalidateQueries({ queryKey: keys.usage })
   }, [handleSend, queryClient, sessionId])
 
+  const [dismissedPlanDecisionId, setDismissedPlanDecisionId] = useState<string | undefined>(undefined)
+
   const answerPlanApproval = useCallback(async (
     approval: PlanApprovalAction,
-    action: 'implement' | 'clarify',
+    action: 'implement' | 'clarify' | 'deny',
     text = '',
+    optionId?: string,
   ) => {
     if (isReadOnly) return
     const parentVisible = approval.sessionId !== sessionId
     if (approval.type === 'message') {
+      if (action === 'deny') {
+        return
+      }
       await sendACPFallback(
         approval.sessionId,
         action === 'implement' ? 'Implement the plan.' : text,
@@ -368,7 +374,15 @@ export function ThreadView({
     if (action === 'implement') {
       await answerSessionInteractiveResponse(approval.sessionId, {
         request_id: approval.requestId,
-        option_id: approval.approveOptionId,
+        option_id: optionId ?? approval.approveOptionId,
+        parent_visible: parentVisible,
+      })
+    } else if (action === 'deny') {
+      await answerSessionInteractiveResponse(approval.sessionId, {
+        request_id: approval.requestId,
+        option_id: approval.denyOptionId ?? approval.clarifyOptionId,
+        text: '',
+        plan_requested: false,
         parent_visible: parentVisible,
       })
     } else {
@@ -487,16 +501,22 @@ export function ThreadView({
     hasBlockingPendingPermission,
     latestPlanDecisionSurface,
     planDecisionApproval,
+    planDecisionId,
     planDecisionIsCurrent,
     panelProgress,
     providerSubagents,
     spawnedThreads,
     sideChatEvents,
   } = derived
+  const planDecisionDismissed = Boolean(
+    dismissedPlanDecisionId &&
+      dismissedPlanDecisionId === (planDecisionId ?? planDecisionApproval?.sessionId),
+  )
   const showPlanDecision = Boolean(
     latestPlanDecisionSurface?.awaitingApproval &&
       planDecisionApproval &&
       planDecisionIsCurrent &&
+      !planDecisionDismissed &&
       !pending &&
       !hasBlockingPendingPermission,
   )
@@ -710,11 +730,13 @@ export function ThreadView({
               ) : showPlanDecision ? (
                 <PlanDecisionCard
                   pending={planDecisionPending}
-                  onImplement={() => {
+                  approveOptions={planDecisionApproval?.type === 'permission' ? planDecisionApproval.approveOptions : undefined}
+                  defaultApproveOptionId={planDecisionApproval?.type === 'permission' ? planDecisionApproval.approveOptionId : undefined}
+                  onImplement={(optionId) => {
                     if (!planDecisionApproval) return
                     setPlanDecisionPending(true)
                     setPlanDecisionError('')
-                    void answerPlanApproval(planDecisionApproval, 'implement')
+                    void answerPlanApproval(planDecisionApproval, 'implement', '', optionId)
                       .catch((err: Error) => setPlanDecisionError(err.message || 'Sending the approval failed.'))
                       .finally(() => setPlanDecisionPending(false))
                   }}
@@ -724,6 +746,19 @@ export function ThreadView({
                     setPlanDecisionError('')
                     void answerPlanApproval(planDecisionApproval, 'clarify', text)
                       .catch((err: Error) => setPlanDecisionError(err.message || 'Sending the reply failed.'))
+                      .finally(() => setPlanDecisionPending(false))
+                  }}
+                  onDeny={() => {
+                    if (!planDecisionApproval) return
+                    setPlanDecisionPending(true)
+                    setPlanDecisionError('')
+                    void answerPlanApproval(planDecisionApproval, 'deny')
+                      .then(() => {
+                        if (planDecisionApproval.type === 'message') {
+                          setDismissedPlanDecisionId(planDecisionId ?? planDecisionApproval.sessionId)
+                        }
+                      })
+                      .catch((err: Error) => setPlanDecisionError(err.message || 'Denying the plan failed.'))
                       .finally(() => setPlanDecisionPending(false))
                   }}
                 />

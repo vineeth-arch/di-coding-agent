@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join, normalize, parse, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { ipcMain, shell } from 'electron'
 import type { createConnectionSession } from '@main/connectionSession'
 import { trustedWindow } from '@main/permissions'
@@ -9,7 +10,7 @@ import { FILE_ACTIONS_CHANNEL, INSPECT_DROPPED_FILE_CHANNEL, isOutsideSessionRoo
 import { isPreviewProxyTargetHostname } from '@shared/preview'
 import type { SessionSnapshot } from '@shared/connectionSession'
 
-async function externalFileToReveal(path: string): Promise<string | null> {
+async function checkSafeLocalFile(path: string): Promise<string | null> {
   if (!isAbsolute(path) || /^[/\\]{2}/.test(path)) return null
   const clean = normalize(path)
   const { root } = parse(clean)
@@ -23,6 +24,28 @@ async function externalFileToReveal(path: string): Promise<string | null> {
     if (!info || info.isSymbolicLink()) return null
   }
   return info?.isFile() ? child : null
+}
+
+async function externalFileToReveal(path: string): Promise<string | null> {
+  let candidate = path.trim()
+  if (/^file:\/\//i.test(candidate)) {
+    try {
+      candidate = fileURLToPath(candidate.replace(/[?#].*$/, ''))
+    } catch {
+      return null
+    }
+  } else if (candidate.startsWith('~/') || candidate.startsWith('~\\')) {
+    candidate = join(homedir(), candidate.slice(2))
+  }
+  const literal = await checkSafeLocalFile(candidate)
+  if (literal) return literal
+  const withoutHash = candidate.replace(/#.*$/, '')
+  if (withoutHash !== candidate) {
+    const match = await checkSafeLocalFile(withoutHash)
+    if (match) return match
+  }
+  const withoutLine = withoutHash.replace(/:\d+(?::\d+)?$/, '')
+  return withoutLine !== withoutHash ? checkSafeLocalFile(withoutLine) : null
 }
 
 export function installDroppedFileInspection(): void {

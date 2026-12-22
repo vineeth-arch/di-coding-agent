@@ -12,6 +12,7 @@ type ReadyStatus = Extract<UpdateStatus, { state: 'downloaded' }>
 const DOWN = 'M12 8v8m-4-4 4 4 4-4'
 const RESTART = 'M16.95 12a4.95 4.95 0 1 1-4.95-4.95c1.39 0 2.71.55 3.71 1.51l1.24 1.24m0-2.75v2.75h-2.75'
 const ALERT = 'M12 8v4m0 4h.01'
+const CHECK = 'M5 13l4 4L19 7'
 
 const TONES = {
   progress: { icon: 'text-ink-2', ring: 'stroke-primary' },
@@ -42,6 +43,15 @@ function look(status: VisibleStatus, install: (ready: ReadyStatus) => void, dism
         : { label: `Restart to install ${name}`, glyph: RESTART, tone: 'ready', arc: 100, onClick: () => install(status) }
     case 'installing':
       return { label: 'Restarting Jaz…', glyph: RESTART, tone: 'ready' }
+    case 'up-to-date':
+      return {
+        label: status.version ? `Up to date (v${status.version})` : 'Up to date',
+        detail: 'Click to dismiss',
+        glyph: CHECK,
+        tone: 'ready',
+        arc: 100,
+        onClick: dismiss,
+      }
     case 'error':
       return { label: 'Update failed', detail: `${status.message}\nClick to dismiss`, glyph: ALERT, tone: 'failed', arc: 100, onClick: dismiss }
   }

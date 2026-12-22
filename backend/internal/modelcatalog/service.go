@@ -79,11 +79,17 @@ func (s *Service) ProviderModels(id string) ([]Model, error) {
 			return nil, fmt.Errorf("%w for %q: %w", ErrCatalogUnavailable, meta.ID, err)
 		}
 		return models, nil
-	default:
-		apiKey := resolved.Config.APIKey
-		if strings.TrimSpace(apiKey) == "" && s.apiKeyLookup != nil && meta.APIKeyEnv != "" {
-			apiKey = s.apiKeyLookup(meta.APIKeyEnv)
+	case provider.ProviderDeepSeek, provider.ProviderKimi:
+		apiKey := s.resolveAPIKey(resolved)
+		if meta.OpenAICompatible && (!meta.RequiresAPIKey || apiKey != "") {
+			models, err := fetchOpenAICompatibleModels(context.Background(), meta.BaseURL, apiKey)
+			if err == nil && len(models) > 0 {
+				return models, nil
+			}
 		}
+		return curatedBuiltinProviderModels(meta), nil
+	default:
+		apiKey := s.resolveAPIKey(resolved)
 		if meta.OpenAICompatible && (!meta.RequiresAPIKey || apiKey != "") {
 			models, err := fetchOpenAICompatibleModels(context.Background(), meta.BaseURL, apiKey)
 			if err == nil && len(models) > 0 {
@@ -98,6 +104,43 @@ func (s *Service) ProviderModels(id string) ([]Model, error) {
 		}
 		return []Model{}, nil
 	}
+}
+
+func (s *Service) resolveAPIKey(resolved provider.ResolvedModelProvider) string {
+	apiKey := resolved.Config.APIKey
+	if strings.TrimSpace(apiKey) == "" && s.apiKeyLookup != nil && resolved.Meta.APIKeyEnv != "" {
+		apiKey = s.apiKeyLookup(resolved.Meta.APIKeyEnv)
+	}
+	return apiKey
+}
+
+func curatedBuiltinProviderModels(meta provider.ModelProvider) []Model {
+	var curated []Model
+	switch strings.TrimSpace(meta.ID) {
+	case provider.ProviderDeepSeek:
+		curated = []Model{
+			completeModelMetadata(modelWithoutProviderReasoning("deepseek-chat", "DeepSeek Chat", "Fast general-purpose and coding model")),
+			completeModelMetadata(modelWithoutProviderReasoning("deepseek-reasoner", "DeepSeek Reasoner", "Reasoning model for complex tasks")),
+		}
+	case provider.ProviderKimi:
+		curated = []Model{
+			completeModelMetadata(modelWithoutProviderReasoning("kimi-k2.5", "Kimi K2.5", "Flagship Moonshot coding and reasoning model")),
+			completeModelMetadata(modelWithoutProviderReasoning("kimi-k2-thinking", "Kimi K2 Thinking", "Extended reasoning model")),
+		}
+	}
+	if defaultModel := strings.TrimSpace(meta.DefaultModel); defaultModel != "" {
+		found := false
+		for _, m := range curated {
+			if m.Value == defaultModel {
+				found = true
+				break
+			}
+		}
+		if !found {
+			curated = append([]Model{completeModelMetadata(modelWithoutProviderReasoning(defaultModel, defaultModel, ""))}, curated...)
+		}
+	}
+	return curated
 }
 
 func (s *Service) AgentModels(agent string) []Model {

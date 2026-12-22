@@ -146,15 +146,18 @@ func (m *Manager) AnswerInteractive(ctx context.Context, req InteractiveAnswer) 
 	// the next non-plan turn re-applies the baseline. Jaz does not second-guess it.
 	// It does drop Plan mode from the stored turn: otherwise a turn resumed after
 	// a restart or provider failure is re-sent with plan_requested, and the agent
-	// plans again and asks for approval again.
-	if option, _ := permissionOption(pending.request.Options, req.OptionID); pending.request.VaultRequest == nil && strings.HasPrefix(option.Kind, "allow") {
+	// plans again and asks for approval again. Also drop it when the user
+	// explicitly denies the plan with no revision prompt.
+	if option, _ := permissionOption(pending.request.Options, req.OptionID); pending.request.VaultRequest == nil &&
+		(strings.HasPrefix(option.Kind, "allow") ||
+			(strings.HasPrefix(option.Kind, "reject") && text == "" && !req.PlanRequested)) {
 		job.mu.Lock()
 		if job.turn != nil {
 			job.turn.planRequested = false
 		}
 		job.mu.Unlock()
 		if err := m.store.ClearTurnPlan(job.ID); err != nil {
-			m.log.Warn("clear plan after approval", "session", job.ID, "err", err)
+			m.log.Warn("clear plan after decision", "session", job.ID, "err", err)
 		}
 	}
 	resolved := pending.request

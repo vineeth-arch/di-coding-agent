@@ -154,6 +154,10 @@ func WorkerAgentModel(agent string, defaults AgentDefaults) string {
 			return provider.DefaultOpenAIModel
 		case "", provider.ProviderOpenRouter:
 			return provider.DefaultOpenRouterModel
+		case provider.ProviderDeepSeek:
+			return provider.DefaultDeepSeekModel
+		case provider.ProviderKimi:
+			return provider.DefaultKimiModel
 		default:
 			return ""
 		}

@@ -1,4 +1,4 @@
-import { app, autoUpdater as nativeAutoUpdater, type BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { app, type BrowserWindow, ipcMain, powerMonitor } from 'electron'
 import { autoUpdater } from './forkUpdater'
 import type { UpdateStatus } from '../shared/update'
 import { terminateLocalBackend } from './backend'
@@ -18,6 +18,7 @@ function updateVersion(info: { version?: string }): string | undefined {
 export function createUpdateController(getMainWindow: () => BrowserWindow | null) {
   let timer: NodeJS.Timeout | null = null
   let status: UpdateStatus = { state: 'idle' }
+  let manualCheck = false
 
   function currentVersion(): string | undefined {
     return 'version' in status ? status.version : undefined
@@ -37,24 +38,28 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
       if (manual) setStatus({ state: 'error', message: 'Update checks require a packaged app.' })
       return
     }
-    if (status.state === 'checking' || status.state === 'downloading' || status.state === 'downloaded' || status.state === 'installing') {
+    if (
+      status.state === 'checking' ||
+      status.state === 'available' ||
+      status.state === 'downloading' ||
+      status.state === 'downloaded' ||
+      status.state === 'installing'
+    ) {
       return
     }
+    manualCheck = manual
     if (manual) setStatus({ state: 'checking' })
     void autoUpdater.checkForUpdates().catch((err: unknown) => {
       console.error('Jaz update check failed', err)
-      if (manual || status.state === 'checking') {
+      const wasManual = manualCheck
+      manualCheck = false
+      if (wasManual || status.state === 'checking') {
         downloadStatus({ state: 'error', message: err instanceof Error ? err.message : String(err) })
       }
     })
   }
 
-  function exitForUpdate(): void {
-    app.exit(0)
-  }
-
   function fail(message: string): void {
-    nativeAutoUpdater.removeListener('before-quit-for-update', exitForUpdate)
     if (status.state === 'installing' || status.state === 'downloaded') {
       setStatus({ state: 'downloaded', version: status.version, error: message })
     } else {
@@ -66,9 +71,6 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
     try {
       await terminateLocalBackend({ timeoutMs: 5_000, forceTimeoutMs: 1_000 }, 'install_update')
       if (status !== installing) return
-      if (process.platform === 'darwin') {
-        nativeAutoUpdater.once('before-quit-for-update', exitForUpdate)
-      }
       autoUpdater.quitAndInstall()
     } catch (err) {
       if (status === installing) fail(err instanceof Error ? err.message : String(err))
@@ -108,9 +110,10 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
       if (!app.isPackaged || timer) return
       autoUpdater.autoDownload = true
       autoUpdater.autoInstallOnAppQuit = false
-      autoUpdater.on('update-available', (info) =>
-        downloadStatus({ state: 'available', version: updateVersion(info) }),
-      )
+      autoUpdater.on('update-available', (info) => {
+        manualCheck = false
+        downloadStatus({ state: 'available', version: updateVersion(info) })
+      })
       autoUpdater.on('download-progress', (info) => {
         const percent = Number.isFinite(info.percent) ? Math.max(0, Math.min(100, info.percent)) : 0
         downloadStatus({ state: 'downloading', percent, version: currentVersion() })
@@ -118,7 +121,11 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
       autoUpdater.on('update-downloaded', (info) =>
         downloadStatus({ state: 'downloaded', version: updateVersion(info) }),
       )
-      autoUpdater.on('update-not-available', () => downloadStatus({ state: 'idle' }))
+      autoUpdater.on('update-not-available', () => {
+        const wasManual = manualCheck
+        manualCheck = false
+        downloadStatus(wasManual ? { state: 'up-to-date', version: app.getVersion() } : { state: 'idle' })
+      })
       autoUpdater.on('error', (err) => {
         console.error('Jaz updater error', err)
         if (status.state !== 'idle') {
