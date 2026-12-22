@@ -1094,6 +1094,38 @@ func (q *Queries) SetUserMark(ctx context.Context, arg SetUserMarkParams) error 
 	return err
 }
 
+const stageThreadModel = `-- name: StageThreadModel :execrows
+UPDATE threads SET turn = json_set(turn, '$.next_agent', json(?1))
+WHERE id = ?2 AND runtime = 'acp' AND status = 'running' AND turn <> ''
+`
+
+type StageThreadModelParams struct {
+	Selection interface{} `json:"selection"`
+	ID        string      `json:"id"`
+}
+
+func (q *Queries) StageThreadModel(ctx context.Context, arg StageThreadModelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, stageThreadModel, arg.Selection, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const stagedThreadModel = `-- name: StagedThreadModel :one
+SELECT CAST(json_extract(NULLIF(turn, ''), '$.next_agent') AS TEXT) AS selection
+FROM threads WHERE id = ?1
+  AND json_type(NULLIF(turn, ''), '$.next_agent') = 'object'
+  AND NOT EXISTS (SELECT 1 FROM swarm_members WHERE thread_id = threads.id AND state = 'killed')
+`
+
+func (q *Queries) StagedThreadModel(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, stagedThreadModel, id)
+	var selection string
+	err := row.Scan(&selection)
+	return selection, err
+}
+
 const switchSessionAgent = `-- name: SwitchSessionAgent :execrows
 UPDATE threads
 SET acp_agent = ?1, acp_session_id = NULL,

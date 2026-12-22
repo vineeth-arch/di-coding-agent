@@ -67,6 +67,7 @@ func (m *Manager) setPromptStateLocked(job *jobState, state storage.PromptState)
 		turn.promptSending = true
 	} else if state == storage.PromptConfirmed {
 		turn.promptObserved = true
+		job.modelSwitchContext = ""
 	}
 	return nil
 }

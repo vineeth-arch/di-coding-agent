@@ -376,7 +376,7 @@ func (s *Store) finishSessionTurn(id, status, errorMessage string, at time.Time,
 	}
 	defer tx.Rollback()
 	q := threaddb.New(tx)
-	nextAgent, err := stagedSwarmModel(ctx, tx, id)
+	nextAgent, err := stagedThreadModel(ctx, tx, id)
 	if err != nil {
 		return err
 	}

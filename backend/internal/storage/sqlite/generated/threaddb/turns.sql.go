@@ -411,16 +411,19 @@ const startSessionTurn = `-- name: StartSessionTurn :execrows
 UPDATE threads
 SET status = 'running',
     error = NULL,
-    turn = ?1,
+    turn = CASE WHEN json_extract(NULLIF(turn, ''), '$.next_agent') IS NOT NULL
+      AND json_extract(NULLIF(turn, ''), '$.id') = json_extract(?1, '$.id')
+      THEN json_set(?1, '$.next_agent', json_extract(turn, '$.next_agent'))
+      ELSE ?1 END,
     updated_at_ms = ?2,
     last_attention_at_ms = ?2
 WHERE id = ?3 AND NOT (archived = 1 AND source_type IS 'swarm_worker')
 `
 
 type StartSessionTurnParams struct {
-	Turn        string `json:"turn"`
-	StartedAtMs int64  `json:"started_at_ms"`
-	ID          string `json:"id"`
+	Turn        interface{} `json:"turn"`
+	StartedAtMs int64       `json:"started_at_ms"`
+	ID          string      `json:"id"`
 }
 
 func (q *Queries) StartSessionTurn(ctx context.Context, arg StartSessionTurnParams) (int64, error) {

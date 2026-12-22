@@ -62,8 +62,8 @@ func (m *Manager) SetIdleThreadModel(ctx context.Context, id string, choice Spaw
 	if session.RuntimeRef == nil {
 		return errors.New("agent thread is unavailable")
 	}
-	if len(session.QueuedMessages) > 0 || session.Turn != nil {
-		return errors.New("wait for the active or queued turn before changing models")
+	if session.Turn != nil {
+		return errors.New("wait for the active turn before changing models")
 	}
 	choice.ACPAgent = CanonicalAgentName(choice.ACPAgent)
 	current := CanonicalAgentName(session.RuntimeRef.Agent)
@@ -80,6 +80,39 @@ func (m *Manager) SetIdleThreadModel(ctx context.Context, id string, choice Spaw
 		return m.switchAgent(ctx, id, choice)
 	}
 	return m.SetModel(ctx, id, choice.Model, choice.ReasoningEffort)
+}
+
+func (m *Manager) SetThreadModel(ctx context.Context, id string, choice SpawnRequest) error {
+	session, err := m.store.LoadSession(id)
+	if err != nil {
+		return err
+	}
+	if session.RuntimeRef == nil || session.Runtime != storage.RuntimeACP {
+		return errors.New("agent thread is unavailable")
+	}
+	selection, err := m.ResolveNextThreadModel(ctx, session, choice)
+	if err != nil {
+		return err
+	}
+	selection.PreserveContext = true
+	if session.Turn != nil {
+		if session.Status == storage.StatusInterrupted {
+			return errors.New("resume or stop the interrupted turn before changing its model")
+		}
+		stager, ok := m.store.(storage.ThreadModelStager)
+		if !ok {
+			return errors.New("model changes during a turn require transactional thread storage")
+		}
+		return stager.StageThreadModel(ctx, id, selection)
+	}
+	resolved := SpawnRequest{
+		ACPAgent: selection.Agent, ModelProvider: selection.ModelProvider,
+		Model: selection.Model, ReasoningEffort: selection.ReasoningEffort,
+	}
+	if selection.Agent != CanonicalAgentName(session.RuntimeRef.Agent) || selection.ModelProvider != session.ModelProvider || agentPolicyForAgent(selection.Agent).modelMetaKey != "" {
+		return m.switchAgentWithContext(ctx, id, resolved, true)
+	}
+	return m.SetIdleThreadModel(ctx, id, resolved)
 }
 
 func (m *Manager) ResolveNextThreadModel(ctx context.Context, session storage.Session, choice SpawnRequest) (storage.AgentSelection, error) {

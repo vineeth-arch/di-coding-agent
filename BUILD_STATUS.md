@@ -1,5 +1,12 @@
 # Build Status — Design Insaeit Agent
 
+## 2026-12-22 — v0.1.13 model-switch candidate
+
+- `feat/queued-model-switch` in `di-coding-agent-model-switch`: large blocking model dialog, durable next-turn selection, queue ordering, restart/resume preservation and bounded context transfer. Includes the preceding plan-approval repair.
+- Focused race regressions, swarm model test, vet, frontend typecheck/lint, desktop/web builds and isolated backend health smoke passed. Browser interaction checks used the actual UI with a simulated backend.
+- Installed app observed at v0.1.12; v0.1.13 installation and authenticated provider verification are pending. Full-suite baseline failures are documented in HANDOFF.md.
+- v0.1.13 DMG checksum and the contained app's deep/strict signature both verified after local ad-hoc signing.
+
 ## 2026-12-22 — Isolated v0.1.11 plan-approval candidate
 
 - Branch `fix/plan-approval-review` in sibling worktree `di-coding-agent-plan-approval`.

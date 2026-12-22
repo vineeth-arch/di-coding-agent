@@ -47,10 +47,15 @@ type SessionStore interface {
 
 type AgentSelection struct {
 	Agent, CredentialProfileID, ModelProvider, Model, ReasoningEffort string
+	PreserveContext                                                   bool `json:"preserve_context,omitempty"`
 }
 
 type AgentSwitchStore interface {
 	SwitchSessionAgent(context.Context, string, AgentSelection) (sessionevents.Event, error)
+}
+
+type ThreadModelStager interface {
+	StageThreadModel(context.Context, string, AgentSelection) error
 }
 
 type SessionTranscriptReader interface {

@@ -1,5 +1,16 @@
 # Agent Handoff — Design Insaeit Agent
 
+## 2026-12-22 — Queued model switching, v0.1.13
+
+- Worktree `/Users/vineethnair/Vibe Code/di-coding-agent-model-switch`, branch `feat/queued-model-switch`. Includes the plan-approval branch plus provider-switch commit `c1968edb9` (cherry-picked as `124d4c240`). The original checkout's unfinished Done/Not done edits remain untouched.
+- `ThreadModelPicker.tsx` uses a large modal, separates active/pending selections, keeps errors visible, prevents duplicate/no-op confirmation and captures the originating thread for saves. `Modal.tsx` blocks dismissal during saving and contains keyboard focus through content changes. `SessionTitlebar.tsx` keys picker state by thread.
+- The model endpoint takes admission/session locks, validates through ACP and returns public `next_model` state. Running selections reuse `Turn.NextAgent`; SQLite commits them with turn completion, preserves them when the same turn resumes, and retains the killed-worker guard. New inputs wait instead of entering the old model. Latest valid selection wins; a rejected selection preserves the earlier one.
+- User model changes mark their agent-switch event with ACP origin `user_model_change`. Only those fresh native sessions receive the redacted recent transcript/tool context in their first prompt. Ordinary provider failover is unchanged. This context is bounded to 20 messages/24,000 text characters; no extra handover response is started.
+- Checks passed: focused storage/server/ACP regression tests with race detection; swarm model regression; Go vet; frontend typecheck and targeted ESLint; desktop/web builds. Real backend started under a scratch `DICODING_HOME`, returned `/health` 200 and was stopped. Existing baseline suite failures from the earlier milestone remain outside this change; the full suites were not rerun here.
+- Browser fixture using the actual picker/modal verified disabled no-op confirmation, pending save, error retention/retry, pending/active success, focus containment, 672px dialog width and no horizontal overflow at an 800px viewport. It used simulated backend responses and did not change live threads. Screenshot capture timed out; authenticated provider switching and installed UI still need checking.
+- v0.1.12 was an intermediate candidate; v0.1.13 includes final review fixes. The v0.1.13 candidate was ad-hoc re-signed with identifiers/entitlements preserved and the DMG regenerated. DMG checksum and deep/strict signature of the app mounted from that DMG both passed. Installer: `frontend/dist/Design Insaeit Agent-0.1.13-arm64.dmg`.
+- Installed app was observed at v0.1.12 during this turn. Installation/restart, GitHub push/release and merge are not authorized by the prior approvals. Abruptly interrupted turns must be resumed or stopped before replacing their model; existing pending selections survive that recovery.
+
 ## 2026-12-22 — Plan approval repair candidate
 
 - Worktree: `/Users/vineethnair/Vibe Code/di-coding-agent-plan-approval`, branch `fix/plan-approval-review`, based on `14233b0c6`.

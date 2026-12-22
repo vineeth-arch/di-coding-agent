@@ -121,6 +121,7 @@ type jobState struct {
 	usage                 usageAccumulator
 	turnResultDiscarded   bool
 	turnContextExtensions promptmodule.Modules
+	modelSwitchContext    string
 	assistant             assistantTurn
 	thoughtText           strings.Builder
 	// leases counts callers holding the process outside a turn; retired marks

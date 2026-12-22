@@ -22,6 +22,10 @@ func (m *Manager) SwitchAgent(ctx context.Context, sessionID, agent string) erro
 }
 
 func (m *Manager) switchAgent(ctx context.Context, sessionID string, choice SpawnRequest) error {
+	return m.switchAgentWithContext(ctx, sessionID, choice, false)
+}
+
+func (m *Manager) switchAgentWithContext(ctx context.Context, sessionID string, choice SpawnRequest, preserveContext bool) error {
 	defer m.resumeLocks.Lock(sessionID)()
 	session, err := m.store.LoadSession(sessionID)
 	if err != nil {
@@ -38,6 +42,7 @@ func (m *Manager) switchAgent(ctx context.Context, sessionID string, choice Spaw
 	if err != nil {
 		return err
 	}
+	selection.PreserveContext = preserveContext
 	choiceStore, ok := m.store.(storage.AgentSwitchStore)
 	if !ok {
 		return errors.New("agent switching requires transactional thread storage")

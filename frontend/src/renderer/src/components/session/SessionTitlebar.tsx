@@ -42,7 +42,7 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
     [mode, open, toggleMode],
   )
   const slot = useMemo(() => header ? header({ open: open && mode === 'overview', onToggle: () => toggleMode('overview') }) : <>
-    <ThreadModelPicker session={session} running={Boolean(running)} />
+    <ThreadModelPicker key={session.id} session={session} running={Boolean(running)} />
     <TokenStats session={session} />
     <CloudThreadControls session={session} onOpenDiff={openDiff} onOpenOverview={openOverview} />
   </>, [header, open, mode, toggleMode, openDiff, openOverview, session, running])

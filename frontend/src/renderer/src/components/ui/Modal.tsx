@@ -65,6 +65,7 @@ export function Modal({
   children,
   size = 'md',
   chromeless = false,
+  dismissible = true,
   className = '',
 }: {
   open: boolean
@@ -81,6 +82,7 @@ export function Modal({
   // Drop the standard header and body padding so the children own the full
   // panel surface (e.g. a full-bleed hero). Close stays as a floating control.
   chromeless?: boolean
+  dismissible?: boolean
   className?: string
 }) {
   const reduce = useReducedEffectsMotion()
@@ -113,7 +115,7 @@ export function Modal({
         // and the modal only closes on the next press.
         if (panelRef.current?.querySelector('[data-escape-surface]')) return
         consumeEscapeKey(event)
-        onClose()
+        if (dismissible) onClose()
         return
       }
       if (event.key !== 'Tab') return
@@ -122,10 +124,19 @@ export function Modal({
       const focusable = panel.querySelectorAll<HTMLElement>(
         'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])',
       )
-      if (focusable.length === 0) return
+      if (focusable.length === 0) {
+        event.preventDefault()
+        panel.focus()
+        return
+      }
       const first = focusable[0]
       const last = focusable[focusable.length - 1]
       const active = document.activeElement
+      if (!panel.contains(active) || active === panel) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+        return
+      }
       if (event.shiftKey && active === first) {
         event.preventDefault()
         last.focus()
@@ -139,7 +150,7 @@ export function Modal({
       document.removeEventListener('keydown', onKey, true)
       unregisterLayer()
     }
-  }, [open, onClose])
+  }, [open, onClose, dismissible])
 
   return createPortal(
     <AnimatePresence>
@@ -150,7 +161,7 @@ export function Modal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
-          onClick={onClose}
+          onClick={() => { if (dismissible) onClose() }}
         >
           <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
             <motion.div
@@ -171,6 +182,7 @@ export function Modal({
                   variant="ghost"
                   size="sm"
                   onClick={onClose}
+                  disabled={!dismissible}
                   aria-label="Close"
                   className="absolute right-3 top-3 z-10 bg-bg/60 backdrop-blur-sm"
                 >
@@ -196,6 +208,7 @@ export function Modal({
                     variant="ghost"
                     size="sm"
                     onClick={onClose}
+                    disabled={!dismissible}
                     aria-label="Close"
                     className="-mr-1.5 -mt-1"
                   >

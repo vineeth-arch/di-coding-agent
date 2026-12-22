@@ -2,6 +2,19 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.13 (2026-12-22)
+
+- Replace inline model confirmation with a large blocking dialog showing agent, provider, model and reasoning effort. Saving disables dismissal; errors stay visible for retry; unchanged selections cannot be submitted.
+- Accept model changes during a response. The current turn finishes on its original model; the latest validated selection is saved durably and applied atomically before subsequent queued inputs run.
+- Preserve pending selections across restart and resume. Inputs submitted after confirmation wait instead of steering the previous model. The titlebar distinguishes the active model from the next model.
+- Transfer redacted recent conversation and tool results to the first prompt of a new native session after a user model change, without starting an extra response. The transfer is bounded to 20 messages and 24,000 text characters; the full transcript remains available in the thread.
+- Keep save results tied to the originating thread and retain keyboard focus when confirmation changes state.
+- Includes the earlier plan-approval repair. No database migration or new dependency is required.
+
+## v0.1.12 (2026-12-22)
+
+- Intermediate model-switch candidate. Superseded by v0.1.13 after the final navigation/save-state review. Patch increments were retained for build tracking.
+
 ## v0.1.11 (2026-12-22)
 
 - Route Antigravity plan proposals to their thread and persist them for reload; proposals previously omitted the session ID and were never delivered.

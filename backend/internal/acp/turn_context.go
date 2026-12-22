@@ -16,6 +16,9 @@ import (
 
 func (m *Manager) newTurnContext(ctx context.Context, job *jobState, session storage.Session, output *storage.TurnOutput) (prompt.Sections, string, error) {
 	sections, err := m.sessionContext(ctx, session, job.ACPAgent, job.Cwd, job.turnContextExtensions.Text(), output)
+	job.mu.RLock()
+	sections.Add(prompt.MessageContext, job.modelSwitchContext)
+	job.mu.RUnlock()
 	digest := session.PromptDigest
 	if err == nil && m.cfg.TurnNote != nil && !restrictedWorkerPolicy(effectiveMCPServerPolicy(session)) {
 		notes, shown := m.cfg.TurnNote(session)

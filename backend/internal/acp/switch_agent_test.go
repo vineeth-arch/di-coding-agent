@@ -22,9 +22,11 @@ func newTwoAgentManager(t *testing.T, store acp.Store, workspace string) *acp.Ma
 			Command: os.Args[0],
 			Args:    []string{"-test.run=TestFakeACPAgentProcess"},
 			Env: map[string]string{
-				"JAZ_FAKE_ACP_AGENT":                "1",
-				"JAZ_FAKE_ACP_LOAD":                 "1",
-				"JAZ_FAKE_ACP_MATERIALIZED_SESSION": filepath.Join(t.TempDir(), "session"),
+				"JAZ_FAKE_ACP_AGENT":                  "1",
+				"JAZ_FAKE_ACP_LOAD":                   "1",
+				"JAZ_FAKE_ACP_EXPECT_PROMPT_TRIGGER":  "hello",
+				"JAZ_FAKE_ACP_EXPECT_PROMPT_CONTAINS": "prior turn",
+				"JAZ_FAKE_ACP_MATERIALIZED_SESSION":   filepath.Join(t.TempDir(), "session"),
 			},
 		}
 	}
@@ -58,7 +60,7 @@ func TestSwitchAgentStartsAFreshNativeSessionThatSurvivesARestart(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	if err := manager.SwitchAgent(ctx, spawned.SessionID, acp.AgentClaude); err != nil {
+	if err := manager.SetThreadModel(ctx, spawned.SessionID, acp.SpawnRequest{ACPAgent: acp.AgentClaude}); err != nil {
 		t.Fatal(err)
 	}
 	switched, err := store.LoadSession(spawned.SessionID)
@@ -87,5 +89,32 @@ func TestSwitchAgentStartsAFreshNativeSessionThatSurvivesARestart(t *testing.T) 
 	}
 	if resumed.RuntimeRef.SessionID == "" {
 		t.Fatal("the new agent's native session was not kept after its first prompt")
+	}
+}
+
+func TestRunningModelSelectionValidatesBeforeReplacingPending(t *testing.T) {
+	store, err := sqlite.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	manager := newTwoAgentManager(t, store, t.TempDir())
+	ctx := t.Context()
+	spawned, err := manager.Spawn(ctx, acp.SpawnRequest{ACPAgent: acp.AgentCodex, Slug: "pending-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartSessionTurn(spawned.SessionID, storage.Turn{ID: "current"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SetThreadModel(ctx, spawned.SessionID, acp.SpawnRequest{ACPAgent: acp.AgentClaude, Model: "next-model"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SetThreadModel(ctx, spawned.SessionID, acp.SpawnRequest{ACPAgent: "missing-agent"}); err == nil {
+		t.Fatal("unknown agent replaced a valid pending selection")
+	}
+	active, err := store.LoadSession(spawned.SessionID)
+	if err != nil || active.RuntimeRef.Agent != acp.AgentCodex || active.Turn == nil || active.Turn.NextAgent == nil || active.Turn.NextAgent.Agent != acp.AgentClaude || active.Turn.NextAgent.Model != "next-model" || !active.Turn.NextAgent.PreserveContext {
+		t.Fatalf("pending choice = %+v, %v", active, err)
 	}
 }

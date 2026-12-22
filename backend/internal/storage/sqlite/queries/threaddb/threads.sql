@@ -472,3 +472,13 @@ SET acp_agent = sqlc.arg(agent), acp_session_id = NULL,
     reasoning_effort = sqlc.narg(reasoning_effort), context_window_tokens = 0
 WHERE id = sqlc.arg(id) AND runtime = 'acp' AND status NOT IN ('running', 'interrupted')
   AND NOT (archived = 1 AND source_type IS 'swarm_worker');
+
+-- name: StageThreadModel :execrows
+UPDATE threads SET turn = json_set(turn, '$.next_agent', json(sqlc.arg(selection)))
+WHERE id = sqlc.arg(id) AND runtime = 'acp' AND status = 'running' AND turn <> '';
+
+-- name: StagedThreadModel :one
+SELECT CAST(json_extract(NULLIF(turn, ''), '$.next_agent') AS TEXT) AS selection
+FROM threads WHERE id = sqlc.arg(id)
+  AND json_type(NULLIF(turn, ''), '$.next_agent') = 'object'
+  AND NOT EXISTS (SELECT 1 FROM swarm_members WHERE thread_id = threads.id AND state = 'killed');

@@ -9,7 +9,6 @@ import (
 
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/storage"
-	swarmqueries "github.com/gluonfield/jaz/backend/internal/storage/sqlite/generated/swarm"
 	"github.com/gluonfield/jaz/backend/internal/storage/sqlite/generated/threaddb"
 )
 
@@ -46,14 +45,31 @@ func switchSessionAgent(ctx context.Context, tx *sql.Tx, id string, choice stora
 		return sessionevents.Event{}, storage.ErrThreadRunning
 	}
 	events := []sessionevents.Event{{SessionID: id, Type: sessionevents.TypeAgentSwitch, Content: choice.Agent, At: now}}
+	if choice.PreserveContext {
+		events[0].ACP = &sessionevents.ACPEvent{ID: id, Origin: "user_model_change"}
+	}
 	if _, err := appendSessionEventsIn(ctx, tx, id, now, false, "", events, nil, nil); err != nil {
 		return sessionevents.Event{}, err
 	}
 	return events[0], nil
 }
 
-func stagedSwarmModel(ctx context.Context, tx *sql.Tx, id string) (*storage.AgentSelection, error) {
-	body, err := swarmqueries.New(tx).StagedModel(ctx, id)
+func (s *Store) StageThreadModel(ctx context.Context, id string, choice storage.AgentSelection) error {
+	body, err := json.Marshal(choice)
+	if err != nil {
+		return err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	rows, err := threaddb.New(s.db).StageThreadModel(ctx, threaddb.StageThreadModelParams{ID: id, Selection: string(body)})
+	if err == nil && rows == 0 {
+		return storage.ErrThreadRunning
+	}
+	return err
+}
+
+func stagedThreadModel(ctx context.Context, tx *sql.Tx, id string) (*storage.AgentSelection, error) {
+	body, err := threaddb.New(tx).StagedThreadModel(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

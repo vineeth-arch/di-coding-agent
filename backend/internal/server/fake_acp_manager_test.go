@@ -67,6 +67,22 @@ func (f *fakeACPManager) SetIdleThreadModel(_ context.Context, _ string, choice 
 	return nil
 }
 
+func (f *fakeACPManager) SetThreadModel(ctx context.Context, id string, choice acp.SpawnRequest) error {
+	if f.spawnStore != nil {
+		session, err := f.spawnStore.LoadSession(id)
+		if err != nil {
+			return err
+		}
+		selection := storage.AgentSelection{Agent: choice.ACPAgent, ModelProvider: choice.ModelProvider, Model: choice.Model, ReasoningEffort: choice.ReasoningEffort}
+		if session.Turn != nil {
+			return f.spawnStore.(storage.ThreadModelStager).StageThreadModel(ctx, id, selection)
+		}
+		_, err = f.spawnStore.(storage.AgentSwitchStore).SwitchSessionAgent(ctx, id, selection)
+		return err
+	}
+	return f.SetIdleThreadModel(ctx, id, choice)
+}
+
 func (f *fakeACPManager) CreateThread(ctx context.Context, req acp.SpawnRequest, creation storage.ThreadCreation, _ func(string, *storage.QueuedMessage) error) (storage.ThreadCreationResult, error) {
 	if creation.Opening != nil {
 		panic("opening turn tests require the real manager")

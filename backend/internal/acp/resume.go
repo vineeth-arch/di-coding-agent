@@ -172,6 +172,13 @@ func (m *Manager) resumeLocked(ctx context.Context, ref string, auth *cloudLaunc
 		}
 	}
 	job := newIdleJob(session, agentName, acpSessionID, cwd, modes)
+	if !loaded && session.RuntimeRef.SessionID == "" {
+		job.modelSwitchContext, err = m.modelSwitchContext(session.ID, overview)
+		if err != nil {
+			ac.close()
+			return nil, err
+		}
+	}
 	job.turnContextExtensions = turnContextExtensions.Strings()
 	job.backgroundTasks = make(map[string]sessionevents.AgentTask)
 	for _, event := range overview {

@@ -77,6 +77,7 @@ export interface CategoryUsage {
 }
 
 export interface Session extends Omit<WireSession, 'backend'> {
+  next_model?: { agent: string; model_provider?: string; model?: string; reasoning_effort?: string }
   transcript_revision?: number
   latest_event_seq?: number
   parent_id?: string

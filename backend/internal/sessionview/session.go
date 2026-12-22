@@ -9,8 +9,16 @@ import (
 type Response struct {
 	storage.Session
 	*storage.TranscriptCheckpoint
-	Goal    *goal.PublicState `json:"goal,omitempty"`
-	Actions *Actions          `json:"actions,omitempty"`
+	Goal      *goal.PublicState `json:"goal,omitempty"`
+	Actions   *Actions          `json:"actions,omitempty"`
+	NextModel *ModelSelection   `json:"next_model,omitempty"`
+}
+
+type ModelSelection struct {
+	Agent           string `json:"agent"`
+	ModelProvider   string `json:"model_provider,omitempty"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 type Actions struct {
@@ -26,10 +34,15 @@ func Responses(sessions []storage.Session) []Response {
 }
 
 func Public(session storage.Session) Response {
+	var next *ModelSelection
+	if session.Turn != nil && session.Turn.NextAgent != nil {
+		choice := session.Turn.NextAgent
+		next = &ModelSelection{Agent: choice.Agent, ModelProvider: choice.ModelProvider, Model: choice.Model, ReasoningEffort: choice.ReasoningEffort}
+	}
 	session = Canonical(session)
 	publicGoal := goal.PublicStateFrom(session.Goal)
 	session.Goal = nil
-	response := Response{Session: session, TranscriptCheckpoint: session.Transcript, Goal: publicGoal}
+	response := Response{Session: session, TranscriptCheckpoint: session.Transcript, Goal: publicGoal, NextModel: next}
 	if SupportsCompact(session) {
 		response.Actions = &Actions{Compact: true}
 	}
