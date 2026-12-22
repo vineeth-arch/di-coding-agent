@@ -62,9 +62,9 @@ export function modelCatalogQuery(agent: string, provider: string | undefined, s
       const body = await get<{ models?: ModelCatalogEntry[]; default_model?: string }>(path)
       return { models: modelSuggestionsFromCatalog(body.models ?? []), defaultModel: body.default_model }
     },
-    staleTime: providerCatalog ? 60 * 60 * 1000 : 60_000,
+    staleTime: provider === 'ollama' ? 10_000 : providerCatalog ? 60 * 60 * 1000 : 60_000,
     gcTime: Infinity,
-    retry: providerCatalog ? 5 : false,
+    retry: providerCatalog && provider !== 'ollama' ? 5 : false,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 30_000),
   })
 }

@@ -167,6 +167,7 @@ type ModelChoice struct {
 	Model           string
 	ModelProvider   string
 	ReasoningEffort string
+	StrictModel     bool
 }
 
 type HandoffRequest struct {

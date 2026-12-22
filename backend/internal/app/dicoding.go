@@ -104,7 +104,7 @@ func (r acpFailoverRuntime) SwitchAgent(ctx context.Context, sessionID string, c
 	req := acp.SpawnRequest{ACPAgent: agent, Model: choice.Model, ModelProvider: choice.ModelProvider, ReasoningEffort: choice.ReasoningEffort}
 	for {
 		err := r.acp.SetIdleThreadModel(ctx, sessionID, req)
-		if err != nil && req.Model != "" && !strings.Contains(err.Error(), "become idle") {
+		if err != nil && !choice.StrictModel && req.Model != "" && !strings.Contains(err.Error(), "become idle") {
 			// A model the target agent rejects should not strand the thread on
 			// the agent that just failed; fall back to the agent's default.
 			req.Model, req.ReasoningEffort = "", ""

@@ -386,7 +386,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 
 	// 9. Start or resume native session on target provider.
 	if s.runtime != nil && cp.SessionID != "" {
-		choice := ModelChoice{Agent: target, Model: targetModel, ModelProvider: req.TargetModelProvider, ReasoningEffort: req.TargetEffort}
+		choice := ModelChoice{Agent: target, Model: targetModel, ModelProvider: req.TargetModelProvider, ReasoningEffort: req.TargetEffort, StrictModel: req.ManualOverride}
 		if err := s.runtime.SwitchAgent(ctx, cp.SessionID, choice); err != nil {
 			return HandoffResult{Classification: classification, Checkpoint: cp}, err
 		}

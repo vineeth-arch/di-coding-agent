@@ -51,7 +51,7 @@ func (s *Server) handleSessionAgentModel(w http.ResponseWriter, r *http.Request,
 	}
 	ctx, cancel := serverActionContext()
 	defer cancel()
-	if choice.ACPAgent == current {
+	if choice.ACPAgent == current && (choice.ModelProvider == "" || choice.ModelProvider == session.ModelProvider) {
 		if err := s.ACP.SetIdleThreadModel(ctx, session.ID, choice); err != nil {
 			writeError(w, http.StatusConflict, err)
 			return
@@ -84,7 +84,10 @@ func (s *Server) handOver(ctx context.Context, session storage.Session, choice a
 	prompt, err := s.AutoFailover.Handover(ctx, session, choice)
 	if err != nil {
 		after, loadErr := s.Store.LoadSession(session.ID)
-		if loadErr != nil || after.RuntimeRef == nil || acp.CanonicalAgentName(after.RuntimeRef.Agent) != choice.ACPAgent {
+		if loadErr != nil || after.RuntimeRef == nil || acp.CanonicalAgentName(after.RuntimeRef.Agent) != choice.ACPAgent ||
+			(choice.ModelProvider != "" && after.ModelProvider != choice.ModelProvider) ||
+			(choice.Model != "" && after.Model != choice.Model) ||
+			(after.RuntimeRef.Agent == session.RuntimeRef.Agent && after.ModelProvider == session.ModelProvider && after.Model == session.Model) {
 			return err
 		}
 		s.logger().Warn("agent switched but handover did not finish", "session", session.ID, "agent", choice.ACPAgent, "error", err)

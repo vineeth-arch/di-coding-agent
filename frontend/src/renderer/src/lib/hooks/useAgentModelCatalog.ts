@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { agentLabel } from '@/lib/agentLabel'
-import { enabledACPAgents, runtimeModelState } from '@/lib/agentRuntimes'
+import { acpModelProviderReady, enabledACPAgents, runtimeModelState, selectableACPModelProviders } from '@/lib/agentRuntimes'
 import { resolveCloudModelSelection } from '@/lib/api/cloudThreads'
 import { agentSettingsQuery } from '@/lib/api/settings'
 import type { ReasoningEffortOption } from '@/lib/api/types'
@@ -44,6 +44,10 @@ export interface AgentModelCatalogResult {
   defaultAgent: string
   model: string
   modelSuggestions: ModelPickerOption[]
+  provider: string
+  providerOptions: { value: string; label: string; ready: boolean }[]
+  modelsReady: boolean
+  modelsError?: string
   effort: string
   requestedEffort: string
   effortOptions: ReasoningEffortOption[]
@@ -79,6 +83,11 @@ export function useAgentModelCatalog(input: AgentModelCatalogInput = {}): AgentM
     [cloudProfiles, input.agent, input.effort, input.model, input.provider, usingCloud],
   )
   const localRuntime = runtimeModelState(settings, input.agent ?? '', input.provider)
+  const providerOptions = selectableACPModelProviders(settings, input.agent ?? '').map((provider) => ({
+    value: provider.id,
+    label: provider.label,
+    ready: acpModelProviderReady(settings, input.agent ?? '', provider),
+  }))
   const localModel = input.model || localRuntime.defaultModel
   const localRequestedEffort = input.effort || localRuntime.defaultEffort
   const localReasoning = useModelReasoningState({
@@ -88,6 +97,10 @@ export function useAgentModelCatalog(input: AgentModelCatalogInput = {}): AgentM
     reasoningEffort: localRequestedEffort,
     provider: localRuntime.provider,
   })
+  const selectedLocalModel = input.model === ''
+    ? localReasoning.modelSuggestions.find((option) => option.value === localModel)?.value ?? localReasoning.modelSuggestions[0]?.value ?? ''
+    : localModel
+  const selectedLocalReasoning = localReasoning.reasoningForModel(selectedLocalModel, localRequestedEffort)
 
   const agents = usingCloud ? (cloudSelection?.agents ?? []) : localAgents
   const currentAgent = input.agent ?? ''
@@ -152,11 +165,15 @@ export function useAgentModelCatalog(input: AgentModelCatalogInput = {}): AgentM
     agentOptions,
     agent,
     defaultAgent,
-    model: usingCloud ? (cloudSelection?.model ?? '') : localModel,
+    model: usingCloud ? (cloudSelection?.model ?? '') : selectedLocalModel,
     modelSuggestions: usingCloud ? (cloudSelection?.modelSuggestions ?? []) : localReasoning.modelSuggestions,
-    effort: usingCloud ? (cloudSelection?.effort ?? '') : localReasoning.effectiveReasoningEffort,
+    provider: usingCloud ? (cloudSelection?.profileId ?? '') : localRuntime.provider,
+    providerOptions: usingCloud ? [] : providerOptions,
+    modelsReady: usingCloud ? cloudProfilesQuery.isSuccess : localReasoning.modelsReady,
+    modelsError: usingCloud ? cloudProfilesQuery.error?.message : localReasoning.modelsError,
+    effort: usingCloud ? (cloudSelection?.effort ?? '') : selectedLocalReasoning.effectiveEffort,
     requestedEffort: usingCloud ? (cloudSelection?.effort ?? '') : localRequestedEffort,
-    effortOptions: usingCloud ? (cloudSelection?.effortOptions ?? []) : localReasoning.reasoningOptions,
+    effortOptions: usingCloud ? (cloudSelection?.effortOptions ?? []) : selectedLocalReasoning.options,
     pickAgent,
   }
 }

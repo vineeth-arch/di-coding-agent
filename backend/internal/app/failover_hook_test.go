@@ -58,6 +58,34 @@ func TestAutoFailoverAndManualHandoverReadPendingTranscriptTools(t *testing.T) {
 	}
 }
 
+func TestManualProviderHandoverIncludesPriorConversation(t *testing.T) {
+	store, err := sqlitestore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	session, err := store.CreateSession(storage.CreateSession{Runtime: storage.RuntimeACP, RuntimeRef: &storage.RuntimeRef{Agent: acp.AgentCodex}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendMessageRecords(session.ID,
+		storage.Message{Role: "user", Content: "Add provider switching while preserving context"},
+		storage.Message{Role: "assistant", Content: "The existing transcript must remain in this session"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	hook := newAutoFailoverHook(store, failover.NewService(store, nil, nil, nil), nil)
+	prompt, err := hook.Handover(context.Background(), session, acp.SpawnRequest{ACPAgent: acp.AgentCodex, ModelProvider: "ollama", Model: "local-coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"Add provider switching while preserving context", "The existing transcript must remain in this session", "prior agent approvals are invalidated"} {
+		if !strings.Contains(strings.ToLower(prompt), strings.ToLower(text)) {
+			t.Fatalf("handover omitted %q: %s", text, prompt)
+		}
+	}
+}
+
 type fixedAlert quota.AlertLevel
 
 func (a fixedAlert) CachedAlert(string, string) quota.AlertLevel { return quota.AlertLevel(a) }

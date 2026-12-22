@@ -49,6 +49,7 @@ func (f fakeQuota) Snapshot(context.Context, bool) quota.DashboardSnapshot { ret
 type fakeRuntime struct {
 	paused   []string
 	switched []string
+	choices  []ModelChoice
 }
 
 func (f *fakeRuntime) PauseAndQuiesce(_ context.Context, id string) error {
@@ -58,7 +59,27 @@ func (f *fakeRuntime) PauseAndQuiesce(_ context.Context, id string) error {
 func (f *fakeRuntime) AgentFor(providerID string) (string, bool) { return providerID, true }
 func (f *fakeRuntime) SwitchAgent(_ context.Context, id string, choice ModelChoice) error {
 	f.switched = append(f.switched, id+"->"+choice.Agent)
+	f.choices = append(f.choices, choice)
 	return nil
+}
+
+func TestManualHandoverKeepsExactProviderAndModelOnSameAgent(t *testing.T) {
+	runtime := &fakeRuntime{}
+	service := NewService(&memSettings{}, nil, nil, runtime)
+	result, err := service.ExecuteHandoff(context.Background(), HandoffRequest{
+		SessionID: "same-thread", TargetProvider: "codex", TargetModelProvider: "ollama", TargetModel: "local-coder",
+		ManualOverride: true,
+		Checkpoint:     TaskCheckpoint{SessionID: "same-thread", CurrentProvider: "codex", OriginalObjective: "Keep the previous context"},
+	})
+	if err != nil || !result.OK {
+		t.Fatalf("manual provider handover: %+v, %v", result, err)
+	}
+	if len(runtime.choices) != 1 || runtime.choices[0] != (ModelChoice{Agent: "codex", ModelProvider: "ollama", Model: "local-coder", StrictModel: true}) {
+		t.Fatalf("manual choice changed: %+v", runtime.choices)
+	}
+	if !strings.Contains(result.BoundedContextPrompt, "Keep the previous context") {
+		t.Fatal("continuation lost the objective")
+	}
 }
 
 func TestClassifyFailureSeparatesAuthFromQuota(t *testing.T) {
