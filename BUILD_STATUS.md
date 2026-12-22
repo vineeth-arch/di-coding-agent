@@ -5,6 +5,7 @@
 - Branch `fix/plan-approval-review` in sibling worktree `di-coding-agent-plan-approval`.
 - Repairs proposal event delivery/persistence, displays full plans, preserves mode-switch approval controls and removes Antigravity's blanket permission bypass.
 - Candidate packaging and checks recorded in HANDOFF.md; installation and live UI/native turn verification are pending fresh approval. Installed app remains v0.1.10.
+- v0.1.11 DMG and its contained app signature verified. Focused ACP tests with race detection, vet and full server suite pass; full ACP suite retains three baseline failures detailed in HANDOFF.md.
 
 - **Repository**: `di-coding-agent (repo root)`
 - **Upstream Foundation**: `gluonfield/jaz` tag `v0.0.323` (`bc26db013`)

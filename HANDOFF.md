@@ -8,6 +8,8 @@
 - Native Antigravity 1.5.14 accepted initialize, session creation, and Plan mode without the bypass flag. No AI prompt was sent.
 - v0.1.11 candidate is separate from ongoing edits in `di-coding-agent`; do not overwrite or bundle those edits accidentally.
 - Verification: focused ACP regressions passed normally and with `-race`; `go vet ./internal/acp` passed. Desktop/web builds completed. The initial local signature was invalid; re-signed the candidate ad hoc with preserved identifiers/entitlements and regenerated the DMG. DMG checksum and deep/strict signature of the app mounted from that DMG both passed. The reusable build script's signing path still needs separate investigation.
+- Full server suite passed. Full ACP suite failed in `TestProcessEnvUsesHostHomeForClaude`, `TestProbeReadinessRequiresClaudeExecutable`, and `TestApprovedPlanClearsTurnPlanIntent/plan`. The first two were already recorded as baseline failures; the third was reproduced against the original checkout with no ACP diff. It conflicts with the newer explicit-denial-clears-intent tests and was left outside this repair.
+- Source/build commit: `3ac4b6db4`; installer: `frontend/dist/Design Insaeit Agent-0.1.11-arm64.dmg`. Dependencies were reused through a temporary node_modules symlink, removed after packaging.
 - Installation, restart, GitHub push/release and live authenticated plan execution remain pending. Earlier approvals were explicitly invalidated.
 
 This implementation milestone is **complete and packaged**.
