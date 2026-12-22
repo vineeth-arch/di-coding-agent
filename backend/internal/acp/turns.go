@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -252,6 +254,7 @@ func (m *Manager) finishTurn(done chan struct{}, job *jobState) {
 		job.mu.Unlock()
 		return
 	}
+	turnStartedAt := turn.startedAt
 	turn.closeFirstPromptSent()
 	job.finishing = done
 	job.turn = nil
@@ -264,6 +267,9 @@ func (m *Manager) finishTurn(done chan struct{}, job *jobState) {
 	m.resolveDanglingToolCalls(job)
 	snapshot := job.Snapshot()
 	event := eventViewFromJob(snapshot)
+	if snapshot.State == StateIdle && snapshot.StopReason == StopReasonEndTurn && CanonicalAgentName(snapshot.ACPAgent) == AgentAntigravity {
+		m.maybePublishAntigravityProposedPlan(event, snapshot, turnStartedAt)
+	}
 	if snapshot.State == StateIdle || snapshot.State == StateFailed || snapshot.State == StateCancelled {
 		if snapshot.StopReason != StopReasonServerShutdown {
 			m.touchAttention(surfaceSessionIDs(event)...)
@@ -282,6 +288,60 @@ func (m *Manager) finishTurn(done chan struct{}, job *jobState) {
 		m.discardTurnResultWhenReleased(job)
 		m.replayDeferred(job)
 	}
+}
+
+func (m *Manager) maybePublishAntigravityProposedPlan(event eventView, snapshot Job, turnStartedAt time.Time) {
+	if snapshot.ACPSession == "" || turnStartedAt.IsZero() {
+		return
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	brainDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", snapshot.ACPSession)
+	entries, err := os.ReadDir(brainDir)
+	if err != nil {
+		return
+	}
+	cutoff := turnStartedAt.Add(-time.Second)
+	var explanation string
+	var found bool
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".md.metadata.json") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || info.ModTime().Before(cutoff) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(brainDir, name))
+		if err != nil {
+			continue
+		}
+		var meta struct {
+			Summary         string `json:"summary"`
+			RequestFeedback bool   `json:"requestFeedback"`
+		}
+		if json.Unmarshal(raw, &meta) != nil || !meta.RequestFeedback {
+			continue
+		}
+		if !found || strings.HasPrefix(name, "implementation_plan.") {
+			explanation = strings.TrimSpace(meta.Summary)
+			found = true
+		}
+	}
+	if !found {
+		return
+	}
+	_ = m.publishOrderedACPEvents(event, sessionevents.Event{
+		Type: "proposed_plan",
+		Plan: &sessionevents.PlanEvent{
+			Explanation:      explanation,
+			AwaitingApproval: true,
+		},
+		ACP: &sessionevents.ACPEvent{ID: event.ID},
+	})
 }
 
 func (m *Manager) attachmentResourceResolver(job *jobState) (attachmentResourceResolver, error) {

@@ -189,6 +189,11 @@ func (s *Server) openSessionFileRead(session storage.Session, raw string) (opene
 		return s.openSessionAttachment(session.ID, rel)
 	}
 	root, rel, err := resolveSessionWorkingFile(session, path)
+	if err == errOutsideSessionRoots {
+		if opened, ok, brainErr := openAntigravityBrainFile(path); ok {
+			return opened, brainErr
+		}
+	}
 	if err == errOutsideSessionRoots && session.SourceType == storage.SourceBot {
 		root, rel, err = worktrees.OpenWorkerFileRoot(s.Workspace, session.ID, path, s.loadLocalSession)
 		if err != nil {
@@ -207,6 +212,37 @@ func (s *Server) openSessionFileRead(session storage.Session, raw string) (opene
 		opened.relativePath = filepath.ToSlash(rel)
 	}
 	return opened, err
+}
+
+func openAntigravityBrainFile(path string) (openedSessionFile, bool, error) {
+	slash := filepath.ToSlash(filepath.Clean(path))
+	var rel string
+	if idx := strings.Index(slash, "/.gemini/antigravity-cli/brain/"); idx >= 0 {
+		rel = slash[idx+len("/.gemini/antigravity-cli/brain/"):]
+	} else if idx := strings.Index(slash, "/.dicoding/acp/antigravity-mcp-"); idx >= 0 {
+		after := slash[idx+len("/.dicoding/acp/antigravity-mcp-"):]
+		if _, rest, ok := strings.Cut(after, "/antigravity-cli/brain/"); ok {
+			rel = rest
+		}
+	}
+	if rel == "" {
+		return openedSessionFile{}, false, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return openedSessionFile{}, true, err
+	}
+	brainRoot := filepath.Join(home, ".gemini", "antigravity-cli", "brain")
+	root, err := os.OpenRoot(brainRoot)
+	if err != nil {
+		return openedSessionFile{}, true, err
+	}
+	defer root.Close()
+	file, info, err := openSessionFile(root, filepath.FromSlash(rel), os.O_RDONLY)
+	if err != nil {
+		return openedSessionFile{}, true, err
+	}
+	return openedSessionFile{file: file, info: info, readOnly: true}, true, nil
 }
 
 func openWorkerImage(root *os.Root, rel string) (openedSessionFile, error) {

@@ -22,6 +22,8 @@ const result = await build({
 export { BrowserPasswordStore, getBrowserPasswordStore } from ${JSON.stringify(fileURLToPath(new URL('./browserPasswordStore.ts', import.meta.url)))}
 export { DesktopSecretStore, ENC_V2_PREFIX } from ${JSON.stringify(fileURLToPath(new URL('./secretStore.ts', import.meta.url)))}
 export { BrowserProfileImporter } from ${JSON.stringify(fileURLToPath(new URL('./browserProfileImport.ts', import.meta.url)))}
+export { discoverBrowserProfiles } from ${JSON.stringify(fileURLToPath(new URL('./browserProfiles.ts', import.meta.url)))}
+export { parseBitwardenCSV, parseBitwardenJSON } from ${JSON.stringify(fileURLToPath(new URL('./bitwardenImport.ts', import.meta.url)))}
 export { setTrustedRendererPath } from ${JSON.stringify(fileURLToPath(new URL('./permissions.ts', import.meta.url)))}`,
         loader: 'js',
       }))
@@ -127,7 +129,7 @@ function fixture({ platform = 'linux', isPackaged = false, startNow = 1_700_000_
   }
   const module = { exports: {} }
   evaluate((name) => name === 'electron' ? electron : name === 'node:sqlite' ? { DatabaseSync } : require(name), module, module.exports)
-  const { installBrowserPasswords, BrowserPasswordStore, DesktopSecretStore, ENC_V2_PREFIX, BrowserProfileImporter, setTrustedRendererPath } = module.exports
+  const { installBrowserPasswords, BrowserPasswordStore, DesktopSecretStore, ENC_V2_PREFIX, BrowserProfileImporter, discoverBrowserProfiles, parseBitwardenCSV, parseBitwardenJSON, setTrustedRendererPath } = module.exports
   setTrustedRendererPath('/fixture/renderer/index.html')
   const makeSecrets = () => new DesktopSecretStore({
     platform,
@@ -142,7 +144,7 @@ function fixture({ platform = 'linux', isPackaged = false, startNow = 1_700_000_
   const credential = { origin, username: 'fixture-user', password: 'fixture-password' }
   const event = { sender: host, senderFrame: host.mainFrame }
   return {
-    directory, file, calls, sent, target, credential, store, BrowserProfileImporter, ENC_V2_PREFIX,
+    directory, file, calls, sent, target, credential, store, BrowserProfileImporter, discoverBrowserProfiles, parseBitwardenCSV, parseBitwardenJSON, ENC_V2_PREFIX,
     makeFrame,
     advance: (ms) => { clock += ms },
     seedLegacy: (records = [credential]) => writeFileSync(file, encrypt(JSON.stringify(records))),
@@ -428,4 +430,42 @@ test('browser import updates the same unlocked vault used by password management
   expect(f.state().usernames).toEqual([f.credential.username, 'imported'])
   expect(f.calls).toEqual(['available', 'encrypt'])
   expect(f.reopen().read().map((record) => record.username)).toEqual([f.credential.username, 'imported'])
+})
+
+test('bitwarden JSON and CSV exports parse HTTPS logins and skip non-HTTPS/non-login items', async () => {
+  const f = fixture({ platform: 'linux' })
+  const json = JSON.stringify({
+    items: [
+      { type: 1, login: { username: 'alice@example.com', password: 'pw1', uris: [{ uri: 'https://app.example.com/login' }] } },
+      { type: 1, login: { username: 'http-only', password: 'pw2', uris: [{ uri: 'http://insecure.example.com' }] } },
+      { type: 2, notes: 'secure note' },
+    ],
+  })
+  expect(f.parseBitwardenJSON(json)).toEqual({
+    records: [{ origin: 'https://app.example.com', username: 'alice@example.com', password: 'pw1' }],
+    failed: 1,
+  })
+  const csv = [
+    'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp',
+    ',,login,GitHub,,,,https://github.com/login,octocat,gh-pass,',
+    ',,note,Secret,,,,',
+  ].join('\n')
+  expect(f.parseBitwardenCSV(csv)).toEqual({
+    records: [{ origin: 'https://github.com', username: 'octocat', password: 'gh-pass' }],
+    failed: 0,
+  })
+})
+
+test('discoverBrowserProfiles detects Arc and Ardia on macOS', async () => {
+  const f = fixture({ platform: 'darwin' })
+  const home = f.directory
+  for (const dir of ['Arc/User Data', 'com.ardia.browser/Chromium']) {
+    const root = join(home, 'Library/Application Support', dir)
+    mkdirSync(join(root, 'Default'), { recursive: true })
+    writeFileSync(join(root, 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Personal' } } } }))
+    writeFileSync(join(root, 'Default/Login Data'), '')
+  }
+  const profiles = await f.discoverBrowserProfiles(home, 'darwin')
+  expect(profiles.map((p) => p.browser)).toEqual(['Arc', 'Ardia'])
+  expect(profiles.map((p) => p.keychainService)).toEqual(['Arc Safe Storage', 'Ardia Safe Storage'])
 })

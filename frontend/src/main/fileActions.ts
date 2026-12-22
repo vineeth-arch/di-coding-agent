@@ -46,6 +46,13 @@ async function checkSafeLocalCandidate(candidate: string): Promise<string | null
   return withoutLine !== withoutHash ? checkSafeLocalFile(withoutLine) : null
 }
 
+async function resolveAntigravityBrainCandidate(candidate: string): Promise<string | null> {
+  const normalized = candidate.replace(/\\/g, '/')
+  const match = normalized.match(/\/\.dicoding\/acp\/antigravity-mcp-[^/]+\/antigravity-cli\/brain\/(.+)$/)
+  if (!match?.[1]) return null
+  return checkSafeLocalCandidate(join(homedir(), '.gemini', 'antigravity-cli', 'brain', match[1]))
+}
+
 async function externalFileToReveal(path: string): Promise<string | null> {
   let candidate = path.trim()
   if (/^file:\/\//i.test(candidate)) {
@@ -59,10 +66,14 @@ async function externalFileToReveal(path: string): Promise<string | null> {
   }
   const direct = await checkSafeLocalCandidate(candidate)
   if (direct) return direct
+  const brain = await resolveAntigravityBrainCandidate(candidate)
+  if (brain) return brain
   if (candidate.includes('%')) {
     try {
       const decoded = decodeURIComponent(candidate)
-      if (decoded !== candidate) return checkSafeLocalCandidate(decoded)
+      if (decoded !== candidate) {
+        return (await checkSafeLocalCandidate(decoded)) ?? resolveAntigravityBrainCandidate(decoded)
+      }
     } catch {
       // ignore malformed percent encoding
     }

@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to **Design Insaeit Agent** are documented in this file.
+
+## v0.1.10 (2026-12-22)
+
+### Features
+- **Arc, Ardia & Bitwarden Browser Import**: Added profile, cookie, and password import support for Arc (`Arc/User Data`) and Ardia (`com.ardia.browser/Chromium`) on macOS, plus Bitwarden vault login import via Bitwarden CLI (`bw`) or `.json`/`.csv` vault exports.
+- **Sidebar Status & AI Badges**: Updated `SessionRow` to display both the AI runtime icon and the user status mark badge side-by-side instead of hiding the AI icon when a status mark is set.
+- **Antigravity `/plan` Approval Card**: Automatically surfaces the `PlanDecisionCard` (`Approve`, `Request changes`, `Deny`) when an Antigravity turn produces a plan artifact with `requestFeedback: true`.
+
+### Fixes
+- **Plugin Updates (`base44`, `claude-mem`)**:
+  - Use `--depth 1` shallow clones when no specific Git ref is requested, extend the clone/install timeout to 5 minutes, and report distinct timeout errors instead of misleading Git credential errors.
+  - Materialize intra-repo symlinks in `readRepoPackage` so marketplace plugins with symlinked sub-directories (such as `base44/skills`) install and update cleanly.
+- **Plan Document Viewer & Reveal**: Resolve stale `~/.dicoding/acp/antigravity-mcp-*/antigravity-cli/brain/...` paths and `~/.gemini/antigravity-cli/brain/...` in both `openSessionFileRead` and `fileActions.ts`, fixing `"Couldn't open this document"` and `"The file could not be located on this machine"`.
+- **Browser Profile Discovery (macOS TCC)**: Skip `EPERM`/`EACCES` on individual browser directories (e.g. Chrome) so other browsers remain discoverable, and surface a clear System Settings → Privacy & Security permission hint when no profiles are readable.
+- **Agent Settings (OpenRouter)**: Warm the OpenRouter model catalog on demand when saving agent or onboarding settings if startup warming had not completed.
+- **Session Recovery**: Extend restart recovery retry delays (`5s`, `15s`) so Antigravity keyring authentication has time to settle after app restarts.
+
+## v0.1.9 (2026-12-22)
+- Plan decision UX, robust updater, file-actions fix, DeepSeek & Kimi providers, registry consolidation, symlink handling in skills, and app version display.
