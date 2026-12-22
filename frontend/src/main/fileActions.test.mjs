@@ -121,6 +121,9 @@ if (process.env.JAZ_FILE_ACTIONS_TEST_CHILD === '1') {
       expect(revealed).toEqual([target])
     }
     await expect(invoke('reveal', 'file://remote/share/report.md')).rejects.toThrow('could not be located on this machine')
+    revealed.length = 0
+    await invoke('reveal', encodeURI(target) + '#L10')
+    expect(revealed).toEqual([target])
   })
 
   test('a local fallback rejects a file addressed through a symlinked directory', async () => {

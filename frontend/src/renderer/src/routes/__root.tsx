@@ -28,6 +28,8 @@ import { SidebarWorkspaceSwitcher } from '@/components/sidebar/SidebarWorkspaceS
 import { TitlebarNavigation } from '@/components/sidebar/TitlebarNavigation'
 import { ToastProvider } from '@/components/ui/toast'
 import { clientRuntime, isMacDesktop } from '@/lib/clientRuntime'
+
+declare const __JAZ_RELEASE__: { version: string; notes: string[] }
 import { SidebarVisibility } from '@/lib/sidebar'
 import { SidePanelSlot } from '@/lib/sidePanelSlot'
 import { VoiceProvider } from '@/lib/voice/VoiceProvider'
@@ -323,6 +325,12 @@ function RootLayout() {
       </div>
       <div id="titlebar-actions" className="relative z-shell ml-auto flex min-w-0 items-center gap-1.5">
         <TitlebarActionsOutlet />
+        <span
+          title={`Design Insaeit Agent v${__JAZ_RELEASE__.version}`}
+          className="titlebar-no-drag shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-3 select-none"
+        >
+          v{__JAZ_RELEASE__.version}
+        </span>
       </div>
     </>
   )

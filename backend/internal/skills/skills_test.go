@@ -124,6 +124,32 @@ func TestLoadIncludesCanonicalRegistrySkillsWithUserOverride(t *testing.T) {
 	}
 }
 
+func TestLoadSupportsSymlinksMultilineDescriptionAndCrossDirDisable(t *testing.T) {
+	root := t.TempDir()
+	ext := t.TempDir()
+	writeFile(t, filepath.Join(ext, "linked", "SKILL.md"), "---\nname: linked\ndescription: |\n  First line\n  Second line\n---\nbody")
+	if err := os.MkdirAll(filepath.Join(root, "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(ext, "linked"), filepath.Join(root, "skills", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "canonical", "skills", "suppressed", "SKILL.md"), "---\nname: suppressed\ndescription: Canonical\n---\n")
+	writeFile(t, filepath.Join(root, "canonical", "skills", "suppressed", ".dicoding-disabled"), "")
+	writeSkill(t, root, "suppressed", "suppressed", "Legacy copy")
+
+	catalog, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Skills) != 1 || catalog.Skills[0].Name != "linked" {
+		t.Fatalf("unexpected skills: %+v", catalog.Skills)
+	}
+	if catalog.Skills[0].Description != "First line Second line" {
+		t.Fatalf("multiline description = %q", catalog.Skills[0].Description)
+	}
+}
+
 func writeSkill(t *testing.T, root, dir, name, description string) {
 	t.Helper()
 	writeFile(t, filepath.Join(root, "skills", dir, "SKILL.md"), "---\nname: "+name+"\ndescription: "+description+"\n---\nbody")

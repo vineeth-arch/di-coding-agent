@@ -30,12 +30,12 @@ func (h Handler) Import(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 		return
 	}
-	backup, imported, err := h.Service.Import(body)
+	res, err := h.Service.Consolidate(body)
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 		return
 	}
-	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"backup": backup, "imported": imported})
+	httpapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (h Handler) Rollback(w http.ResponseWriter, r *http.Request) {

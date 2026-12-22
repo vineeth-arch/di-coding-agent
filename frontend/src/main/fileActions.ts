@@ -26,6 +26,26 @@ async function checkSafeLocalFile(path: string): Promise<string | null> {
   return info?.isFile() ? child : null
 }
 
+function canonicalizeDarwinRoot(path: string): string {
+  if (process.platform !== 'darwin') return path
+  if (path === '/tmp' || path.startsWith('/tmp/')) return '/private' + path
+  if (path === '/var' || path.startsWith('/var/')) return '/private' + path
+  return path
+}
+
+async function checkSafeLocalCandidate(candidate: string): Promise<string | null> {
+  const clean = canonicalizeDarwinRoot(candidate)
+  const literal = await checkSafeLocalFile(clean)
+  if (literal) return literal
+  const withoutHash = clean.replace(/#.*$/, '')
+  if (withoutHash !== clean) {
+    const match = await checkSafeLocalFile(withoutHash)
+    if (match) return match
+  }
+  const withoutLine = withoutHash.replace(/:\d+(?::\d+)?$/, '')
+  return withoutLine !== withoutHash ? checkSafeLocalFile(withoutLine) : null
+}
+
 async function externalFileToReveal(path: string): Promise<string | null> {
   let candidate = path.trim()
   if (/^file:\/\//i.test(candidate)) {
@@ -37,15 +57,17 @@ async function externalFileToReveal(path: string): Promise<string | null> {
   } else if (candidate.startsWith('~/') || candidate.startsWith('~\\')) {
     candidate = join(homedir(), candidate.slice(2))
   }
-  const literal = await checkSafeLocalFile(candidate)
-  if (literal) return literal
-  const withoutHash = candidate.replace(/#.*$/, '')
-  if (withoutHash !== candidate) {
-    const match = await checkSafeLocalFile(withoutHash)
-    if (match) return match
+  const direct = await checkSafeLocalCandidate(candidate)
+  if (direct) return direct
+  if (candidate.includes('%')) {
+    try {
+      const decoded = decodeURIComponent(candidate)
+      if (decoded !== candidate) return checkSafeLocalCandidate(decoded)
+    } catch {
+      // ignore malformed percent encoding
+    }
   }
-  const withoutLine = withoutHash.replace(/:\d+(?::\d+)?$/, '')
-  return withoutLine !== withoutHash ? checkSafeLocalFile(withoutLine) : null
+  return null
 }
 
 export function installDroppedFileInspection(): void {
@@ -100,7 +122,8 @@ export function installFileActions(connection: Pick<ReturnType<typeof createConn
     if (response.ok) {
       const file = await response.json() as { path: string }
       filePath = file.path
-      if (!isAbsolute(filePath) || !(await stat(filePath)).isFile()) throw new Error('The file is not on this machine')
+      const info = isAbsolute(filePath) ? await stat(filePath).catch(() => null) : null
+      if (!info?.isFile()) throw new Error('The file is not on this machine')
     } else if (response.status === 400 && isOutsideSessionRoots(await response.json().catch(() => null))) {
       const external = await externalFileToReveal(path)
       if (!external) throw new Error('The file could not be located on this machine')

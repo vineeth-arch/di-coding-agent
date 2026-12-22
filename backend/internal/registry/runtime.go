@@ -12,33 +12,66 @@ import (
 )
 
 func (s *Service) Import(req ImportRequest) (BackupRecord, []RegistryEntry, error) {
+	res, err := s.Consolidate(req)
+	if err != nil {
+		return res.Backup, res.Imported, err
+	}
+	if len(res.Errors) > 0 {
+		return res.Backup, res.Imported, fmt.Errorf("%s", res.Errors[0].Error)
+	}
+	return res.Backup, res.Imported, nil
+}
+
+func (s *Service) Consolidate(req ImportRequest) (ImportResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if req.Scope != "" && req.Scope != ScopeGlobal {
-		return BackupRecord{}, nil, fmt.Errorf("only shared scope is supported")
+		return ImportResult{}, fmt.Errorf("only shared scope is supported")
 	}
 	entries, err := s.Discover()
 	if err != nil {
-		return BackupRecord{}, nil, err
+		return ImportResult{}, err
 	}
-	selected := make([]RegistryEntry, 0, len(req.EntryIDs))
-	inputs := map[string]mcpconfig.ServerInput{}
-	for _, id := range req.EntryIDs {
-		var entry RegistryEntry
-		for _, e := range entries {
-			if e.ID == id {
-				entry = e
-				break
+	byID := make(map[string]RegistryEntry, len(entries))
+	for _, e := range entries {
+		byID[e.ID] = e
+	}
+	var existingServers []mcpconfig.Server
+	serverByNorm := map[string]mcpconfig.Server{}
+	if s.mcp != nil {
+		if srvs, err := s.mcp.ListMCPServers(); err == nil {
+			existingServers = srvs
+			for _, srv := range existingServers {
+				serverByNorm[normalizeMCPName(srv.Name)] = srv
 			}
 		}
-		if entry.ID == "" {
-			return BackupRecord{}, nil, fmt.Errorf("entry not found")
+	}
+
+	selected := make([]RegistryEntry, 0, len(req.EntryIDs))
+	seenKeys := map[string]bool{}
+	inputs := map[string]mcpconfig.ServerInput{}
+	linkedServers := map[string]mcpconfig.Server{}
+	var result ImportResult
+
+	for _, id := range req.EntryIDs {
+		entry, ok := byID[id]
+		if !ok {
+			result.Errors = append(result.Errors, ImportError{EntryID: id, Error: "entry not found"})
+			continue
 		}
+		key := string(entry.Kind) + ":" + strings.ToLower(strings.TrimSpace(entry.Name))
+		if seenKeys[key] {
+			result.Skipped = append(result.Skipped, entry.Name)
+			continue
+		}
+		seenKeys[key] = true
 		if entry.Kind != KindSkill && entry.Kind != KindMCP {
-			return BackupRecord{}, nil, fmt.Errorf("%s runtime import is not supported", entry.Kind)
+			result.Errors = append(result.Errors, ImportError{EntryID: id, Name: entry.Name, Error: fmt.Sprintf("%s runtime import is not supported", entry.Kind)})
+			continue
 		}
 		if filepath.Base(entry.Name) != entry.Name || entry.Name == "." || entry.Name == ".." {
-			return BackupRecord{}, nil, fmt.Errorf("invalid entry name")
+			result.Errors = append(result.Errors, ImportError{EntryID: id, Name: entry.Name, Error: "invalid entry name"})
+			continue
 		}
 		if entry.Imported {
 			selected = append(selected, entry)
@@ -46,11 +79,18 @@ func (s *Service) Import(req ImportRequest) (BackupRecord, []RegistryEntry, erro
 		}
 		if entry.Kind == KindMCP {
 			if s.mcp == nil {
-				return BackupRecord{}, nil, fmt.Errorf("MCP runtime is unavailable")
+				result.Errors = append(result.Errors, ImportError{EntryID: id, Name: entry.Name, Error: "MCP runtime is unavailable"})
+				continue
+			}
+			if existing, ok := serverByNorm[normalizeMCPName(entry.Name)]; ok {
+				linkedServers[id] = existing
+				selected = append(selected, entry)
+				continue
 			}
 			input, needsAuth, err := readMCPInput(entry)
 			if err != nil {
-				return BackupRecord{}, nil, err
+				result.Errors = append(result.Errors, ImportError{EntryID: id, Name: entry.Name, Error: err.Error()})
+				continue
 			}
 			input.Enabled = !needsAuth
 			if needsAuth {
@@ -60,15 +100,22 @@ func (s *Service) Import(req ImportRequest) (BackupRecord, []RegistryEntry, erro
 		} else {
 			info, err := os.Stat(filepath.Join(entry.SourcePath, "SKILL.md"))
 			if err != nil || info.IsDir() {
-				return BackupRecord{}, nil, fmt.Errorf("skill must contain SKILL.md")
+				result.Errors = append(result.Errors, ImportError{EntryID: id, Name: entry.Name, Error: "skill must contain SKILL.md"})
+				continue
 			}
 		}
 		selected = append(selected, entry)
 	}
+
+	if len(selected) == 0 && len(result.Errors) > 0 {
+		return result, fmt.Errorf("%s", result.Errors[0].Error)
+	}
+
 	backup, err := s.createBackup(req.Note)
 	if err != nil {
-		return BackupRecord{}, nil, err
+		return result, err
 	}
+	result.Backup = backup
 	state := s.loadState()
 	for _, entry := range entries {
 		if _, ok := state.Managed[entry.ID]; ok {
@@ -77,64 +124,91 @@ func (s *Service) Import(req ImportRequest) (BackupRecord, []RegistryEntry, erro
 	}
 	snapshot, err := json.Marshal(state)
 	if err != nil {
-		return backup, nil, err
+		return result, err
 	}
 	if err := os.WriteFile(backup.Path+".json", snapshot, 0600); err != nil {
-		return backup, nil, err
+		return result, err
 	}
 	if state.Managed == nil {
 		state.Managed = map[string]RegistryEntry{}
 	}
-	var imported []RegistryEntry
 	for _, entry := range selected {
 		if entry.Imported {
-			imported = append(imported, entry)
+			entry.Managed = true
+			result.Imported = append(result.Imported, entry)
 			continue
 		}
 		if entry.Kind == KindSkill {
-			dst := filepath.Join(s.canonicalSkillsDir(), entry.Name)
-			if err := copyPathNonDestructive(entry.SourcePath, dst); err != nil {
-				return backup, imported, err
+			canonicalDst := filepath.Join(s.canonicalSkillsDir(), entry.Name)
+			nativeDst := filepath.Join(s.rootDir, "skills", entry.Name)
+			if _, err := os.Stat(nativeDst); err == nil {
+				entry.InstalledPath = nativeDst
+			} else if _, err := os.Stat(canonicalDst); err == nil {
+				entry.InstalledPath = canonicalDst
+			} else {
+				if err := copyPathNonDestructive(entry.SourcePath, canonicalDst); err != nil {
+					result.Errors = append(result.Errors, ImportError{EntryID: entry.ID, Name: entry.Name, Error: err.Error()})
+					continue
+				}
+				entry.InstalledPath = canonicalDst
 			}
-			entry.InstalledPath = dst
-			entry.Enabled = true
+			entry.Enabled = !isSkillDisabled(s.rootDir, entry.Name, entry.InstalledPath)
 			entry.ApplicationStatus = "active"
+			if !entry.Enabled {
+				entry.ApplicationStatus = "disabled"
+			}
 		} else {
-			input := inputs[entry.ID]
-			input.WorkspaceID = "local"
-			server, err := s.mcp.CreateMCPServer(input)
-			if err != nil {
-				return backup, imported, err
+			var server mcpconfig.Server
+			if existing, ok := linkedServers[entry.ID]; ok {
+				server = existing
+			} else {
+				input := inputs[entry.ID]
+				input.WorkspaceID = "local"
+				created, err := s.mcp.CreateMCPServer(input)
+				if err != nil {
+					result.Errors = append(result.Errors, ImportError{EntryID: entry.ID, Name: entry.Name, Error: err.Error()})
+					continue
+				}
+				server = created
 			}
 			entry.RuntimeServerID = server.ID
 			if err := os.MkdirAll(s.canonicalMCPDir(), 0700); err != nil {
-				return backup, imported, err
+				result.Errors = append(result.Errors, ImportError{EntryID: entry.ID, Name: entry.Name, Error: err.Error()})
+				continue
 			}
 			entry.InstalledPath = filepath.Join(s.canonicalMCPDir(), entry.Name+".json")
 			raw, err := json.Marshal(map[string]string{"runtime_server_id": server.ID, "name": entry.Name})
 			if err != nil {
-				return backup, imported, err
+				result.Errors = append(result.Errors, ImportError{EntryID: entry.ID, Name: entry.Name, Error: err.Error()})
+				continue
 			}
 			if err := os.WriteFile(entry.InstalledPath, raw, 0600); err != nil {
-				return backup, imported, err
+				result.Errors = append(result.Errors, ImportError{EntryID: entry.ID, Name: entry.Name, Error: err.Error()})
+				continue
 			}
 			entry.Enabled = server.Enabled
+			entry.Transport = string(server.Transport)
 			entry.ApplicationStatus = "active"
 			if !server.Enabled {
-				entry.ApplicationStatus = "requires_auth"
+				if entry.AuthStatus == "requires_configuration" {
+					entry.ApplicationStatus = "requires_auth"
+				} else {
+					entry.ApplicationStatus = "disabled"
+				}
 			}
 		}
 		entry.Imported = true
+		entry.Managed = true
 		state.Managed[entry.ID] = entry
 		if err := s.saveState(state); err != nil {
-			return backup, imported, err
+			return result, err
 		}
-		imported = append(imported, entry)
+		result.Imported = append(result.Imported, entry)
 	}
-	if s.ops != nil {
+	if s.ops != nil && len(result.Imported) > 0 {
 		s.ops.RefreshMCP()
 	}
-	return backup, imported, nil
+	return result, nil
 }
 
 func (s *Service) Toggle(entryID string, enabled bool) error {
@@ -153,25 +227,45 @@ func (s *Service) Toggle(entryID string, enabled bool) error {
 		}
 		switch entry.Kind {
 		case KindSkill:
-			path, err := filepath.EvalSymlinks(entry.InstalledPath)
-			if err != nil {
-				return err
-			}
 			root, err := filepath.EvalSymlinks(s.rootDir)
 			if err != nil {
 				return err
 			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-				return fmt.Errorf("skill is outside managed root")
+			candidates := []string{
+				entry.InstalledPath,
+				filepath.Join(s.canonicalSkillsDir(), entry.Name),
+				filepath.Join(s.rootDir, "skills", entry.Name),
 			}
-			marker := filepath.Join(path, ".dicoding-disabled")
-			if enabled {
-				if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
+			toggled := 0
+			seenDirs := map[string]bool{}
+			for _, candidate := range candidates {
+				if candidate == "" {
+					continue
+				}
+				path, err := filepath.EvalSymlinks(candidate)
+				if err != nil {
+					continue
+				}
+				if seenDirs[path] {
+					continue
+				}
+				seenDirs[path] = true
+				rel, err := filepath.Rel(root, path)
+				if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+					continue
+				}
+				marker := filepath.Join(path, ".dicoding-disabled")
+				if enabled {
+					if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
+						return err
+					}
+				} else if err := os.WriteFile(marker, nil, 0600); err != nil {
 					return err
 				}
-			} else if err := os.WriteFile(marker, nil, 0600); err != nil {
-				return err
+				toggled++
+			}
+			if toggled == 0 {
+				return fmt.Errorf("skill is outside managed root")
 			}
 			return nil
 		case KindMCP:

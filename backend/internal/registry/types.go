@@ -42,6 +42,7 @@ type RegistryEntry struct {
 	Description         string        `json:"description,omitempty"`
 	Kind                EntryKind     `json:"kind"`
 	SourceAgent         string        `json:"source_agent"`
+	Sources             []string      `json:"sources,omitempty"`
 	SourceRepo          string        `json:"source_repo,omitempty"`
 	SourcePath          string        `json:"source_path"`
 	InstalledPath       string        `json:"installed_path,omitempty"`
@@ -56,7 +57,22 @@ type RegistryEntry struct {
 	Conflicts           []string      `json:"conflicts,omitempty"`
 	Enabled             bool          `json:"enabled"`
 	Imported            bool          `json:"imported"`
+	Managed             bool          `json:"managed"`
+	Transport           string        `json:"transport,omitempty"`
 	LastUpdated         *time.Time    `json:"last_updated,omitempty"`
+}
+
+type ImportError struct {
+	EntryID string `json:"entry_id"`
+	Name    string `json:"name"`
+	Error   string `json:"error"`
+}
+
+type ImportResult struct {
+	Backup   BackupRecord    `json:"backup"`
+	Imported []RegistryEntry `json:"imported"`
+	Skipped  []string        `json:"skipped,omitempty"`
+	Errors   []ImportError   `json:"errors,omitempty"`
 }
 
 type BackupRecord struct {

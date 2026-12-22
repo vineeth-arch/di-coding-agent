@@ -115,8 +115,11 @@ export type RegistryEntry = {
   description?: string
   kind: string
   source_agent: string
+  sources?: string[]
   source_path: string
   installed_path?: string
+  runtime_server_id?: string
+  application_status?: string
   scope: string
   supported_providers: string[]
   auth_status: string
@@ -128,7 +131,20 @@ export type RegistryEntry = {
   /** True when Design Insaeit Agent owns this entry, so the toggle changes what agents can use. */
   managed?: boolean
   /** MCP entries only. */
-  transport?: 'stdio' | 'http'
+  transport?: 'stdio' | 'http' | 'streamable_http' | 'sse'
+}
+
+export type RegistryImportError = {
+  entry_id: string
+  name: string
+  error: string
+}
+
+export type RegistryImportResult = {
+  backup: RegistryBackup
+  imported: RegistryEntry[]
+  skipped?: string[]
+  errors?: RegistryImportError[]
 }
 
 export type ProposalStatus =
@@ -267,8 +283,8 @@ export const fetchDIFailoverPolicy = () => get<FailoverPolicy>('/v1/di/failover/
 export const saveDIFailoverPolicy = (body: FailoverPolicy) => put<FailoverPolicy>('/v1/di/failover/policy', body)
 
 export const fetchDIRegistry = () => get<{ entries: RegistryEntry[]; backups: RegistryBackup[] }>('/v1/di/registry')
-export const importDIRegistry = (entryIds: string[], note = 'Studio import') =>
-  post('/v1/di/registry/import', { entry_ids: entryIds, note })
+export const importDIRegistry = (entryIds: string[], note = 'Studio consolidate') =>
+  post<RegistryImportResult>('/v1/di/registry/import', { entry_ids: entryIds, note })
 export const rollbackDIRegistry = (backupId: string) =>
   post(`/v1/di/registry/backups/${encodeURIComponent(backupId)}/rollback`)
 export const toggleDIRegistryEntry = (id: string, enabled: boolean) =>

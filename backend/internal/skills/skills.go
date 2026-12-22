@@ -2,7 +2,6 @@ package skills
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -47,7 +46,8 @@ func LoadFromPluginsDir(root, customPluginsDir string, allowPlugin func(string) 
 	if root == "" {
 		return Catalog{}, nil
 	}
-	canonical, err := LoadDir(filepath.Join(root, "canonical", userSkillsDir))
+	canonicalDir := filepath.Join(root, "canonical", userSkillsDir)
+	canonical, err := LoadDir(canonicalDir)
 	if err != nil {
 		return Catalog{}, err
 	}
@@ -56,7 +56,8 @@ func LoadFromPluginsDir(root, customPluginsDir string, allowPlugin func(string) 
 	if err != nil {
 		return Catalog{}, err
 	}
-	out = mergeSkills(canonical, out)
+	disabled := collectDisabledSkills(canonicalDir, userRoot)
+	out = filterDisabledSkills(mergeSkills(canonical, out), disabled)
 	pluginBase := customPluginsDir
 	if pluginBase == "" {
 		pluginBase = filepath.Join(root, pluginsDir)
@@ -90,6 +91,43 @@ func LoadFromPluginsDir(root, customPluginsDir string, allowPlugin func(string) 
 		packaged = mergeSkills(packaged, held)
 	}
 	return Catalog{Root: userRoot, Skills: mergeSkills(packaged, out)}, nil
+}
+
+func collectDisabledSkills(dirs ...string) map[string]bool {
+	disabled := map[string]bool{}
+	for _, dir := range dirs {
+		items, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, item := range items {
+			if strings.HasPrefix(item.Name(), ".") {
+				continue
+			}
+			skillDir := filepath.Join(dir, item.Name())
+			if _, err := os.Stat(filepath.Join(skillDir, ".dicoding-disabled")); err == nil {
+				disabled[strings.ToLower(item.Name())] = true
+				if sk, ok := readSkill(filepath.Join(skillDir, "SKILL.md")); ok {
+					disabled[strings.ToLower(sk.Name)] = true
+				}
+			}
+		}
+	}
+	return disabled
+}
+
+func filterDisabledSkills(in []Skill, disabled map[string]bool) []Skill {
+	if len(disabled) == 0 {
+		return in
+	}
+	out := make([]Skill, 0, len(in))
+	for _, sk := range in {
+		if disabled[strings.ToLower(sk.Name)] {
+			continue
+		}
+		out = append(out, sk)
+	}
+	return out
 }
 
 func LoadForWorkspace(root, workspace string) (Catalog, error) {
@@ -133,23 +171,48 @@ func LoadDir(skillsRoot string) ([]Skill, error) {
 	}
 
 	var paths []string
-	if err := filepath.WalkDir(skillsRoot, func(path string, d fs.DirEntry, err error) error {
+	visited := map[string]bool{}
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			resolved = dir
+		}
+		if visited[resolved] {
+			return nil
+		}
+		visited[resolved] = true
+		if _, err := os.Stat(filepath.Join(dir, ".dicoding-disabled")); err == nil {
+			return nil
+		}
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			if _, err := os.Stat(filepath.Join(path, ".dicoding-disabled")); err == nil {
-				return filepath.SkipDir
+		for _, d := range entries {
+			path := filepath.Join(dir, d.Name())
+			isDir := d.IsDir()
+			if d.Type()&os.ModeSymlink != 0 {
+				if st, statErr := os.Stat(path); statErr == nil && st.IsDir() {
+					isDir = true
+				}
+			}
+			if isDir {
+				if shouldSkipDir(d.Name()) {
+					continue
+				}
+				if err := walk(path); err != nil {
+					return err
+				}
+				continue
+			}
+			if d.Name() == "SKILL.md" {
+				paths = append(paths, path)
 			}
 		}
-		if d.IsDir() && path != skillsRoot && shouldSkipDir(d.Name()) {
-			return filepath.SkipDir
-		}
-		if !d.IsDir() && d.Name() == "SKILL.md" {
-			paths = append(paths, path)
-		}
 		return nil
-	}); err != nil {
+	}
+	if err := walk(skillsRoot); err != nil {
 		return nil, err
 	}
 	sort.Strings(paths)
@@ -239,21 +302,41 @@ func parseFrontmatter(content string) (string, string) {
 		return "", ""
 	}
 	var name, description string
+	var descLines []string
+	inDescBlock := false
 	for _, line := range lines[1:] {
 		if strings.TrimSpace(line) == "---" {
 			break
+		}
+		if inDescBlock {
+			if len(line) > 0 && (line[0] == ' ' || line[0] == '\t') {
+				if trimmed := strings.TrimSpace(line); trimmed != "" {
+					descLines = append(descLines, trimmed)
+				}
+				continue
+			}
+			inDescBlock = false
 		}
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
 		}
-		value = trimScalar(value)
-		switch strings.TrimSpace(strings.ToLower(key)) {
+		k := strings.TrimSpace(strings.ToLower(key))
+		rawVal := strings.TrimSpace(value)
+		switch k {
 		case "name":
-			name = value
+			name = trimScalar(value)
 		case "description":
-			description = value
+			if rawVal == "|" || rawVal == "|-" || rawVal == ">" || rawVal == ">-" || rawVal == "" {
+				inDescBlock = true
+				descLines = nil
+			} else {
+				description = trimScalar(value)
+			}
 		}
+	}
+	if description == "" && len(descLines) > 0 {
+		description = strings.Join(descLines, " ")
 	}
 	return name, description
 }

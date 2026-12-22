@@ -22,7 +22,10 @@ function useOpenFileFolder(sessionId: string, path: string, cloudRunId?: string,
     retry: false,
   })
   return canReveal && available
-    ? () => actions.reveal(backendUrl, sessionId, path).catch((error: Error) => toast(error.message, 'danger'))
+    ? () => actions.reveal(backendUrl, sessionId, path).catch((error: Error) => {
+        const msg = error.message.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
+        toast(msg, 'danger')
+      })
     : undefined
 }
 
