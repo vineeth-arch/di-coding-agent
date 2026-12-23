@@ -417,7 +417,7 @@ export function buildTimeline(
       if (event.type === 'artifact') return Boolean(event.artifact)
       if (event.type === 'loop_created') return Boolean(event.loop_created)
       if (event.type === 'bot_activity') return Boolean(event.bot_activity)
-      if (event.type === 'agent_switch') return Boolean(event.content)
+      if (event.type === 'agent_switch' || event.type === 'agent_notice') return Boolean(event.content)
       if (event.type === 'mcp_app') return Boolean(event.mcp_app && isPresentedApp(event.mcp_app, entrypoints))
       if (!acp) {
         if (taskSurface) return true

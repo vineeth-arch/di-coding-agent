@@ -139,7 +139,7 @@ export function reconcileLiveHistory(live: SessionEvent[], history?: SessionMess
     if (!bot) return oldest !== undefined && event.seq < oldest
     return Boolean(opensBotTurn(event) || event.room_message || event.voice || event.artifact || event.mcp_app ||
       event.permission || event.loop_created || event.side_chat || event.goal ||
-      ['agent_switch', 'acp', 'goal_clear'].includes(event.type))
+      ['agent_switch', 'agent_notice', 'acp', 'goal_clear'].includes(event.type))
   })
   return next.length === live.length ? live : next
 }

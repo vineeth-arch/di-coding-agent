@@ -279,3 +279,29 @@ func TestConfigureCodexEnvReadsFileOverride(t *testing.T) {
 		t.Fatal("missing config file was accepted")
 	}
 }
+
+func TestConfigureCodexEnvKeepsALocalModelsPromptSmall(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		lean     bool
+	}{{modelprovider.ProviderOllama, true}, {modelprovider.ProviderLMStudio, true}, {modelprovider.ProviderOpenAI, false}} {
+		env := map[string]string{"CODEX_CONFIG": `{"features":{"existing":true}}`}
+		cleanup, err := configureCodexEnv(env, AgentConfig{ModelProvider: tc.provider, Model: "m"}, nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := decodeCodexConfig(env["CODEX_CONFIG"])
+		cleanup()
+		if err != nil {
+			t.Fatal(err)
+		}
+		features := config["features"].(map[string]any)
+		want := map[string]any{"existing": true}
+		if tc.lean {
+			want["apps"], want["memories"] = false, false
+		}
+		if !reflect.DeepEqual(features, want) {
+			t.Fatalf("%s features = %#v", tc.provider, features)
+		}
+	}
+}

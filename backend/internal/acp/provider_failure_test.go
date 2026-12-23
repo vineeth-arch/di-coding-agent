@@ -10,6 +10,7 @@ import (
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/loops"
+	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 )
@@ -327,10 +328,9 @@ func TestRestartAfterARunClosedAsAnErrorFinishesItsTurnAsFailed(t *testing.T) {
 	})
 }
 
-// A notice the provider sends while it works shows in the answer, as the
-// "Warning:" line agents write for clients that do not ask for failure
-// records.
-func TestAProviderNoticeShowsInTheTurnsAnswer(t *testing.T) {
+// A notice the provider sends while it works is recorded as its own notice,
+// apart from the answer, so replies and handovers never contain it.
+func TestAProviderNoticeIsKeptOutOfTheTurnsAnswer(t *testing.T) {
 	jaz := startFailingJaz(t, time.Millisecond)
 	thread, err := jaz.manager.CreateSession(jaz.ctx, acp.SpawnRequest{Slug: "chat", Directory: jaz.root})
 	if err != nil {
@@ -344,12 +344,17 @@ func TestAProviderNoticeShowsInTheTurnsAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var answer string
+	var answer, notices string
 	for _, event := range events {
-		answer += event.Content
+		switch event.Type {
+		case sessionevents.TypeACPMessage:
+			answer += event.Content
+		case sessionevents.TypeAgentNotice:
+			notices += event.Content
+		}
 	}
-	if !strings.HasPrefix(answer, "Warning: Model metadata not found.\n\nhello from fake agent") {
-		t.Fatalf("answer = %q, want the notice before it", answer)
+	if notices != "Model metadata not found." || !strings.HasPrefix(answer, "hello from fake agent") || strings.Contains(answer, "Model metadata") {
+		t.Fatalf("notices = %q, answer = %q", notices, answer)
 	}
 }
 

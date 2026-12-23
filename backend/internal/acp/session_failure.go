@@ -80,17 +80,6 @@ func (f sessionFailure) notice() bool {
 	return f.Category == "unknown"
 }
 
-// noticeMessage is a notice as the "Warning:" message agents write for
-// clients without the extension.
-func noticeMessage(notice sessionFailure) acpschema.DecodedSessionUpdate {
-	// A struct of strings always marshals.
-	block, _ := marshalContentBlock(acpschema.TextContentBlock{
-		Kind:        acpschema.ContentBlockText,
-		TextContent: acpschema.TextContent{Text: "Warning: " + notice.message() + "\n\n"},
-	})
-	return acpschema.AgentMessageChunkUpdate{ContentChunk: acpschema.ContentChunk{Content: block}}
-}
-
 // retryDelay is how long to wait before continuing a turn this failure ended,
 // when the agent offers a retry, the provider did not already retry it, and
 // the turn has tries left. The provider retried it when, since the turn last

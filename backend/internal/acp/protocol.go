@@ -91,10 +91,14 @@ func (m *Manager) applyJobUpdate(job *jobState, raw json.RawMessage) {
 		return
 	}
 	warning := sessionWarning(job.ID, update, raw)
-	if warning != nil && warning.notice() {
-		update = noticeMessage(*warning)
+	if codexHiddenWarning(job.ACPAgent, update) {
+		return
 	}
-	if codexHiddenWarning(job.ACPAgent, update) || job.holdAgentFailure(update) {
+	if text, ok := agentNotice(job.ACPAgent, update, warning); ok {
+		m.publishAgentNotice(job, text)
+		return
+	}
+	if job.holdAgentFailure(update) {
 		return
 	}
 	recordTool := func(update acpschema.ToolCallUpdate, create bool) {

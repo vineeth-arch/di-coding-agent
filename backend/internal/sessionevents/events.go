@@ -51,6 +51,7 @@ const (
 	TypeLoopCreated             = protocol.TypeLoopCreated
 	TypeBotActivity             = protocol.TypeBotActivity
 	TypeAgentSwitch             = protocol.TypeAgentSwitch
+	TypeAgentNotice             = protocol.TypeAgentNotice
 	TypeRoomMessage             = protocol.TypeRoomMessage
 	TypeMCPApp                  = protocol.TypeMCPApp
 	TypeSideChatMessage         = protocol.TypeSideChatMessage

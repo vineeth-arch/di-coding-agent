@@ -2,6 +2,12 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.17 (2026-12-24)
+
+- Codex "Warning: …" lines (marketplace, model metadata, and other agent notices) no longer appear as part of the assistant's reply. They're stored as a separate `agent_notice` event, shown as a muted warning row, and left out of replies, bot messages and model-switch handovers.
+- Codex on a local provider (Ollama, LM Studio, MLX) now launches without ChatGPT apps and memories. Those had added about 230k tokens of connector tool schemas to every request: Ollama silently cut the prompt to its last 16k tokens, dropping Codex's instructions, and took minutes to read it. Measured on this Mac, the prompt fell from 113k to 40k tokens.
+- Regression test: a turn's full answer is stored before the turn is recorded as finished. The earlier "idle before the reply is saved" report was a QA-script bug: it read one stored chunk of a multi-row reply.
+
 ## v0.1.16 (2026-12-23)
 
 - Fix every Codex model switch being refused with "OpenAI has no API key": the switch preflight now knows Codex signs in to OpenAI with your ChatGPT account.

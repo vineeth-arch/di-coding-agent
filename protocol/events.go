@@ -22,6 +22,7 @@ const (
 	TypeLoopCreated      = "loop_created"
 	TypeBotActivity      = "bot_activity"
 	TypeAgentSwitch      = "agent_switch"
+	TypeAgentNotice      = "agent_notice"
 	TypeRoomMessage      = "room_message"
 	TypeMCPApp           = "mcp_app"
 	TypeSideChatMessage  = "side_chat_message"

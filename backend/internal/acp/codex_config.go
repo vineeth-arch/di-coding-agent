@@ -86,6 +86,18 @@ func configureCodexEnv(
 		}
 	}
 
+	// ChatGPT apps send their connectors' tool schemas with every request
+	// (about 230k tokens on a typical account) and memories add a few
+	// thousand more. A local model's context cannot hold that: Ollama cut the
+	// prompt to its last 16k tokens, dropping Codex's instructions, and spent
+	// minutes reading it. Apps also need the ChatGPT account a local model
+	// does not use.
+	if !codexNativeOpenAIProvider(cfg.ModelProvider) && modelprovider.IsLocalProvider(cfg.ModelProvider, modelprovider.ResolveModelProvider(cfg.ModelProvider, providers).Meta.BaseURL) {
+		features := nestedMap(config, "features")
+		features["apps"] = false
+		features["memories"] = false
+	}
+
 	file, err := os.CreateTemp("", "jaz-codex-config-*.json")
 	if err != nil {
 		return nil, fmt.Errorf("create CODEX_CONFIG: %w", err)

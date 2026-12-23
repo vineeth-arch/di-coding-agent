@@ -248,3 +248,24 @@ func TestOnlySuccessfulTurnsSettleAnAssistantReply(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexWarningChunkIsANoticeNotAnswerText(t *testing.T) {
+	decode := func(raw string) acpschema.DecodedSessionUpdate {
+		update, err := acpschema.DecodeSessionUpdate(json.RawMessage(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return update
+	}
+	warning := decode(`{"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Warning: Model metadata for qwen3.5:9b not found.\n\n"}}`)
+	if text, ok := agentNotice(AgentCodex, warning, nil); !ok || text != "Model metadata for qwen3.5:9b not found." {
+		t.Fatalf("codex warning = %q, %v", text, ok)
+	}
+	answer := decode(`{"sessionUpdate": "agent_message_chunk", "messageId": "m1", "content": {"type": "text", "text": "Warning: this is the model's own answer"}}`)
+	if _, ok := agentNotice(AgentCodex, answer, nil); ok {
+		t.Fatal("an answer with a message id was taken for a notice")
+	}
+	if _, ok := agentNotice(AgentClaude, warning, nil); ok {
+		t.Fatal("only codex marks warnings this way")
+	}
+}
