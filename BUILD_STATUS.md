@@ -1,5 +1,11 @@
 # Build Status — Design Insaeit Agent
 
+## 2026-12-23 — v0.1.13 installed
+
+- Backed up v0.1.12, installed and relaunched v0.1.13. Installed app signature and backend health verified.
+- Live Codex checks passed: pending selection during a response, target application after stopping, immediate idle selection, and subsequent responses/context retention on both tested models (`gpt-6-astra`, `gpt-6.3-astra`).
+- Backup and full evidence paths are in HANDOFF.md. GitHub push/release and merge remain pending authorization.
+
 ## 2026-12-22 — v0.1.13 model-switch candidate
 
 - `feat/queued-model-switch` in `di-coding-agent-model-switch`: large blocking model dialog, durable next-turn selection, queue ordering, restart/resume preservation and bounded context transfer. Includes the preceding plan-approval repair.

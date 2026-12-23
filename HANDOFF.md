@@ -1,5 +1,13 @@
 # Agent Handoff — Design Insaeit Agent
 
+## 2026-12-23 — v0.1.13 installed and live verified
+
+- User explicitly approved backup, installation, relaunch and running/stopped switching checks. Installed `/Applications/Design Insaeit Agent.app` is v0.1.13; deep/strict signature verification passed and the relaunched backend returned `/health` 200.
+- Original v0.1.12 app preserved at `/Users/vineethnair/.dicoding/backups/apps/install-v0.1.13-20261223-085450/Design Insaeit Agent-v0.1.12.app`. App settings/data were not replaced.
+- Live Codex account test in thread `20261223T032546-d15d03f0`: `gpt-6-astra` kept running while `gpt-6.3-astra` was accepted as pending; stopping committed the pending target; changing back while idle applied immediately. The next live reply recovered the original marker. An additional turn on `gpt-6.3-astra` also answered with the retained marker.
+- Result/checkpoint: `/Users/vineethnair/.dicoding/backups/apps/install-v0.1.13-20261223-085450/result.json`, phase `verification_complete`, verified `true`. The initial verifier falsely checked only message records; assistant replies are streamed events. Existing evidence was inspected before the final alternate-model check; no ambiguous request was replayed.
+- Test thread remains available for review. Other providers were not exercised in this installation check. GitHub push/release and merge remain unapproved.
+
 ## 2026-12-22 — Queued model switching, v0.1.13
 
 - Worktree `/Users/vineethnair/Vibe Code/di-coding-agent-model-switch`, branch `feat/queued-model-switch`. Includes the plan-approval branch plus provider-switch commit `c1968edb9` (cherry-picked as `124d4c240`). The original checkout's unfinished Done/Not done edits remain untouched.
