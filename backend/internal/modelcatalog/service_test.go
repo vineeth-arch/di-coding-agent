@@ -70,25 +70,6 @@ func TestServiceReturnsStartupOpenRouterCatalog(t *testing.T) {
 	}
 }
 
-func TestServiceDoesNotFetchOpenRouterOnProviderModels(t *testing.T) {
-	requests := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		_, _ = w.Write([]byte(`{"data":[]}`))
-	}))
-	defer upstream.Close()
-
-	service := NewService(provider.StaticSource(map[string]provider.ModelProviderConfig{
-		provider.ProviderOpenRouter: {BaseURL: upstream.URL + "/api/v1"},
-	}))
-	if _, err := service.ProviderModels(provider.ProviderOpenRouter); err == nil {
-		t.Fatal("expected missing startup catalog to fail")
-	}
-	if requests != 0 {
-		t.Fatalf("upstream requests = %d, want 0", requests)
-	}
-}
-
 func TestServiceWarmFetchesOpenRouterCatalogOnceUnderConcurrency(t *testing.T) {
 	var requests atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

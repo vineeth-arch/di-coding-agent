@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/provider"
 )
@@ -25,7 +26,16 @@ type Service struct {
 	warmMu         sync.Mutex
 	mu             sync.RWMutex
 	providerModels map[string][]Model
+	localLastGood  map[string][]Model
+	openRouterErr  error
+	openRouterAt   time.Time
+	now            func() time.Time
 }
+
+const (
+	openRouterLazyTimeout = 8 * time.Second
+	openRouterFailureTTL  = 30 * time.Second
+)
 
 func NewService(providers ProviderSource) *Service {
 	return &Service{providers: providers}
@@ -36,6 +46,19 @@ func NewServiceWithAPIKeyLookup(providers ProviderSource, lookup func(string) st
 }
 
 func (s *Service) Warm(ctx context.Context) error {
+	return s.loadOpenRouter(ctx, false)
+}
+
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// loadOpenRouter fetches the OpenRouter catalog once under warmMu so concurrent
+// callers share a single request. Lazy callers cache a failure briefly.
+func (s *Service) loadOpenRouter(ctx context.Context, lazy bool) error {
 	resolved, ok := s.resolvedProvider(provider.ProviderOpenRouter)
 	if !ok {
 		return nil
@@ -50,10 +73,24 @@ func (s *Service) Warm(ctx context.Context) error {
 	if loaded {
 		return nil
 	}
+	if lazy {
+		if s.openRouterErr != nil && s.clock().Sub(s.openRouterAt) < openRouterFailureTTL {
+			return s.openRouterErr
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, openRouterLazyTimeout)
+		defer cancel()
+	}
 	models, err := fetchOpenRouterModels(ctx, meta.BaseURL)
 	if err != nil {
+		if lazy {
+			s.openRouterErr = fmt.Errorf("%w for %q: %w", ErrCatalogUnavailable, meta.ID, err)
+			s.openRouterAt = s.clock()
+			return s.openRouterErr
+		}
 		return err
 	}
+	s.openRouterErr = nil
 	s.setProviderModels(meta, models)
 	return nil
 }
@@ -68,17 +105,19 @@ func (s *Service) ProviderModels(id string) ([]Model, error) {
 	case provider.ProviderOpenAI, codexOpenAIAPIKeyProvider:
 		return s.enrichReasoning(cloneModels(openAIModels)), nil
 	case provider.ProviderOpenRouter:
+		if models, ok := s.providerModelSnapshot(meta); ok {
+			return models, nil
+		}
+		if err := s.loadOpenRouter(context.Background(), true); err != nil {
+			return nil, err
+		}
 		models, ok := s.providerModelSnapshot(meta)
 		if !ok {
 			return nil, fmt.Errorf("%w for %q", ErrCatalogUnavailable, provider.ProviderOpenRouter)
 		}
 		return models, nil
-	case provider.ProviderOllama:
-		models, err := fetchOllamaModels(context.Background(), meta.BaseURL)
-		if err != nil {
-			return nil, fmt.Errorf("%w for %q: %w", ErrCatalogUnavailable, meta.ID, err)
-		}
-		return models, nil
+	case provider.ProviderOllama, provider.ProviderLMStudio, provider.ProviderMLX:
+		return s.localProviderModels(resolved)
 	case provider.ProviderDeepSeek, provider.ProviderKimi:
 		apiKey := s.resolveAPIKey(resolved)
 		if meta.OpenAICompatible && (!meta.RequiresAPIKey || apiKey != "") {
