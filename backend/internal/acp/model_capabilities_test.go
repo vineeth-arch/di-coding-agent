@@ -132,7 +132,10 @@ func TestModelCapabilitiesPopulatesNativeAgentReasoningCapabilities(t *testing.T
 }
 
 func TestModelCapabilitiesLeavesProviderBackedModelsUnknownUntilCatalogLoads(t *testing.T) {
-	capabilities := ModelCapabilities{Catalog: modelcatalog.NewService(nil)}
+	// An unreachable catalog keeps the test offline now that misses load lazily.
+	capabilities := ModelCapabilities{Catalog: modelcatalog.NewService(provider.StaticSource(map[string]provider.ModelProviderConfig{
+		provider.ProviderOpenRouter: {BaseURL: "http://127.0.0.1:1/api/v1"},
+	}))}
 	_, err := capabilities.ProviderModels(AgentCodex, provider.ProviderOpenRouter)
 	if !errors.Is(err, modelcatalog.ErrCatalogUnavailable) {
 		t.Fatalf("err = %v, want ErrCatalogUnavailable", err)

@@ -386,6 +386,10 @@ func (s *Server) handleSessionAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if action == "agent/model/preflight" {
+		s.handleSessionAgentModelPreflight(w, r, session)
+		return
+	}
 	if action == "agent/model" {
 		s.handleSessionAgentModel(w, r, session)
 		return

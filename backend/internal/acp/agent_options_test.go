@@ -156,7 +156,7 @@ func TestAgentOptionsSearchesOpenRouterWithNameFilter(t *testing.T) {
 func TestAgentOptionsSearchReturnsOpenRouterCatalogErrorWhenNoCuratedMatch(t *testing.T) {
 	manager := &Manager{
 		cfg: Config{ModelCatalog: modelcatalog.NewService(provider.StaticSource(map[string]provider.ModelProviderConfig{
-			provider.ProviderOpenRouter: {},
+			provider.ProviderOpenRouter: {BaseURL: "http://127.0.0.1:1/api/v1"},
 		}))},
 		agents: AgentCatalog{
 			AgentOpenCode: {

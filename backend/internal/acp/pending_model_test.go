@@ -99,6 +99,39 @@ func TestPendingThreadModelIsReplacedCancelledAndCommitted(t *testing.T) {
 	}
 }
 
+func TestUnapplicablePendingModelIsDroppedSoTheTurnStillRuns(t *testing.T) {
+	store := newPendingStore(t)
+	manager := newTwoAgentManager(t, store, t.TempDir())
+	ctx := t.Context()
+	spawned, err := manager.Spawn(ctx, acp.SpawnRequest{ACPAgent: acp.AgentCodex, Slug: "dropped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := spawned.SessionID
+	if err := store.StartSessionTurn(id, storage.Turn{ID: "current"}); err != nil {
+		t.Fatal(err)
+	}
+	// Stored directly: an agent that has gone away since it was picked.
+	if err := store.StageThreadModel(ctx, id, storage.AgentSelection{Agent: "vanished", Model: "gone"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishSessionTurn(id, storage.StatusIdle, "", time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.CommitPendingThreadModel(ctx, id); err != nil {
+		t.Fatalf("an unapplicable pick must not block the next turn: %v", err)
+	}
+	s, err := store.LoadSession(id)
+	if err != nil || s.PendingAgent != nil || s.RuntimeRef.Agent != acp.AgentCodex {
+		t.Fatalf("after dropped pick = %+v, %v", s, err)
+	}
+	switches := switchEvents(t, store, id)
+	last := switches[len(switches)-1]
+	if last.ACP == nil || last.ACP.Origin != "model_switch_reverted" || !strings.Contains(last.Content, "Couldn't switch to gone") {
+		t.Fatalf("notice = %+v", last)
+	}
+}
+
 func TestLiveModelChangeFallsBackToARestartSwitch(t *testing.T) {
 	store := newPendingStore(t)
 	manager := newTwoAgentManager(t, store, t.TempDir())

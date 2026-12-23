@@ -19,7 +19,7 @@ import (
 
 func TestProviderModelsReturnsUnavailableWhenCatalogIsNotWarm(t *testing.T) {
 	handler := NewHandler(modelcatalog.NewService(provider.StaticSource(map[string]provider.ModelProviderConfig{
-		provider.ProviderOpenRouter: {},
+		provider.ProviderOpenRouter: {BaseURL: "http://127.0.0.1:1/api/v1"},
 	})))
 	req := httptest.NewRequest(http.MethodGet, "/v1/model-providers/openrouter/models", nil)
 	req.SetPathValue("provider", provider.ProviderOpenRouter)

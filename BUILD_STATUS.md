@@ -1,5 +1,12 @@
 # Build Status — Design Insaeit Agent
 
+## 2026-12-23 — v0.1.15 model switching rebuilt
+
+- Pending model selection moved to `threads.pending_agent` (migration 0127) and committed only at next-turn admission (`claimNextTurn` → `CommitPendingThreadModel`); turn finish no longer applies it, fixing interrupted turns wedging as running. Handover now built from events (assistant text + tool results, cut at the switch). Launch failure after a switch reverts once with a notice; unapplicable pending picks are dropped with a notice; live same-agent rejection restarts with context.
+- Catalog: OpenRouter lazy load with 30 s failure cache; Ollama/LM Studio/MLX probe with last-good cache; `POST /v1/sessions/:id/agent/model/preflight`, also enforced by the switch endpoint. Full-screen picker with preflight, pending badge and revert notice.
+- Passed: full `go test ./...` except baseline TestProcessEnvUsesHostHomeForClaude, TestProbeReadinessRequiresClaudeExecutable, TestApprovedPlanClearsTurnPlanIntent, TestDICodingRoutesEndToEnd; `go vet ./...`; frontend typecheck and 172 session tests.
+- Packaged v0.1.15, re-signed ad hoc with entitlements, rebuilt DMG (SHA-256 `cc358a76fd0d0039e17e0bc0916cd61497badd3859f5d2c2ec43f4d737aca539`); deep/strict signature verified on app and mounted DMG.
+
 ## 2026-12-23 — v0.1.14 non-provider model-switch fix candidate
 
 - Fixed `"unknown model provider \"claude\""` (and other non-provider agents such as Grok) during idle/running `ThreadModelPicker` and `SetThreadModel` switches by normalizing agent-own-name providers via `requestedModelProvider` in `SetThreadModel`, `SetIdleThreadModel`, `ResolveNextThreadModel`, `switchAgentWithContext`, and `spawnConfig`.

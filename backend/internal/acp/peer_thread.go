@@ -1,11 +1,14 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
 
@@ -164,7 +167,23 @@ func (m *Manager) CommitPendingThreadModel(ctx context.Context, id string) error
 		Model: pending.Model, ReasoningEffort: pending.ReasoningEffort,
 	}
 	if err := m.switchAgentOptions(ctx, id, choice, switchOptions{preserveContext: true, afterTurn: true}); err != nil {
-		return err
+		// A pick that cannot apply (say its local server stopped since) must
+		// not jam the queue: drop it, say so, and run on the current model.
+		if clearErr := stager.ClearPendingThreadModel(ctx, id); clearErr != nil {
+			return errors.Join(err, clearErr)
+		}
+		notice := sessionevents.Event{
+			SessionID: id, Type: sessionevents.TypeAgentSwitch, At: time.Now().UTC(),
+			Content: fmt.Sprintf("Couldn't switch to %s: %s. Continued on %s.",
+				cmp.Or(pending.Model, pending.Agent), shortLaunchError(err), cmp.Or(session.Model, session.RuntimeRef.Agent)),
+			ACP: &sessionevents.ACPEvent{ID: id, Origin: originModelSwitchReverted, Agent: session.RuntimeRef.Agent, Model: session.Model},
+		}
+		if recordErr := m.recordAndPublishEventsDirect(id, []sessionevents.Event{notice}); recordErr != nil {
+			m.log.Warn("record dropped model switch", "session", id, "error", recordErr)
+		}
+		m.log.Warn("dropped pending model switch", "session", id, "model", pending.Model, "error", err)
+		m.publishSessionChanged(id)
+		return nil
 	}
 	// The switch clears the column in its own transaction; this covers a
 	// no-op switch.

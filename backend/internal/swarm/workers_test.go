@@ -130,7 +130,9 @@ func TestModelPublishesUpdatedRosterAndStagesActiveSelfSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	session, err = runtime.LoadSession(root)
-	if err != nil || session.Model != choice.Model || session.RuntimeRef.Agent != choice.Agent || session.Turn != nil {
+	// The pick stays pending past turn finish; it commits when the next turn is admitted.
+	if err != nil || session.Turn != nil || session.PendingAgent == nil ||
+		session.PendingAgent.Model != choice.Model || session.PendingAgent.Agent != choice.Agent {
 		t.Fatalf("next session = %+v, %v", session, err)
 	}
 	runtime.working[root] = false

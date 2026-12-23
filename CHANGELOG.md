@@ -2,6 +2,18 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.15 (2026-12-23)
+
+- Change model at any time: while a reply runs, after stopping, after an interrupted turn, or idle. Idle picks apply at once; any other pick is saved as pending and applied at exactly one point, when your next message (or queued input) starts a turn. Picking the current model cancels a pending change.
+- Fix a thread getting stuck "running" forever when a queued model change met a turn that finished as interrupted (the change used to apply inside turn completion and roll it back).
+- The new model now receives the previous assistant replies and tool results, not just your messages, and no longer sees your newest prompt twice (handover is built from the thread's events up to the switch).
+- If the new model can't start on its first turn, the thread reverts to the previous model, retries your message, and shows "Couldn't start X: reason. Continued on Y." A pending pick that can no longer apply is dropped with the same notice instead of blocking the queue. A same-agent change that the running agent refuses live restarts the agent on the new model with context kept.
+- Preflight before every switch: agent, credentials, catalog and local server are checked, with fix text such as "Start Ollama (open the app or run `ollama serve`)" or "Run `ollama pull <model>`". The server enforces it too.
+- Local providers (Ollama, LM Studio, MLX): 1.5 s health probe, last known model list kept when the server is briefly down, and online/offline status in the picker. Includes the Ollama launch metadata fix from v0.1.12.
+- Fix "model provider catalog has not loaded for openrouter": the catalog loads on demand instead of only at startup, with a 30 s failure cache.
+- Full-screen model switch dialog: live readiness check, blocking "Switching…" state, Applied/Queued result, and a "Next: <model>" titlebar badge with one-click cancel.
+- Database migration `0127_pending_agent` adds `threads.pending_agent` and moves any existing queued selection into it.
+
 ## v0.1.14 (2026-12-23)
 
 - Fix `"unknown model provider \"claude\""` (and other agents without a separate model provider such as Grok) when confirming model or agent switches in `ThreadModelPicker` / `SetThreadModel`: normalize agent-own-name providers via `requestedModelProvider` in `SetThreadModel`, `SetIdleThreadModel`, `ResolveNextThreadModel`, `switchAgentWithContext`, and `spawnConfig`.

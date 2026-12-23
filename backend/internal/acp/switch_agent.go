@@ -136,8 +136,13 @@ func (m *Manager) SetModel(ctx context.Context, sessionID, model, effort string)
 		return err
 	}
 	if err := m.setLiveModel(ctx, sessionID, cfg, effort); err != nil {
-		// The agent cannot take the pick live: restart it on the new model,
-		// keeping the conversation.
+		// An agent that cannot start is a real failure; a restart would only
+		// hide it until the next turn.
+		if !errors.Is(err, errLiveModelRejected) {
+			return err
+		}
+		// The running agent refused the pick live: restart it on the new
+		// model, keeping the conversation.
 		m.log.Warn("live model change failed, restarting the agent", "session", sessionID, "model", cfg.Model, "error", err)
 		return m.switchAgentWithContext(ctx, sessionID, SpawnRequest{
 			ACPAgent: session.RuntimeRef.Agent, ModelProvider: requestedModelProvider(session.RuntimeRef.Agent, session.ModelProvider),
@@ -187,11 +192,21 @@ func (m *Manager) setLiveModel(ctx context.Context, sessionID string, cfg AgentC
 	}
 	defer job.release()
 	policy := agentPolicyForAgent(job.ACPAgent)
-	if err := m.setConfigCategory(ctx, job, "model", policy.sessionConfigModel(cfg)); err != nil || policy.effortEncodedInModel(cfg.Model) {
-		return err
+	if err := m.setConfigCategory(ctx, job, "model", policy.sessionConfigModel(cfg)); err != nil {
+		return fmt.Errorf("%w: %w", errLiveModelRejected, err)
 	}
-	return m.setConfigCategory(ctx, job, "thought_level", policy.sessionConfigEffort(effort))
+	if policy.effortEncodedInModel(cfg.Model) {
+		return nil
+	}
+	if err := m.setConfigCategory(ctx, job, "thought_level", policy.sessionConfigEffort(effort)); err != nil {
+		return fmt.Errorf("%w: %w", errLiveModelRejected, err)
+	}
+	return nil
 }
+
+// errLiveModelRejected marks a running agent refusing a live model or effort
+// change, as opposed to the agent failing to start.
+var errLiveModelRejected = errors.New("agent rejected the live model change")
 
 // setConfigCategory sets the agent's live option of one category, such as its
 // model, which the agent advertises under an id of its own.

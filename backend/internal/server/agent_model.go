@@ -51,6 +51,16 @@ func (s *Server) handleSessionAgentModel(w http.ResponseWriter, r *http.Request,
 	}
 	ctx, cancel := serverActionContext()
 	defer cancel()
+	// Re-picking the current model clears a pending change, so it must work
+	// even when that model's server is down; every other pick is preflighted.
+	keepsCurrent := choice.ACPAgent == current && choice.Model == session.Model &&
+		(choice.ModelProvider == "" || choice.ModelProvider == session.ModelProvider)
+	if !keepsCurrent {
+		if check := s.preflightAgentModel(ctx, session, choice); !check.OK {
+			writeError(w, http.StatusConflict, errors.New(strings.TrimSpace(check.Reason+" "+check.Fix)))
+			return
+		}
+	}
 	if err := s.ACP.SetThreadModel(ctx, session.ID, choice); err != nil {
 		writeError(w, http.StatusConflict, err)
 		return
