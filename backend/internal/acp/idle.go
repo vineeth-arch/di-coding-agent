@@ -119,6 +119,14 @@ func (j *jobState) release() {
 	j.leases--
 }
 
+// turnEnded reports whether the job's turn is over, though the server may still
+// be closing it out.
+func (j *jobState) turnEnded() bool {
+	j.mu.RLock()
+	defer j.mu.RUnlock()
+	return j.turn == nil && j.leases == 0
+}
+
 // retire claims the job's process for stopping when no turn, lease or
 // background task holds it; none can start once it has.
 func (j *jobState) retire() bool {

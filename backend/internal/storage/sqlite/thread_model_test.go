@@ -9,8 +9,8 @@ import (
 	"github.com/gluonfield/jaz/protocol/turnengine"
 )
 
-func TestPendingThreadModelSurvivesRestartAndPrecedesQueuedInput(t *testing.T) {
-	for _, status := range []string{storage.StatusIdle, storage.StatusError} {
+func TestPendingThreadModelSurvivesRestartAndWaitsForTheNextTurn(t *testing.T) {
+	for _, status := range []string{storage.StatusIdle, storage.StatusError, storage.StatusInterrupted} {
 		t.Run(status, func(t *testing.T) {
 			root := t.TempDir()
 			store, err := New(root)
@@ -41,7 +41,7 @@ func TestPendingThreadModelSurvivesRestartAndPrecedesQueuedInput(t *testing.T) {
 				t.Fatal(err)
 			}
 			active, err := store.LoadSession(session.ID)
-			if err != nil || active.Model != "original" || active.RuntimeRef.Agent != "codex" || active.Turn == nil || active.Turn.NextAgent == nil || active.Turn.NextAgent.Model != "last-pick" {
+			if err != nil || active.Model != "original" || active.RuntimeRef.Agent != "codex" || active.Turn == nil || active.PendingAgent == nil || active.PendingAgent.Model != "last-pick" {
 				t.Fatalf("recovered selection = %+v, %v", active, err)
 			}
 			if err := store.StartSessionTurn(session.ID, storage.Turn{ID: active.Turn.ID}); err != nil {
@@ -57,12 +57,51 @@ func TestPendingThreadModelSurvivesRestartAndPrecedesQueuedInput(t *testing.T) {
 				t.Fatal(err)
 			}
 			finished, err := store.LoadSession(session.ID)
-			if err != nil || finished.Turn != nil || finished.RuntimeRef.Agent != "claude" || finished.RuntimeRef.SessionID != "" || finished.Model != "last-pick" || finished.ModelProvider != "anthropic" || finished.ReasoningEffort != "high" {
-				t.Fatalf("committed selection = %+v, %v", finished, err)
+			if err != nil || finished.Turn != nil || finished.Status != status || finished.RuntimeRef.Agent != "codex" || finished.Model != "original" || finished.PendingAgent == nil || finished.PendingAgent.Model != "last-pick" {
+				t.Fatalf("finished thread = %+v, %v", finished, err)
 			}
-			if len(finished.QueuedMessages) != 1 || finished.QueuedMessages[0].Text != "Preserve the workflow" {
-				t.Fatalf("queue changed: %+v", finished.QueuedMessages)
+			if status == storage.StatusInterrupted {
+				return
+			}
+			if _, err := store.SwitchSessionAgent(context.Background(), session.ID, *finished.PendingAgent); err != nil {
+				t.Fatal(err)
+			}
+			switched, err := store.LoadSession(session.ID)
+			if err != nil || switched.PendingAgent != nil || switched.RuntimeRef.Agent != "claude" || switched.RuntimeRef.SessionID != "" || switched.Model != "last-pick" || switched.ModelProvider != "anthropic" || switched.ReasoningEffort != "high" {
+				t.Fatalf("committed selection = %+v, %v", switched, err)
+			}
+			if len(switched.QueuedMessages) != 1 || switched.QueuedMessages[0].Text != "Preserve the workflow" {
+				t.Fatalf("queue changed: %+v", switched.QueuedMessages)
 			}
 		})
+	}
+}
+
+func TestClearPendingThreadModelDropsTheSelection(t *testing.T) {
+	store, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	session, err := store.CreateSession(storage.CreateSession{Slug: "clear", Runtime: storage.RuntimeACP, RuntimeRef: &storage.RuntimeRef{Type: storage.RuntimeACP, Agent: "codex"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := store.StageThreadModel(ctx, session.ID, storage.AgentSelection{Agent: "claude", Model: "opus"}); err != nil {
+		t.Fatal(err)
+	}
+	// Saving the thread from a stale copy must not touch the selection.
+	if err := store.SaveSession(session); err != nil {
+		t.Fatal(err)
+	}
+	if staged, err := store.LoadSession(session.ID); err != nil || staged.PendingAgent == nil || staged.PendingAgent.Model != "opus" {
+		t.Fatalf("staged = %+v, %v", staged, err)
+	}
+	if err := store.ClearPendingThreadModel(ctx, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, err := store.LoadSession(session.ID); err != nil || cleared.PendingAgent != nil {
+		t.Fatalf("cleared = %+v, %v", cleared, err)
 	}
 }

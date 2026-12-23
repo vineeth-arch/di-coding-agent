@@ -51,7 +51,7 @@ func (h *autoFailoverHook) eligible(session storage.Session) bool {
 	if session.ParentID != "" || session.SourceType != "" {
 		return false
 	}
-	if session.Turn != nil && session.Turn.NextAgent != nil {
+	if session.PendingAgent != nil {
 		return false
 	}
 	policy := h.failover.Policy()

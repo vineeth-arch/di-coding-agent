@@ -53,7 +53,21 @@ func (m *Manager) restart(ctx context.Context, stale *jobState) (*jobState, erro
 	return m.resumeLocked(ctx, stale.ID, auth)
 }
 
-func (m *Manager) resumeLocked(ctx context.Context, ref string, auth *cloudLaunchAuth) (_ *jobState, err error) {
+// resumeLocked resumes a thread's agent. When the first launch after a user's
+// model change fails, it returns the thread to the model it had, once, and
+// launches again, so a broken pick never leaves the thread unable to start.
+func (m *Manager) resumeLocked(ctx context.Context, ref string, auth *cloudLaunchAuth) (*jobState, error) {
+	job, err := m.resumeLockedOnce(ctx, ref, auth)
+	if err == nil || ctx.Err() != nil || m.isClosed() || errors.Is(err, ErrClosed) || errors.Is(err, storage.ErrArchivedWorker) {
+		return job, err
+	}
+	if !m.revertFailedModelSwitch(ctx, ref, err) {
+		return job, err
+	}
+	return m.resumeLockedOnce(ctx, ref, nil)
+}
+
+func (m *Manager) resumeLockedOnce(ctx context.Context, ref string, auth *cloudLaunchAuth) (_ *jobState, err error) {
 	ctx, finish, err := m.beginLaunch(ctx)
 	if err != nil {
 		return nil, err

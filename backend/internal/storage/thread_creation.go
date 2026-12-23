@@ -86,20 +86,21 @@ func (session Session) DecideTurn(input TurnInput) turnengine.Action {
 	cmd := input.Command
 	_, waiting := NextQueuedPrompt(session.QueuedMessages)
 	state := turnengine.State{ActiveID: session.ActiveTurnID(), Waiting: waiting || session.Status == StatusRunning}
-	if session.Turn != nil && session.Turn.NextAgent != nil {
+	staged := session.Turn != nil && session.PendingAgent != nil
+	if staged {
 		state.Waiting = true
 		if cmd.Mode == turnengine.SendMode || cmd.Mode == turnengine.SteerMode || cmd.Mode == turnengine.ImmediateMode {
 			cmd.Mode = turnengine.QueueMode
 		}
 	}
 	if state.ActiveID != "" {
-		state.CanSteer = input.CanSteer && session.Turn.NextAgent == nil && (!input.PlanRequested || session.Turn.PlanRequested)
+		state.CanSteer = input.CanSteer && !staged && (!input.PlanRequested || session.Turn.PlanRequested)
 	}
 	if cmd.Mode == turnengine.PromoteMode {
 		_, public := SplitQueuedMessages(session.QueuedMessages)
 		state.Queue = queueIDs(public)
 	}
-	if session.SourceType == SourceBot && cmd.Mode == turnengine.SendMode && (session.Turn == nil || session.Turn.NextAgent == nil) {
+	if session.SourceType == SourceBot && cmd.Mode == turnengine.SendMode && !staged {
 		cmd.Mode = turnengine.ImmediateMode
 		cmd.ExpectedID = state.ActiveID
 	}

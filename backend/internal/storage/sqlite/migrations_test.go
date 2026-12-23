@@ -884,3 +884,43 @@ func TestBoardsAsAppsMigrationKeepsBoardsTilesAndLoopApps(t *testing.T) {
 		t.Fatalf("library = %+v, %v", library, err)
 	}
 }
+
+func TestPendingAgentMigrationMovesStagedSelectionOffTheTurn(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, stmt := range []string{
+		`CREATE TABLE threads (id TEXT PRIMARY KEY, turn TEXT NOT NULL DEFAULT '')`,
+		`INSERT INTO threads VALUES ('staged', '{"id":"t1","next_agent":{"Agent":"claude","Model":"opus"}}')`,
+		`INSERT INTO threads VALUES ('plain', '{"id":"t2"}')`,
+		`INSERT INTO threads VALUES ('idle', '')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := sqliteMigrations.ReadFile("migrations/0127_pending_agent.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(strings.SplitN(string(raw), "-- +goose Down", 2)[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct{ query, want string }{
+		{`SELECT pending_agent FROM threads WHERE id = 'staged'`, `{"Agent":"claude","Model":"opus"}`},
+		{`SELECT turn FROM threads WHERE id = 'staged'`, `{"id":"t1"}`},
+		{`SELECT coalesce(pending_agent, 'none') FROM threads WHERE id = 'plain'`, `none`},
+		{`SELECT turn FROM threads WHERE id = 'plain'`, `{"id":"t2"}`},
+		{`SELECT coalesce(pending_agent, 'none') FROM threads WHERE id = 'idle'`, `none`},
+	} {
+		var got string
+		if err := db.QueryRow(check.query).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != check.want {
+			t.Fatalf("%s = %s, want %s", check.query, got, check.want)
+		}
+	}
+}

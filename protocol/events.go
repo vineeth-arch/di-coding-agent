@@ -295,6 +295,9 @@ type ACPEvent struct {
 	SuggestedPrompt string          `json:"suggested_prompt,omitempty"`
 	LastEventAt     time.Time       `json:"last_event_at,omitzero"`
 	LastToolAt      time.Time       `json:"last_tool_at,omitzero"`
+	// Previous is the selection an agent_switch event replaced, so a first
+	// launch that fails can return to it.
+	Previous *ACPSelection `json:"previous,omitempty"`
 	// TurnStartedAt names the turn a turn_finished event ends.
 	TurnStartedAt time.Time `json:"turn_started_at,omitzero"`
 }
@@ -303,6 +306,16 @@ type ACPEvent struct {
 // marshaler omits the field); PlanCleared serializes as plan:[] so subscribers
 // see that a previously published plan no longer stands.
 var PlanCleared = []PlanEntry{}
+
+// ACPSelection is an agent, credential profile, model provider, model and
+// reasoning effort a thread runs with.
+type ACPSelection struct {
+	Agent               string `json:"agent,omitempty"`
+	CredentialProfileID string `json:"credential_profile_id,omitempty"`
+	ModelProvider       string `json:"model_provider,omitempty"`
+	Model               string `json:"model,omitempty"`
+	ReasoningEffort     string `json:"reasoning_effort,omitempty"`
+}
 
 func (e ACPEvent) MarshalJSON() ([]byte, error) {
 	type acpEvent ACPEvent

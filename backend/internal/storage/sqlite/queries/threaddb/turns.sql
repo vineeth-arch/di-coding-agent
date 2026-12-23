@@ -8,10 +8,7 @@ DELETE FROM pending_sends WHERE thread_id = ? AND turn_id = ?;
 UPDATE threads
 SET status = 'running',
     error = NULL,
-    turn = CASE WHEN json_extract(NULLIF(turn, ''), '$.next_agent') IS NOT NULL
-      AND json_extract(NULLIF(turn, ''), '$.id') = json_extract(sqlc.arg(turn), '$.id')
-      THEN json_set(sqlc.arg(turn), '$.next_agent', json_extract(turn, '$.next_agent'))
-      ELSE sqlc.arg(turn) END,
+    turn = sqlc.arg(turn),
     updated_at_ms = sqlc.arg(started_at_ms),
     last_attention_at_ms = sqlc.arg(started_at_ms)
 WHERE id = sqlc.arg(id) AND NOT (archived = 1 AND source_type IS 'swarm_worker');

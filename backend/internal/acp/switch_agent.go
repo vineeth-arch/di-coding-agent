@@ -1,11 +1,13 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/sessioncontext"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
@@ -26,7 +28,28 @@ func (m *Manager) switchAgent(ctx context.Context, sessionID string, choice Spaw
 }
 
 func (m *Manager) switchAgentWithContext(ctx context.Context, sessionID string, choice SpawnRequest, preserveContext bool) error {
+	return m.switchAgentOptions(ctx, sessionID, choice, switchOptions{preserveContext: preserveContext})
+}
+
+type switchOptions struct {
+	preserveContext bool
+	// revert is a return to an earlier selection after a failed launch: it
+	// switches whatever the thread's status and leaves recording the switch
+	// to the caller.
+	revert bool
+	// afterTurn is a switch made as the next turn is admitted, when the agent
+	// may still be closing the turn that just ended.
+	afterTurn bool
+}
+
+func (m *Manager) switchAgentOptions(ctx context.Context, sessionID string, choice SpawnRequest, opts switchOptions) error {
 	defer m.resumeLocks.Lock(sessionID)()
+	return m.switchAgentLocked(ctx, sessionID, choice, opts)
+}
+
+// switchAgentLocked switches with the thread's resume lock held.
+func (m *Manager) switchAgentLocked(ctx context.Context, sessionID string, choice SpawnRequest, opts switchOptions) error {
+	preserveContext, revert := opts.preserveContext, opts.revert
 	session, err := m.store.LoadSession(sessionID)
 	if err != nil {
 		return err
@@ -36,7 +59,7 @@ func (m *Manager) switchAgentWithContext(ctx context.Context, sessionID string, 
 	}
 	agent := CanonicalAgentName(choice.ACPAgent)
 	choice.ModelProvider = requestedModelProvider(agent, strings.TrimSpace(choice.ModelProvider))
-	if agent == CanonicalAgentName(session.RuntimeRef.Agent) &&
+	if !revert && agent == CanonicalAgentName(session.RuntimeRef.Agent) &&
 		choice.Model == "" &&
 		(choice.ModelProvider == "" || choice.ModelProvider == requestedModelProvider(agent, session.ModelProvider)) &&
 		strings.TrimSpace(choice.ReasoningEffort) == "" {
@@ -47,17 +70,19 @@ func (m *Manager) switchAgentWithContext(ctx context.Context, sessionID string, 
 		return err
 	}
 	selection.PreserveContext = preserveContext
+	selection.Reverted = revert
 	choiceStore, ok := m.store.(storage.AgentSwitchStore)
 	if !ok {
 		return errors.New("agent switching requires transactional thread storage")
 	}
 	job := m.jobByID(sessionID)
-	if job != nil && !job.retire() {
+	retired := job != nil && job.retire()
+	if job != nil && !retired && !(opts.afterTurn && job.turnEnded()) {
 		return errors.New("wait for the agent to become idle before switching")
 	}
 	event, err := choiceStore.SwitchSessionAgent(sessioncontext.WithWorkspaceID(ctx, session.WorkspaceID), sessionID, selection)
 	if err != nil {
-		if job != nil {
+		if retired {
 			job.mu.Lock()
 			job.retired = false
 			job.mu.Unlock()
@@ -65,7 +90,7 @@ func (m *Manager) switchAgentWithContext(ctx context.Context, sessionID string, 
 		return err
 	}
 	m.teardown(sessionID)
-	if m.Events != nil {
+	if m.Events != nil && event.Type != "" {
 		m.Events.Publish(event)
 	}
 	m.publishSessionChanged(sessionID)
@@ -111,7 +136,13 @@ func (m *Manager) SetModel(ctx context.Context, sessionID, model, effort string)
 		return err
 	}
 	if err := m.setLiveModel(ctx, sessionID, cfg, effort); err != nil {
-		return err
+		// The agent cannot take the pick live: restart it on the new model,
+		// keeping the conversation.
+		m.log.Warn("live model change failed, restarting the agent", "session", sessionID, "model", cfg.Model, "error", err)
+		return m.switchAgentWithContext(ctx, sessionID, SpawnRequest{
+			ACPAgent: session.RuntimeRef.Agent, ModelProvider: requestedModelProvider(session.RuntimeRef.Agent, session.ModelProvider),
+			Model: cfg.Model, ReasoningEffort: effort,
+		}, true)
 	}
 	defer m.resumeLocks.Lock(sessionID)()
 	if session, err = m.store.LoadSession(sessionID); err != nil {
@@ -191,4 +222,60 @@ func (m *Manager) setConfigCategory(ctx context.Context, job *jobState, category
 		return nil
 	}
 	return m.setSessionConfig(ctx, job, option.ID, value)
+}
+
+// revertFailedModelSwitch returns a thread whose first launch after a user's
+// model change failed to the selection it had before, and records why. It
+// reports whether it did. Only the latest switch is ever reverted, and the
+// revert is itself recorded as a switch that is not, so one change is undone
+// at most once.
+func (m *Manager) revertFailedModelSwitch(ctx context.Context, sessionID string, cause error) bool {
+	session, err := m.store.LoadSession(sessionID)
+	if err != nil || session.Runtime != storage.RuntimeACP || session.RuntimeRef == nil || session.RuntimeRef.SessionID != "" {
+		return false
+	}
+	events, err := m.store.LoadSessionOverviewEvents(sessionID)
+	if err != nil {
+		return false
+	}
+	var latest *sessionevents.Event
+	for i := range events {
+		if events[i].Type == sessionevents.TypeAgentSwitch {
+			latest = &events[i]
+		}
+	}
+	if latest == nil || latest.ACP == nil || latest.ACP.Origin != originUserModelChange ||
+		latest.ACP.Previous == nil || latest.ACP.Previous.Agent == "" {
+		return false
+	}
+	previous := latest.ACP.Previous
+	failed := cmp.Or(session.Model, session.RuntimeRef.Agent)
+	restored := cmp.Or(previous.Model, previous.Agent)
+	// The thread's lock is held by the launch that failed.
+	err = m.switchAgentLocked(ctx, sessionID, SpawnRequest{
+		ACPAgent: previous.Agent, ModelProvider: requestedModelProvider(previous.Agent, previous.ModelProvider),
+		Model: previous.Model, ReasoningEffort: previous.ReasoningEffort,
+	}, switchOptions{preserveContext: true, revert: true})
+	if err != nil {
+		m.log.Warn("could not revert failed model switch", "session", sessionID, "error", err)
+		return false
+	}
+	notice := sessionevents.Event{
+		SessionID: sessionID, Type: sessionevents.TypeAgentSwitch, At: time.Now().UTC(),
+		Content: fmt.Sprintf("Couldn't start %s: %s. Continued on %s.", failed, shortLaunchError(cause), restored),
+		ACP:     &sessionevents.ACPEvent{ID: sessionID, Origin: originModelSwitchReverted, Agent: previous.Agent, Model: previous.Model},
+	}
+	if err := m.recordAndPublishEventsDirect(sessionID, []sessionevents.Event{notice}); err != nil {
+		m.log.Warn("record reverted model switch", "session", sessionID, "error", err)
+	}
+	m.log.Warn("reverted failed model switch", "session", sessionID, "from", failed, "to", restored, "error", cause)
+	return true
+}
+
+func shortLaunchError(err error) string {
+	text, _, _ := strings.Cut(strings.TrimSpace(err.Error()), "\n")
+	if runes := []rune(text); len(runes) > 160 {
+		text = string(runes[:160]) + "..."
+	}
+	return strings.TrimRight(text, ".")
 }

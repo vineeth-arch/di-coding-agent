@@ -17,6 +17,7 @@ type (
 	TaskChange             = protocol.TaskChange
 	LoopBoardRef           = protocol.LoopBoardRef
 	ACPEvent               = protocol.ACPEvent
+	ACPSelection           = protocol.ACPSelection
 	PlanEvent              = protocol.PlanEvent
 	GoalEvent              = protocol.GoalEvent
 	ACPModeState           = protocol.ACPModeState

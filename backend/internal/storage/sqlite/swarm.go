@@ -25,7 +25,7 @@ func (s *Store) StageSwarmModel(ctx context.Context, thread string, selection st
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	n, err := queries.New(s.db).StageModel(ctx, queries.StageModelParams{ThreadID: thread, Selection: string(body)})
+	n, err := queries.New(s.db).StageModel(ctx, queries.StageModelParams{ThreadID: thread, Selection: sql.NullString{String: string(body), Valid: true}})
 	if err == nil && n == 0 {
 		return errors.New("self model change requires an active swarm turn")
 	}

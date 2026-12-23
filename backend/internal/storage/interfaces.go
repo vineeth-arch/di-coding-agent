@@ -48,14 +48,20 @@ type SessionStore interface {
 type AgentSelection struct {
 	Agent, CredentialProfileID, ModelProvider, Model, ReasoningEffort string
 	PreserveContext                                                   bool `json:"preserve_context,omitempty"`
+	// Reverted returns a thread whose launch failed to its earlier selection,
+	// even while its turn runs, and records no switch of its own.
+	Reverted bool `json:"-"`
 }
 
 type AgentSwitchStore interface {
 	SwitchSessionAgent(context.Context, string, AgentSelection) (sessionevents.Event, error)
 }
 
+// ThreadModelStager keeps a selection a thread switches to before its next
+// turn starts. A switch clears it.
 type ThreadModelStager interface {
 	StageThreadModel(context.Context, string, AgentSelection) error
+	ClearPendingThreadModel(context.Context, string) error
 }
 
 type SessionTranscriptReader interface {
