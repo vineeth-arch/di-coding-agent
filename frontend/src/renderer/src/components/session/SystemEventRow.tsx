@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BookOpen, CalendarPlus, CircleAlert, Clock3, type LucideIcon, PenLine, Users } from 'lucide-react'
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BookOpen, CalendarPlus, CircleAlert, Clock3, type LucideIcon, PenLine, TriangleAlert, Users } from 'lucide-react'
 import { agentLabel } from '@/lib/agentLabel'
 import type { BotActivityEvent, SessionEvent } from '@/lib/api/types'
 
@@ -15,6 +15,14 @@ const ACTIVITY: Record<BotActivityEvent['kind'], [LucideIcon, (label: string) =>
 // What woke a bot, or what it set up, as one quiet centered line; with `onOpen`
 // the line opens what it names.
 export function SystemEventRow({ event, onOpen }: { event: SessionEvent; onOpen?: () => void }) {
+  if (event.type === 'agent_switch' && event.acp?.origin === 'model_switch_reverted') {
+    return (
+      <div role="alert" className="mx-auto flex max-w-full items-start gap-2 rounded-control border border-running/40 bg-running/10 px-3 py-2 text-[13px] text-ink">
+        <TriangleAlert size={14} aria-hidden className="mt-0.5 shrink-0 text-running" />
+        <span className="min-w-0 break-words">{event.content}</span>
+      </div>
+    )
+  }
   const [Icon, text] = event.bot_activity
     ? ACTIVITY[event.bot_activity.kind]
     : event.type === 'agent_switch'

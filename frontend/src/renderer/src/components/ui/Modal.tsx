@@ -19,6 +19,8 @@ const SIZES = {
   wide: 'w-full max-w-3xl',
   xl: 'w-full max-w-5xl',
   fit: 'w-fit max-w-5xl',
+  // Full-viewport takeover; the form is centred in a comfortable column.
+  screen: 'h-dvh w-full max-w-none rounded-none',
 } as const
 
 // Animate the box itself. Scaling a centred dialog moves it to the new top
@@ -156,14 +158,14 @@ export function Modal({
     <AnimatePresence>
       {open ? (
         <motion.div
-          className="fixed inset-0 z-modal overflow-y-auto bg-black/40 backdrop-blur-[2px]"
+          className={`fixed inset-0 z-modal overflow-y-auto ${size === 'screen' ? 'bg-bg' : 'bg-black/40 backdrop-blur-[2px]'}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
           onClick={() => { if (dismissible) onClose() }}
         >
-          <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
+          <div className={`flex min-h-full items-center justify-center ${size === 'screen' ? '' : 'p-4 sm:p-6'}`}>
             <motion.div
               ref={panelRef}
               role="dialog"
@@ -175,7 +177,7 @@ export function Modal({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
               transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-              className={`relative flex max-h-[calc(100dvh-2rem)] ${SIZES[size]} flex-col overflow-hidden rounded-card bg-bg shadow-raised outline-none sm:max-h-[calc(100dvh-3rem)] ${className}`}
+              className={`relative flex ${size === 'screen' ? '' : 'max-h-[calc(100dvh-2rem)] rounded-card shadow-raised sm:max-h-[calc(100dvh-3rem)]'} ${SIZES[size]} flex-col overflow-hidden bg-bg outline-none ${className}`}
             >
               {chromeless ? (
                 <IconButton
@@ -218,12 +220,12 @@ export function Modal({
               )}
 
               <div className={`min-h-0 flex-1 overflow-y-auto ${chromeless ? '' : 'px-5 py-5'}`}>
-                {children}
+                {size === 'screen' ? <div className="mx-auto w-full max-w-2xl">{children}</div> : children}
               </div>
 
               {footer ? (
                 <footer className="flex items-center justify-between gap-3 px-5 py-3">
-                  {footer}
+                  {size === 'screen' ? <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">{footer}</div> : footer}
                 </footer>
               ) : null}
             </motion.div>
