@@ -19,6 +19,7 @@ func knownSessionAction(action string) bool {
 		"permission",
 		"compact",
 		"agent/model",
+		"agent/model/preflight",
 		"repo/push",
 		"repo/commit",
 		"repo/merge",

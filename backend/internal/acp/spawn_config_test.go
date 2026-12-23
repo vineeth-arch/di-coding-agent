@@ -476,3 +476,35 @@ func TestSpawnConfigNormalizesAgentOwnNameProviderAndRejectsExternalProvider(t *
 		t.Fatalf("external provider on non-provider agent error = %v", err)
 	}
 }
+
+func TestSpawnConfigDropsInheritedEffortALocalModelLacks(t *testing.T) {
+	manager := &Manager{
+		cfg: Config{ModelCatalog: capabilityCatalog{providers: map[string][]modelcatalog.Model{
+			modelprovider.ProviderOllama: {{
+				Value:     "qwen3.5:9b",
+				Reasoning: modelcatalog.Reasoning{Status: modelcatalog.ReasoningReady, Automatic: true},
+			}},
+		}}},
+		agents: AgentCatalog{AgentCodex: AgentConfig{
+			Command: AgentCodex, ProviderMode: AgentProviderModeAgentDefaults,
+			ModelProvider: modelprovider.ProviderOpenAI, Model: "gpt-6-astra", ReasoningEffort: "xhigh",
+		}},
+	}
+	req := SpawnRequest{ACPAgent: AgentCodex, ModelProvider: modelprovider.ProviderOllama, Model: "qwen3.5:9b"}
+	_, cfg, effort, err := manager.spawnConfig(req)
+	if err != nil {
+		t.Fatalf("switching Codex to a local model must not inherit xhigh: %v", err)
+	}
+	if effort != "" || cfg.ReasoningEffort != "" || cfg.Model != "qwen3.5:9b" {
+		t.Fatalf("effort = %q, cfg = %#v", effort, cfg)
+	}
+	// The picker sends "none" for a model with automatic reasoning.
+	req.ReasoningEffort = "none"
+	if _, cfg, effort, err := manager.spawnConfig(req); err != nil || effort != "" || cfg.ReasoningEffort != "" {
+		t.Fatalf("none for an automatic-reasoning model: effort %q, cfg %#v, err %v", effort, cfg, err)
+	}
+	req.ReasoningEffort = "xhigh"
+	if _, _, _, err := manager.spawnConfig(req); err == nil {
+		t.Fatal("an explicitly requested unsupported effort must still be rejected")
+	}
+}

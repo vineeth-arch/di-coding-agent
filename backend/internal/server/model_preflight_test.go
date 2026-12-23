@@ -85,3 +85,24 @@ func TestPreflightOllamaMissingModel(t *testing.T) {
 		t.Fatalf("missing model: %+v", got)
 	}
 }
+
+func TestPreflightCodexOnOpenAIUsesItsOwnSignIn(t *testing.T) {
+	// No OpenAI API key configured: Codex signs in with ChatGPT instead.
+	providers := provider.StaticSource(map[string]provider.ModelProviderConfig{provider.ProviderOpenAI: {}})
+	server := &Server{
+		ACP:          preflightACP{fakeACPManager: &fakeACPManager{}, provider: provider.ProviderOpenAI},
+		Providers:    providers,
+		ModelCatalog: modelcatalog.NewService(providers),
+	}
+	session := storage.Session{ID: "s1", RuntimeRef: &storage.RuntimeRef{Agent: acp.AgentCodex}}
+	got := server.preflightAgentModel(context.Background(), session, acp.SpawnRequest{ACPAgent: acp.AgentCodex, Model: "gpt-6.3-astra", ModelProvider: provider.ProviderOpenAI})
+	if !got.OK {
+		t.Fatalf("Codex on OpenAI must not need an API key: %+v", got)
+	}
+}
+
+func TestPreflightIsARoutedSessionAction(t *testing.T) {
+	if !knownSessionAction("agent/model/preflight") {
+		t.Fatal("POST /v1/sessions/{id}/agent/model/preflight is not routed; the picker would treat the 404 as ready")
+	}
+}

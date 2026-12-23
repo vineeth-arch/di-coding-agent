@@ -309,3 +309,10 @@ func displayModel(model string) string {
 	}
 	return "default"
 }
+
+// AgentSignsInToProvider reports whether the agent authenticates to the
+// provider with its own login (Codex on OpenAI uses the ChatGPT sign-in), so
+// no provider API key is needed.
+func AgentSignsInToProvider(agent, providerID string) bool {
+	return CanonicalAgentName(agent) == AgentCodex && codexNativeOpenAIProvider(providerID)
+}

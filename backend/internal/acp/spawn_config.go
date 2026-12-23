@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
 	"github.com/gluonfield/jaz/backend/internal/promptmodule"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -55,6 +56,7 @@ func (m *Manager) spawnConfig(req SpawnRequest) (SpawnRequest, AgentConfig, stri
 	if req.ReasoningEffort != "" {
 		effort = configuredAgentReasoningEffort(req.ACPAgent, req.ReasoningEffort)
 	}
+	defaultModel, defaultProvider := strings.TrimSpace(cfg.Model), strings.TrimSpace(cfg.ModelProvider)
 	model := strings.TrimSpace(req.Model)
 	modelOverridden := model != ""
 	if modelOverridden {
@@ -84,7 +86,16 @@ func (m *Manager) spawnConfig(req SpawnRequest) (SpawnRequest, AgentConfig, stri
 	}
 	if m.cfg.ModelCatalog != nil {
 		if err := (ModelCapabilities{Catalog: m.cfg.ModelCatalog}).ValidateReasoningEffort(req.ACPAgent, cfg.ModelProvider, cfg.Model, effort); err != nil {
-			return SpawnRequest{}, AgentConfig{}, "", err
+			// An effort inherited from the agent's defaults (say Codex's xhigh)
+			// must not block switching to another model that lacks it, such
+			// as a local Ollama model with automatic reasoning: use that
+			// model's own default. A requested effort, or a default that does
+			// not fit the agent's own default model, is still an error.
+			retargeted := strings.TrimSpace(cfg.Model) != defaultModel || strings.TrimSpace(cfg.ModelProvider) != defaultProvider
+			if req.ReasoningEffort != "" || !retargeted || errors.Is(err, modelcatalog.ErrCatalogUnavailable) {
+				return SpawnRequest{}, AgentConfig{}, "", err
+			}
+			effort = ""
 		}
 	}
 	cfg.ReasoningEffort = effort

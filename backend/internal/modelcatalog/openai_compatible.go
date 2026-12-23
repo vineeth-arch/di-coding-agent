@@ -26,11 +26,14 @@ func fetchOpenAICompatibleModels(ctx context.Context, baseURL, apiKey string) ([
 		return nil, err
 	}
 	out := make([]Model, 0, len(body.Data))
+	seen := make(map[string]bool, len(body.Data))
 	for _, entry := range body.Data {
 		id := strings.TrimSpace(entry.ID)
-		if id == "" {
+		// Ollama can list one model twice; a picker needs unique values.
+		if id == "" || seen[id] {
 			continue
 		}
+		seen[id] = true
 		label := strings.TrimSpace(entry.Name)
 		if label == "" {
 			label = id

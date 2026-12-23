@@ -2,6 +2,14 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.16 (2026-12-23)
+
+- Fix every Codex model switch being refused with "OpenAI has no API key": the switch preflight now knows Codex signs in to OpenAI with your ChatGPT account.
+- Fix the switch preflight route returning 404, which made the picker's readiness check silently pass.
+- Fix switching Codex to a local model (Ollama) failing with "reasoning effort xhigh is not supported": an effort inherited from the agent's defaults now falls back to the target model's own default; an effort you choose is still checked.
+- Ollama models listed twice by Ollama now appear once in the picker.
+- Fix v0.1.15 failing to launch on ad-hoc signed builds: local builds get `disable-library-validation`, and the build script now starts the packaged app once before declaring success.
+
 ## v0.1.15 (2026-12-23)
 
 - Change model at any time: while a reply runs, after stopping, after an interrupted turn, or idle. Idle picks apply at once; any other pick is saved as pending and applied at exactly one point, when your next message (or queued input) starts a turn. Picking the current model cancels a pending change.

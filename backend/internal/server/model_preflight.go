@@ -51,7 +51,7 @@ func (s *Server) preflightAgentModel(ctx context.Context, session storage.Sessio
 				if probe := s.probeProvider(ctx, providerID); !probe.Reachable {
 					return unreachableResult(providerID, s.providerBaseURL(providerID, resolved.BaseURL))
 				}
-			} else if resolved.RequiresAPIKey && !s.providerKeyReady(providerID) {
+			} else if resolved.RequiresAPIKey && !acp.AgentSignsInToProvider(choice.ACPAgent, providerID) && !s.providerKeyReady(providerID) {
 				result.Reason = fmt.Sprintf("%s has no API key", resolved.Label)
 				result.Fix = "Add the API key in Settings → Providers."
 			}
@@ -66,7 +66,7 @@ func (s *Server) preflightAgentModel(ctx context.Context, session storage.Sessio
 		return modelPreflightResult{OK: true, Provider: providerID, Reachable: true}
 	}
 	result := modelPreflightResult{Provider: providerID, Reachable: true}
-	if builtin.RequiresAPIKey && !s.providerKeyReady(providerID) {
+	if builtin.RequiresAPIKey && !acp.AgentSignsInToProvider(selection.Agent, providerID) && !s.providerKeyReady(providerID) {
 		result.Reason = fmt.Sprintf("%s has no API key", builtin.Label)
 		result.Fix = "Add the API key in Settings → Providers."
 		return result

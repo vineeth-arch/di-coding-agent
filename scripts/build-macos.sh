@@ -36,10 +36,21 @@ echo "==> Packaging Design Insaeit Agent.app v${NEW_VERSION} & DMG (darwin-arm64
 if [[ -z "${CSC_NAME:-}" ]] && ! security find-identity -v -p codesigning 2>/dev/null | grep -q "Developer ID Application"; then
   echo "INFO: No Apple Developer ID Application certificate found; packaging with local ad-hoc signing."
   export CSC_IDENTITY_AUTO_DISCOVERY=false
+  SIGN_ARGS=(
+    -c.mac.identity=-
+    -c.mac.entitlements=build/entitlements.adhoc.mac.plist
+    -c.mac.entitlementsInherit=build/entitlements.adhoc.mac.plist
+  )
 fi
 
 rm -f "${ROOT_DIR}/frontend/dist/"*.dmg*
-bunx electron-builder --mac --arm64
+bunx electron-builder --mac --arm64 ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}
+
+# A valid signature does not prove the app can start. Load the framework once.
+APP="${ROOT_DIR}/frontend/dist/mac-arm64/Design Insaeit Agent.app"
+codesign --verify --deep --strict "${APP}"
+ELECTRON_RUN_AS_NODE=1 "${APP}/Contents/MacOS/Design Insaeit Agent" -e 'process.exit(0)'
+echo "==> Launch check passed"
 
 echo "==> Packaged artifacts:"
 ls -lh "${ROOT_DIR}/frontend/dist/"
