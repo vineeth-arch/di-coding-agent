@@ -35,7 +35,11 @@ func (m *Manager) switchAgentWithContext(ctx context.Context, sessionID string, 
 		return fmt.Errorf("session %s is not acp-backed", sessionID)
 	}
 	agent := CanonicalAgentName(choice.ACPAgent)
-	if agent == CanonicalAgentName(session.RuntimeRef.Agent) && choice.Model == "" {
+	choice.ModelProvider = requestedModelProvider(agent, strings.TrimSpace(choice.ModelProvider))
+	if agent == CanonicalAgentName(session.RuntimeRef.Agent) &&
+		choice.Model == "" &&
+		(choice.ModelProvider == "" || choice.ModelProvider == requestedModelProvider(agent, session.ModelProvider)) &&
+		strings.TrimSpace(choice.ReasoningEffort) == "" {
 		return nil
 	}
 	selection, err := m.agentSelection(ctx, session, choice)
@@ -173,6 +177,15 @@ func (m *Manager) setConfigCategory(ctx context.Context, job *jobState, category
 	job.mu.RUnlock()
 	if i < 0 {
 		return fmt.Errorf("agent %q offers no %s option", CanonicalAgentName(job.ACPAgent), category)
+	}
+	if category == "model" && !slices.ContainsFunc(option.Options, func(opt sessionevents.AgentConfigValue) bool { return opt.Value == value }) {
+		base := contextTagBase(value)
+		for _, opt := range option.Options {
+			if contextTagBase(opt.Value) == base {
+				value = opt.Value
+				break
+			}
+		}
 	}
 	if option.CurrentValue == value {
 		return nil

@@ -2,6 +2,13 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.14 (2026-12-23)
+
+- Fix `"unknown model provider \"claude\""` (and other agents without a separate model provider such as Grok) when confirming model or agent switches in `ThreadModelPicker` / `SetThreadModel`: normalize agent-own-name providers via `requestedModelProvider` in `SetThreadModel`, `SetIdleThreadModel`, `ResolveNextThreadModel`, `switchAgentWithContext`, and `spawnConfig`.
+- Reject unsupported external model providers when an agent does not use `agent_defaults` provider mode, and route launch-configured non-native providers (such as Codex on OpenRouter) through context-preserving restart when changing models.
+- Match context-tagged live model options (e.g. `opus[1m]` vs `opus`) in `setConfigCategory` for live same-agent switches.
+- Fix `ThreadModelPicker` comparing an agent's own stored provider name against an empty UI provider selection (preventing spurious no-op change detection on Claude threads), clear stale errors when editing the selection, and display an explicit `(current)` fallback option when a thread's model is outside the catalog.
+
 ## v0.1.13 (2026-12-22)
 
 - Replace inline model confirmation with a large blocking dialog showing agent, provider, model and reasoning effort. Saving disables dismissal; errors stay visible for retry; unchanged selections cannot be submitted.

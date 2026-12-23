@@ -71,7 +71,7 @@ func (m *Manager) SetIdleThreadModel(ctx context.Context, id string, choice Spaw
 		choice.ACPAgent = current
 	}
 	choice.Model = strings.TrimSpace(choice.Model)
-	choice.ModelProvider = strings.TrimSpace(choice.ModelProvider)
+	choice.ModelProvider = requestedModelProvider(choice.ACPAgent, strings.TrimSpace(choice.ModelProvider))
 	choice.ReasoningEffort = strings.TrimSpace(choice.ReasoningEffort)
 	if choice.ACPAgent != current || (choice.ModelProvider != "" && choice.ModelProvider != session.ModelProvider) || agentPolicyForAgent(current).modelMetaKey != "" {
 		if choice.ACPAgent == current && choice.ModelProvider == "" {
@@ -106,10 +106,16 @@ func (m *Manager) SetThreadModel(ctx context.Context, id string, choice SpawnReq
 		return stager.StageThreadModel(ctx, id, selection)
 	}
 	resolved := SpawnRequest{
-		ACPAgent: selection.Agent, ModelProvider: selection.ModelProvider,
-		Model: selection.Model, ReasoningEffort: selection.ReasoningEffort,
+		ACPAgent:        selection.Agent,
+		ModelProvider:   requestedModelProvider(selection.Agent, selection.ModelProvider),
+		Model:           selection.Model,
+		ReasoningEffort: selection.ReasoningEffort,
 	}
-	if selection.Agent != CanonicalAgentName(session.RuntimeRef.Agent) || selection.ModelProvider != session.ModelProvider || agentPolicyForAgent(selection.Agent).modelMetaKey != "" {
+	policy := agentPolicyForAgent(selection.Agent)
+	if selection.Agent != CanonicalAgentName(session.RuntimeRef.Agent) ||
+		selection.ModelProvider != session.ModelProvider ||
+		policy.modelMetaKey != "" ||
+		(policy.providerInLaunch && !agentOwnsModelMetadata(selection.Agent, resolved.ModelProvider) && selection.Model != session.Model) {
 		return m.switchAgentWithContext(ctx, id, resolved, true)
 	}
 	return m.SetIdleThreadModel(ctx, id, resolved)
@@ -121,7 +127,8 @@ func (m *Manager) ResolveNextThreadModel(ctx context.Context, session storage.Se
 	if choice.ACPAgent == "" {
 		choice.ACPAgent = current
 	}
-	if choice.ACPAgent == current && strings.TrimSpace(choice.ModelProvider) == "" {
+	choice.ModelProvider = requestedModelProvider(choice.ACPAgent, strings.TrimSpace(choice.ModelProvider))
+	if choice.ACPAgent == current && choice.ModelProvider == "" {
 		choice.ModelProvider = requestedModelProvider(current, session.ModelProvider)
 	}
 	return m.agentSelection(ctx, session, choice)

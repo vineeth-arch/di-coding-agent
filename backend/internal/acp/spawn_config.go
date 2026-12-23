@@ -60,8 +60,11 @@ func (m *Manager) spawnConfig(req SpawnRequest) (SpawnRequest, AgentConfig, stri
 	if modelOverridden {
 		cfg.Model = model
 	}
-	if providerID := strings.TrimSpace(req.ModelProvider); providerID != "" && req.CloudCredentialProfileID == "" {
-		if !modelOverridden && providerID != strings.TrimSpace(cfg.ModelProvider) && cfg.UsesProvider() {
+	if providerID := strings.TrimSpace(requestedModelProvider(req.ACPAgent, req.ModelProvider)); providerID != "" && req.CloudCredentialProfileID == "" {
+		if !cfg.UsesProvider() {
+			return SpawnRequest{}, AgentConfig{}, "", fmt.Errorf("acp agent %q does not use model provider %q", req.ACPAgent, providerID)
+		}
+		if !modelOverridden && providerID != strings.TrimSpace(cfg.ModelProvider) {
 			cfg.Model = agentProviderDefaultModel(req.ACPAgent, providerID, m.providers())
 		}
 		cfg.ModelProvider = providerID

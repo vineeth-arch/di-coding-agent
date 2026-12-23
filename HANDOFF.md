@@ -1,5 +1,13 @@
 # Agent Handoff — Design Insaeit Agent
 
+## 2026-12-23 — v0.1.14 non-provider model-switch fix candidate
+
+- Root cause of `unknown model provider "claude"` in `v0.1.13`: `ResolveNextThreadModel` stores the agent's own name (`"claude"`) in `selection.ModelProvider` for agents without a separate provider (`!cfg.UsesProvider()`). `SetThreadModel` then forwarded `selection.ModelProvider` directly into `SpawnRequest.ModelProvider`, causing `spawnConfig` / `ValidateReasoningEffort` to look up `"claude"` in `modelcatalog.ProviderModels`.
+- Backend fixes: normalize agent-own-name providers via `requestedModelProvider` in `SetThreadModel`, `SetIdleThreadModel`, `ResolveNextThreadModel`, `switchAgentWithContext`, and `spawnConfig`; reject external providers on non-provider agents; route launch-configured non-native providers through `switchAgentWithContext` on model changes; match context-tagged live model options (`opus[1m]` vs `opus`) in `setConfigCategory`.
+- Frontend fixes (`ThreadModelPicker.tsx`, `threadModelSelection.ts`): normalize agent-own-name providers in baseline comparison and `applied` detection, reset `change.error` on selection edits, and show a disabled `(current)` option when a thread's model is outside the catalog.
+- Verification: `TestSpawnConfigNormalizesAgentOwnNameProviderAndRejectsExternalProvider`, `TestSetModelAppliesBeforeAndAfterTheAgentStarts`, `TestSetModelMatchesContextTaggedLiveModelOption`, `TestSwitchAgentStartsAFreshNativeSessionThatSurvivesARestart`, `TestRunningModelSelectionValidatesBeforeReplacingPending`, `TestIdleAndRunningSwitchToNonProviderAgentWithCatalog`, `TestPendingThreadModelSurvivesRestartAndPrecedesQueuedInput`, `internal/acp` `TestModel` (`-race`), full `internal/modelcatalog`, `internal/server`, `internal/provider`, `internal/httpapi/modelcapabilities`, `internal/swarm`, `internal/sessionview`, `internal/storage/json`, `go vet ./...`, frontend `typecheck`, targeted ESLint, and `threadModelSelection.test.mjs` all passed.
+- Packaging: `frontend/dist/Design Insaeit Agent-0.1.14-arm64.dmg` (SHA-256 `8f10f2df1025f367f93fad4fb1429ef41fdd989448813860689d7e8e5158dc7d`); deep/strict `codesign --verify` passed on both `frontend/dist/mac-arm64/Design Insaeit Agent.app` and the mounted DMG app. Installed `/Applications/Design Insaeit Agent.app` remains v0.1.13 until the user installs/relaunches v0.1.14.
+
 ## 2026-12-23 — v0.1.13 installed and live verified
 
 - User explicitly approved backup, installation, relaunch and running/stopped switching checks. Installed `/Applications/Design Insaeit Agent.app` is v0.1.13; deep/strict signature verification passed and the relaunched backend returned `/health` 200.

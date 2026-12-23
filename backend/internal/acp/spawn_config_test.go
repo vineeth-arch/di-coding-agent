@@ -448,3 +448,31 @@ func TestThreadsABotStartsAreItsSubtasks(t *testing.T) {
 		}
 	}
 }
+
+func TestSpawnConfigNormalizesAgentOwnNameProviderAndRejectsExternalProvider(t *testing.T) {
+	manager := &Manager{
+		cfg: Config{ModelCatalog: modelcatalog.NewService(nil)},
+		agents: AgentCatalog{
+			AgentClaude: {Command: AgentClaude, Model: "sonnet", ReasoningEffort: "high"},
+		},
+	}
+	_, cfg, _, err := manager.spawnConfig(SpawnRequest{
+		ACPAgent:        AgentClaude,
+		ModelProvider:   AgentClaude,
+		Model:           "opus[1m]",
+		ReasoningEffort: "medium",
+	})
+	if err != nil {
+		t.Fatalf("agent-own-name provider failed: %v", err)
+	}
+	if cfg.ModelProvider != "" || cfg.Model != "opus[1m]" || cfg.ReasoningEffort != "medium" {
+		t.Fatalf("cfg = %#v", cfg)
+	}
+	if _, _, _, err := manager.spawnConfig(SpawnRequest{
+		ACPAgent:      AgentClaude,
+		ModelProvider: modelprovider.ProviderOpenRouter,
+		Model:         "opus[1m]",
+	}); err == nil || !strings.Contains(err.Error(), `does not use model provider`) {
+		t.Fatalf("external provider on non-provider agent error = %v", err)
+	}
+}

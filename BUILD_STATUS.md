@@ -1,5 +1,12 @@
 # Build Status — Design Insaeit Agent
 
+## 2026-12-23 — v0.1.14 non-provider model-switch fix candidate
+
+- Fixed `"unknown model provider \"claude\""` (and other non-provider agents such as Grok) during idle/running `ThreadModelPicker` and `SetThreadModel` switches by normalizing agent-own-name providers via `requestedModelProvider` in `SetThreadModel`, `SetIdleThreadModel`, `ResolveNextThreadModel`, `switchAgentWithContext`, and `spawnConfig`.
+- Matched context-tagged live model options (e.g. `opus[1m]` vs `opus`) in `setConfigCategory`, routed launch-configured non-native providers through context-preserving restart on model change, and fixed `ThreadModelPicker` baseline provider comparison, error clearing, and fallback current-model display.
+- Passed: focused ACP/server/SQLite/sessionview `-race` tests, `go test ./internal/modelcatalog ./internal/server ./internal/provider ./internal/httpapi/modelcapabilities ./internal/swarm`, `go vet ./...`, frontend `tsc` typecheck, targeted ESLint, and `bun test`.
+- Built and packaged `v0.1.14`; re-signed `Design Insaeit Agent.app` ad hoc with entitlements, regenerated `Design Insaeit Agent-0.1.14-arm64.dmg` (SHA-256 `8f10f2df1025f367f93fad4fb1429ef41fdd989448813860689d7e8e5158dc7d`), and verified deep/strict signatures on both disk and mounted DMG. Installed app remains `v0.1.13` pending user install/relaunch.
+
 ## 2026-12-23 — v0.1.13 installed
 
 - Backed up v0.1.12, installed and relaunched v0.1.13. Installed app signature and backend health verified.

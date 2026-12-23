@@ -88,3 +88,47 @@ func TestSetModelAppliesBeforeAndAfterTheAgentStarts(t *testing.T) {
 		t.Fatalf("stored live pick = %q/%q, %v", stored.Model, stored.ReasoningEffort, err)
 	}
 }
+
+func TestSetModelMatchesContextTaggedLiveModelOption(t *testing.T) {
+	store, err := jsonstore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestLog := filepath.Join(t.TempDir(), "requests")
+	env := map[string]string{
+		"JAZ_FAKE_ACP_SESSION_OPTIONS": `[` +
+			`{"id":"model","name":"Model","category":"model","type":"select","currentValue":"sonnet","options":[{"value":"sonnet","name":"Sonnet"},{"value":"opus","name":"Opus"}]},` +
+			`{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"medium","name":"Medium"},{"value":"high","name":"High"}]}]`,
+		"JAZ_FAKE_ACP_SET_CONFIG":       "1",
+		"JAZ_FAKE_ACP_EXPECT_CONFIG_ID": "effort",
+		"JAZ_FAKE_ACP_REQUEST_LOG":      requestLog,
+	}
+	manager := newFakeNamedAgentManagerWithOptions(t, store, t.TempDir(), acp.AgentClaude, env, "", "")
+	t.Cleanup(manager.Close)
+	session, err := manager.CreateSession(t.Context(), acp.SpawnRequest{ACPAgent: acp.AgentClaude, Slug: "claude-tagged"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Send(t.Context(), acp.SendRequest{Session: session.ID, Message: "hello", Completion: acp.CompletionInline}); err != nil {
+		t.Fatal(err)
+	}
+	if job, err := manager.Wait(t.Context(), acp.WaitRequest{Session: session.ID, Timeout: 10 * time.Second}); err != nil || job.State != acp.StateIdle {
+		t.Fatalf("first turn = %#v, %v", job, err)
+	}
+	if err := os.WriteFile(requestLog, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SetModel(t.Context(), session.ID, "opus[1m]", "medium"); err != nil {
+		t.Fatalf("SetModel opus[1m]: %v", err)
+	}
+	raw, err := os.ReadFile(requestLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"configId":"model"`) || !strings.Contains(string(raw), `"value":"opus"`) || !strings.Contains(string(raw), `"configId":"effort"`) || !strings.Contains(string(raw), `"value":"medium"`) {
+		t.Fatalf("expected live config writes for opus/medium, got: %s", string(raw))
+	}
+	if stored, err := store.LoadSession(session.ID); err != nil || stored.Model != "opus[1m]" || stored.ReasoningEffort != "medium" {
+		t.Fatalf("stored pick = %q/%q, %v", stored.Model, stored.ReasoningEffort, err)
+	}
+}

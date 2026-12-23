@@ -7,19 +7,25 @@ import { agentLabel } from '@/lib/agentLabel'
 import { setSessionModel, type SessionModelChange } from '@/lib/api/sessions'
 import type { Session } from '@/lib/api/types'
 import { useAgentModelCatalog } from '@/lib/hooks/useAgentModelCatalog'
+import {
+  normalizeModelProvider,
+  pendingThreadModelApplied,
+  threadModelSelectionChanged,
+} from '@/components/session/threadModelSelection'
 import { keys } from '@/lib/query/keys'
 
 type Draft = { agent: string; provider?: string; model?: string; effort?: string }
 
 export function ThreadModelPicker({ session, running }: { session: Session; running: boolean }) {
   const current = session.runtime_ref?.agent?.trim() ?? ''
+  const currentProvider = normalizeModelProvider(current, session.model_provider)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState<Session | null>(null)
   const agent = draft?.agent || current
   const switchingAgent = agent !== current
-  const provider = draft?.provider ?? (switchingAgent ? undefined : session.model_provider)
-  const switching = switchingAgent || (provider !== undefined && provider !== session.model_provider)
+  const provider = draft?.provider ?? (switchingAgent ? undefined : currentProvider)
+  const switching = switchingAgent || (provider !== undefined && provider !== currentProvider)
   const catalog = useAgentModelCatalog({
     enabled: open,
     agent,
@@ -38,12 +44,17 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
     },
   })
   const close = () => { if (!change.isPending) setOpen(false) }
-  const applied = saved?.next_model && !session.next_model && current === saved.next_model.agent && session.model === saved.next_model.model && session.model_provider === saved.next_model.model_provider
+  const applied = pendingThreadModelApplied(saved, session)
   const confirmed = applied ? session : saved
   const next = confirmed?.next_model
   const baseline = session.next_model ?? { agent: current, model_provider: session.model_provider, model: session.model, reasoning_effort: session.reasoning_effort }
-  const changed = agent !== baseline.agent || catalog.provider !== (baseline.model_provider ?? '') || model !== (baseline.model ?? '') || catalog.effort !== (baseline.reasoning_effort ?? '')
-  const canConfirm = Boolean(changed && draft && model && catalog.modelsReady && catalog.modelSuggestions.some((option) => option.value === model) && !catalog.modelsError && !change.isPending)
+  const changed = threadModelSelectionChanged(baseline, { agent, provider: catalog.provider, model, effort: catalog.effort })
+  const modelKnown = catalog.modelSuggestions.some((option) => option.value === model)
+  const canConfirm = Boolean(changed && draft && model && catalog.modelsReady && modelKnown && !catalog.modelsError && !change.isPending)
+  const updateDraft = (nextDraft: Draft) => {
+    if (change.error) change.reset()
+    setDraft(nextDraft)
+  }
   const controlClass = 'mt-2 w-full rounded-control border border-border bg-surface-1 px-3 py-2.5 text-sm text-ink focus:outline-primary disabled:opacity-50'
 
   if (catalog.usingCloud || session.backend === 'cloud' || !current) {
@@ -53,7 +64,13 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
     <>
       <button type="button" aria-haspopup="dialog" aria-label="Change thread model" className="inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 py-1 hover:bg-surface-2 focus-visible:outline-primary" onClick={() => {
         const selected = session.next_model
-        setDraft({ agent: selected?.agent ?? current, provider: selected?.model_provider ?? session.model_provider, model: selected?.model ?? session.model, effort: selected?.reasoning_effort ?? session.reasoning_effort })
+        const initialAgent = selected?.agent ?? current
+        setDraft({
+          agent: initialAgent,
+          provider: normalizeModelProvider(initialAgent, selected?.model_provider ?? session.model_provider),
+          model: selected?.model ?? session.model,
+          effort: selected?.reasoning_effort ?? session.reasoning_effort,
+        })
         setSaved(null)
         change.reset()
         setOpen(true)
@@ -78,23 +95,24 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
           <p className="rounded-control bg-surface-2 px-4 py-3 text-sm leading-6 text-ink-2">{running ? 'A response is running. It will finish on its current model; this selection applies before the next turn.' : 'This selection applies to the next turn, including inputs already waiting in the queue.'}</p>
           <div className="grid gap-5 sm:grid-cols-2">
             <label className="text-sm font-medium text-ink">Agent
-              <select aria-label="Agent" className={controlClass} value={agent} disabled={change.isPending || !catalog.ready} onChange={(event) => setDraft({ agent: event.target.value, model: '', effort: '' })}>
+              <select aria-label="Agent" className={controlClass} value={agent} disabled={change.isPending || !catalog.ready} onChange={(event) => updateDraft({ agent: event.target.value, model: '', effort: '' })}>
                 {catalog.agentOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
             {catalog.providerOptions.length ? <label className="text-sm font-medium text-ink">Provider
-              <select aria-label="Model provider" className={controlClass} value={catalog.provider} disabled={change.isPending} onChange={(event) => setDraft({ agent, provider: event.target.value, model: '', effort: '' })}>
+              <select aria-label="Model provider" className={controlClass} value={catalog.provider} disabled={change.isPending} onChange={(event) => updateDraft({ agent, provider: event.target.value, model: '', effort: '' })}>
                 {catalog.providerOptions.map((option) => <option key={option.value} value={option.value} disabled={!option.ready}>{option.label}{option.ready ? '' : ' — set up in Settings'}</option>)}
               </select>
             </label> : null}
             <label className="text-sm font-medium text-ink sm:col-span-2">Model
-              <select aria-label="Model" className={controlClass} value={model} disabled={change.isPending || !catalog.modelsReady} onChange={(event) => setDraft({ agent, provider: catalog.provider, model: event.target.value, effort: catalog.effort })}>
+              <select aria-label="Model" className={controlClass} value={model} disabled={change.isPending || !catalog.modelsReady} onChange={(event) => updateDraft({ agent, provider: catalog.provider, model: event.target.value, effort: catalog.effort })}>
                 {!catalog.modelsReady ? <option value="">Loading models…</option> : null}
+                {catalog.modelsReady && model && !modelKnown ? <option value={model} disabled>{model} (current)</option> : null}
                 {catalog.modelSuggestions.map((option) => <option key={option.value} value={option.value}>{option.label || option.value}</option>)}
               </select>
             </label>
             {catalog.effortOptions.length ? <label className="text-sm font-medium text-ink">Reasoning effort
-              <select aria-label="Reasoning effort" className={controlClass} value={catalog.effort} disabled={change.isPending} onChange={(event) => setDraft({ agent, provider: catalog.provider, model, effort: event.target.value })}>
+              <select aria-label="Reasoning effort" className={controlClass} value={catalog.effort} disabled={change.isPending} onChange={(event) => updateDraft({ agent, provider: catalog.provider, model, effort: event.target.value })}>
                 {catalog.effortOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label> : null}
