@@ -466,6 +466,12 @@ func (m *Manager) connectWithHandler(ctx context.Context, name string, cfg Agent
 			ac.mcpRefresh = supportedMCPRefresh(initRaw, policy)
 		}
 		ac.mcpAttached = fullMCPPolicy(policy) && (profile != "" || m.cfg.MCPServers != nil && supportsHTTPMCP(initRaw))
+		// The jaz_mcp proxy lists every connected server's tools, tens of
+		// thousands of tokens a local model's context cannot hold; such a
+		// session keeps the Jaz tools and goes without the rest.
+		if CanonicalAgentName(name) == AgentCodex && codexOnLocalModel(cfg, m.providers()) {
+			ac.mcpServers, ac.mcpRefresh, ac.mcpAttached = jaztoolsOnly(ac.mcpServers), "", false
+		}
 	}
 	return ac, nil
 }

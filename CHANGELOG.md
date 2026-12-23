@@ -2,6 +2,10 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.18 (2026-12-24)
+
+- Codex on a local provider now attaches only the Jaz tools MCP server, not the `jaz_mcp` proxy, which lists every connected server's tools (386 on this Mac). In the app, v0.1.17's apps/memories change alone left the local prompt at 112k tokens; the 113k→40k figure in the v0.1.17 notes was measured with `codex exec`, outside the app.
+
 ## v0.1.17 (2026-12-24)
 
 - Codex "Warning: …" lines (marketplace, model metadata, and other agent notices) no longer appear as part of the assistant's reply. They're stored as a separate `agent_notice` event, shown as a muted warning row, and left out of replies, bot messages and model-switch handovers.

@@ -92,7 +92,7 @@ func configureCodexEnv(
 	// prompt to its last 16k tokens, dropping Codex's instructions, and spent
 	// minutes reading it. Apps also need the ChatGPT account a local model
 	// does not use.
-	if !codexNativeOpenAIProvider(cfg.ModelProvider) && modelprovider.IsLocalProvider(cfg.ModelProvider, modelprovider.ResolveModelProvider(cfg.ModelProvider, providers).Meta.BaseURL) {
+	if codexOnLocalModel(cfg, providers) {
 		features := nestedMap(config, "features")
 		features["apps"] = false
 		features["memories"] = false
@@ -113,6 +113,13 @@ func configureCodexEnv(
 	}
 	env["CODEX_CONFIG"] = "@" + file.Name()
 	return cleanup, nil
+}
+
+// codexOnLocalModel reports whether Codex runs on a model served from this
+// machine, whose context cannot hold the tool schemas a hosted model can.
+func codexOnLocalModel(cfg AgentConfig, providers map[string]modelprovider.ModelProviderConfig) bool {
+	return !codexNativeOpenAIProvider(cfg.ModelProvider) &&
+		modelprovider.IsLocalProvider(cfg.ModelProvider, modelprovider.ResolveModelProvider(cfg.ModelProvider, providers).Meta.BaseURL)
 }
 
 func codexLaunchProvider(

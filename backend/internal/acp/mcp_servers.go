@@ -122,6 +122,18 @@ func mcpServerURL(policy string, server mcpconfig.Server) string {
 	return server.URL
 }
 
+// jaztoolsOnly keeps just the jaztools server of an ACP server list.
+func jaztoolsOnly(servers []json.RawMessage) []json.RawMessage {
+	out := []json.RawMessage{}
+	for _, raw := range servers {
+		var server httpMCPServer
+		if json.Unmarshal(raw, &server) == nil && isJaztoolsServer(mcpconfig.Server{Name: server.Name}) {
+			out = append(out, raw)
+		}
+	}
+	return out
+}
+
 func isJaztoolsServer(server mcpconfig.Server) bool {
 	return strings.EqualFold(strings.TrimSpace(server.ID), "jaztools") ||
 		strings.EqualFold(strings.TrimSpace(server.Name), "jaztools")
