@@ -80,6 +80,18 @@ func (q *Queries) ClearBackgroundWork(ctx context.Context) error {
 	return err
 }
 
+const clearPendingThreadModel = `-- name: ClearPendingThreadModel :execrows
+UPDATE threads SET pending_agent = NULL WHERE id = ?1 AND pending_agent IS NOT NULL
+`
+
+func (q *Queries) ClearPendingThreadModel(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearPendingThreadModel, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const completeSession = `-- name: CompleteSession :exec
 UPDATE threads
 SET
@@ -104,7 +116,7 @@ func (q *Queries) CompleteSession(ctx context.Context, arg CompleteSessionParams
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, slug, title, parent_id, status, error, runtime, acp_agent, acp_session_id, cwd, model_provider, model, reasoning_effort, input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens, total_tokens, queued_messages, source_type, source_id, archived, created_at_ms, updated_at_ms, context_tokens, context_window_tokens, cached_write_tokens, project_path, last_attention_at_ms, pinned, artifact_surface, mcp_server_policy, pending_steer_message, unread, goal, manual_title, last_completed_at_ms, title_locked, event_compaction_version, event_revision, transcript_revision, turn, completed_turn_started_at_ms, prompt_digest, turns_ended, background_work, deferred_mcp_tools, workspace_id, cloud_credential_profile_id, space_id, additional_directories, user_mark FROM threads
+SELECT id, slug, title, parent_id, status, error, runtime, acp_agent, acp_session_id, cwd, model_provider, model, reasoning_effort, input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens, total_tokens, queued_messages, source_type, source_id, archived, created_at_ms, updated_at_ms, context_tokens, context_window_tokens, cached_write_tokens, project_path, last_attention_at_ms, pinned, artifact_surface, mcp_server_policy, pending_steer_message, unread, goal, manual_title, last_completed_at_ms, title_locked, event_compaction_version, event_revision, transcript_revision, turn, completed_turn_started_at_ms, prompt_digest, turns_ended, background_work, deferred_mcp_tools, workspace_id, cloud_credential_profile_id, space_id, additional_directories, user_mark, pending_agent FROM threads
 WHERE id = ?1 OR slug = ?1
 LIMIT 1
 `
@@ -165,12 +177,13 @@ func (q *Queries) GetSession(ctx context.Context, ref string) (Thread, error) {
 		&i.SpaceID,
 		&i.AdditionalDirectories,
 		&i.UserMark,
+		&i.PendingAgent,
 	)
 	return i, err
 }
 
 const getSessionWithTranscript = `-- name: GetSessionWithTranscript :one
-SELECT threads.id, threads.slug, threads.title, threads.parent_id, threads.status, threads.error, threads.runtime, threads.acp_agent, threads.acp_session_id, threads.cwd, threads.model_provider, threads.model, threads.reasoning_effort, threads.input_tokens, threads.cached_input_tokens, threads.output_tokens, threads.reasoning_output_tokens, threads.total_tokens, threads.queued_messages, threads.source_type, threads.source_id, threads.archived, threads.created_at_ms, threads.updated_at_ms, threads.context_tokens, threads.context_window_tokens, threads.cached_write_tokens, threads.project_path, threads.last_attention_at_ms, threads.pinned, threads.artifact_surface, threads.mcp_server_policy, threads.pending_steer_message, threads.unread, threads.goal, threads.manual_title, threads.last_completed_at_ms, threads.title_locked, threads.event_compaction_version, threads.event_revision, threads.transcript_revision, threads.turn, threads.completed_turn_started_at_ms, threads.prompt_digest, threads.turns_ended, threads.background_work, threads.deferred_mcp_tools, threads.workspace_id, threads.cloud_credential_profile_id, threads.space_id, threads.additional_directories, threads.user_mark, CAST(COALESCE((SELECT seq FROM thread_history_heads WHERE thread_id = threads.id), 0) AS INTEGER) AS transcript_head
+SELECT threads.id, threads.slug, threads.title, threads.parent_id, threads.status, threads.error, threads.runtime, threads.acp_agent, threads.acp_session_id, threads.cwd, threads.model_provider, threads.model, threads.reasoning_effort, threads.input_tokens, threads.cached_input_tokens, threads.output_tokens, threads.reasoning_output_tokens, threads.total_tokens, threads.queued_messages, threads.source_type, threads.source_id, threads.archived, threads.created_at_ms, threads.updated_at_ms, threads.context_tokens, threads.context_window_tokens, threads.cached_write_tokens, threads.project_path, threads.last_attention_at_ms, threads.pinned, threads.artifact_surface, threads.mcp_server_policy, threads.pending_steer_message, threads.unread, threads.goal, threads.manual_title, threads.last_completed_at_ms, threads.title_locked, threads.event_compaction_version, threads.event_revision, threads.transcript_revision, threads.turn, threads.completed_turn_started_at_ms, threads.prompt_digest, threads.turns_ended, threads.background_work, threads.deferred_mcp_tools, threads.workspace_id, threads.cloud_credential_profile_id, threads.space_id, threads.additional_directories, threads.user_mark, threads.pending_agent, CAST(COALESCE((SELECT seq FROM thread_history_heads WHERE thread_id = threads.id), 0) AS INTEGER) AS transcript_head
 FROM threads
 WHERE id = ?1 OR slug = ?1
 LIMIT 1
@@ -237,6 +250,7 @@ func (q *Queries) GetSessionWithTranscript(ctx context.Context, ref string) (Get
 		&i.Thread.SpaceID,
 		&i.Thread.AdditionalDirectories,
 		&i.Thread.UserMark,
+		&i.Thread.PendingAgent,
 		&i.TranscriptHead,
 	)
 	return i, err
@@ -268,6 +282,36 @@ func (q *Queries) GetThreadIDBySlug(ctx context.Context, slug string) (string, e
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getThreadSelection = `-- name: GetThreadSelection :one
+SELECT CAST(coalesce(acp_agent, '') AS TEXT) AS agent,
+       CAST(coalesce(cloud_credential_profile_id, '') AS TEXT) AS credential_profile_id,
+       CAST(coalesce(model_provider, '') AS TEXT) AS model_provider,
+       CAST(coalesce(model, '') AS TEXT) AS model,
+       CAST(coalesce(reasoning_effort, '') AS TEXT) AS reasoning_effort
+FROM threads WHERE id = ?1
+`
+
+type GetThreadSelectionRow struct {
+	Agent               string `json:"agent"`
+	CredentialProfileID string `json:"credential_profile_id"`
+	ModelProvider       string `json:"model_provider"`
+	Model               string `json:"model"`
+	ReasoningEffort     string `json:"reasoning_effort"`
+}
+
+func (q *Queries) GetThreadSelection(ctx context.Context, id string) (GetThreadSelectionRow, error) {
+	row := q.db.QueryRowContext(ctx, getThreadSelection, id)
+	var i GetThreadSelectionRow
+	err := row.Scan(
+		&i.Agent,
+		&i.CredentialProfileID,
+		&i.ModelProvider,
+		&i.Model,
+		&i.ReasoningEffort,
+	)
+	return i, err
 }
 
 const getTranscriptCheckpoint = `-- name: GetTranscriptCheckpoint :one
@@ -344,7 +388,7 @@ func (q *Queries) IsMainBot(ctx context.Context, threadID string) (bool, error) 
 }
 
 const listChildSessions = `-- name: ListChildSessions :many
-SELECT threads.id, threads.slug, threads.title, threads.parent_id, threads.status, threads.error, threads.runtime, threads.acp_agent, threads.acp_session_id, threads.cwd, threads.model_provider, threads.model, threads.reasoning_effort, threads.input_tokens, threads.cached_input_tokens, threads.output_tokens, threads.reasoning_output_tokens, threads.total_tokens, threads.queued_messages, threads.source_type, threads.source_id, threads.archived, threads.created_at_ms, threads.updated_at_ms, threads.context_tokens, threads.context_window_tokens, threads.cached_write_tokens, threads.project_path, threads.last_attention_at_ms, threads.pinned, threads.artifact_surface, threads.mcp_server_policy, threads.pending_steer_message, threads.unread, threads.goal, threads.manual_title, threads.last_completed_at_ms, threads.title_locked, threads.event_compaction_version, threads.event_revision, threads.transcript_revision, threads.turn, threads.completed_turn_started_at_ms, threads.prompt_digest, threads.turns_ended, threads.background_work, threads.deferred_mcp_tools, threads.workspace_id, threads.cloud_credential_profile_id, threads.space_id, threads.additional_directories, threads.user_mark, CAST(COALESCE((SELECT seq FROM thread_history_heads WHERE thread_id = threads.id), 0) AS INTEGER) AS transcript_head
+SELECT threads.id, threads.slug, threads.title, threads.parent_id, threads.status, threads.error, threads.runtime, threads.acp_agent, threads.acp_session_id, threads.cwd, threads.model_provider, threads.model, threads.reasoning_effort, threads.input_tokens, threads.cached_input_tokens, threads.output_tokens, threads.reasoning_output_tokens, threads.total_tokens, threads.queued_messages, threads.source_type, threads.source_id, threads.archived, threads.created_at_ms, threads.updated_at_ms, threads.context_tokens, threads.context_window_tokens, threads.cached_write_tokens, threads.project_path, threads.last_attention_at_ms, threads.pinned, threads.artifact_surface, threads.mcp_server_policy, threads.pending_steer_message, threads.unread, threads.goal, threads.manual_title, threads.last_completed_at_ms, threads.title_locked, threads.event_compaction_version, threads.event_revision, threads.transcript_revision, threads.turn, threads.completed_turn_started_at_ms, threads.prompt_digest, threads.turns_ended, threads.background_work, threads.deferred_mcp_tools, threads.workspace_id, threads.cloud_credential_profile_id, threads.space_id, threads.additional_directories, threads.user_mark, threads.pending_agent, CAST(COALESCE((SELECT seq FROM thread_history_heads WHERE thread_id = threads.id), 0) AS INTEGER) AS transcript_head
 FROM threads
 WHERE parent_id = ?1
   AND archived = ?2
@@ -461,6 +505,7 @@ func (q *Queries) ListChildSessions(ctx context.Context, arg ListChildSessionsPa
 			&i.Thread.SpaceID,
 			&i.Thread.AdditionalDirectories,
 			&i.Thread.UserMark,
+			&i.Thread.PendingAgent,
 			&i.TranscriptHead,
 		); err != nil {
 			return nil, err
@@ -651,7 +696,7 @@ func (q *Queries) ListSessionSubtree(ctx context.Context, id string) ([]string, 
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT threads.id, threads.slug, threads.title, threads.parent_id, threads.status, threads.error, threads.runtime, threads.acp_agent, threads.acp_session_id, threads.cwd, threads.model_provider, threads.model, threads.reasoning_effort, threads.input_tokens, threads.cached_input_tokens, threads.output_tokens, threads.reasoning_output_tokens, threads.total_tokens, threads.queued_messages, threads.source_type, threads.source_id, threads.archived, threads.created_at_ms, threads.updated_at_ms, threads.context_tokens, threads.context_window_tokens, threads.cached_write_tokens, threads.project_path, threads.last_attention_at_ms, threads.pinned, threads.artifact_surface, threads.mcp_server_policy, threads.pending_steer_message, threads.unread, threads.goal, threads.manual_title, threads.last_completed_at_ms, threads.title_locked, threads.event_compaction_version, threads.event_revision, threads.transcript_revision, threads.turn, threads.completed_turn_started_at_ms, threads.prompt_digest, threads.turns_ended, threads.background_work, threads.deferred_mcp_tools, threads.workspace_id, threads.cloud_credential_profile_id, threads.space_id, threads.additional_directories, threads.user_mark, CAST(COALESCE((SELECT seq FROM thread_history_heads WHERE thread_id = threads.id), 0) AS INTEGER) AS transcript_head
+SELECT threads.id, threads.slug, threads.title, threads.parent_id, threads.status, threads.error, threads.runtime, threads.acp_agent, threads.acp_session_id, threads.cwd, threads.model_provider, threads.model, threads.reasoning_effort, threads.input_tokens, threads.cached_input_tokens, threads.output_tokens, threads.reasoning_output_tokens, threads.total_tokens, threads.queued_messages, threads.source_type, threads.source_id, threads.archived, threads.created_at_ms, threads.updated_at_ms, threads.context_tokens, threads.context_window_tokens, threads.cached_write_tokens, threads.project_path, threads.last_attention_at_ms, threads.pinned, threads.artifact_surface, threads.mcp_server_policy, threads.pending_steer_message, threads.unread, threads.goal, threads.manual_title, threads.last_completed_at_ms, threads.title_locked, threads.event_compaction_version, threads.event_revision, threads.transcript_revision, threads.turn, threads.completed_turn_started_at_ms, threads.prompt_digest, threads.turns_ended, threads.background_work, threads.deferred_mcp_tools, threads.workspace_id, threads.cloud_credential_profile_id, threads.space_id, threads.additional_directories, threads.user_mark, threads.pending_agent, CAST(COALESCE((SELECT seq FROM thread_history_heads WHERE thread_id = threads.id), 0) AS INTEGER) AS transcript_head
 FROM threads
 WHERE archived = ?1
   AND (CAST(?2 AS TEXT) = '' OR workspace_id = ?2)
@@ -777,6 +822,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.Thread.SpaceID,
 			&i.Thread.AdditionalDirectories,
 			&i.Thread.UserMark,
+			&i.Thread.PendingAgent,
 			&i.TranscriptHead,
 		); err != nil {
 			return nil, err
@@ -948,6 +994,40 @@ func (q *Queries) ResetRunningThreads(ctx context.Context, arg ResetRunningThrea
 	return err
 }
 
+const revertSessionAgent = `-- name: RevertSessionAgent :execrows
+UPDATE threads
+SET acp_agent = ?1, acp_session_id = NULL,
+    cloud_credential_profile_id = ?2,
+    model_provider = ?3, model = ?4,
+    reasoning_effort = ?5, context_window_tokens = 0
+WHERE id = ?6 AND runtime = 'acp'
+  AND NOT (archived = 1 AND source_type IS 'swarm_worker')
+`
+
+type RevertSessionAgentParams struct {
+	Agent               sql.NullString `json:"agent"`
+	CredentialProfileID sql.NullString `json:"credential_profile_id"`
+	ModelProvider       sql.NullString `json:"model_provider"`
+	Model               sql.NullString `json:"model"`
+	ReasoningEffort     sql.NullString `json:"reasoning_effort"`
+	ID                  string         `json:"id"`
+}
+
+func (q *Queries) RevertSessionAgent(ctx context.Context, arg RevertSessionAgentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revertSessionAgent,
+		arg.Agent,
+		arg.CredentialProfileID,
+		arg.ModelProvider,
+		arg.Model,
+		arg.ReasoningEffort,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setArchived = `-- name: SetArchived :many
 UPDATE threads
 SET
@@ -1095,13 +1175,13 @@ func (q *Queries) SetUserMark(ctx context.Context, arg SetUserMarkParams) error 
 }
 
 const stageThreadModel = `-- name: StageThreadModel :execrows
-UPDATE threads SET turn = json_set(turn, '$.next_agent', json(?1))
-WHERE id = ?2 AND runtime = 'acp' AND status = 'running' AND turn <> ''
+UPDATE threads SET pending_agent = ?1
+WHERE id = ?2 AND runtime = 'acp'
 `
 
 type StageThreadModelParams struct {
-	Selection interface{} `json:"selection"`
-	ID        string      `json:"id"`
+	Selection sql.NullString `json:"selection"`
+	ID        string         `json:"id"`
 }
 
 func (q *Queries) StageThreadModel(ctx context.Context, arg StageThreadModelParams) (int64, error) {
@@ -1112,26 +1192,13 @@ func (q *Queries) StageThreadModel(ctx context.Context, arg StageThreadModelPara
 	return result.RowsAffected()
 }
 
-const stagedThreadModel = `-- name: StagedThreadModel :one
-SELECT CAST(json_extract(NULLIF(turn, ''), '$.next_agent') AS TEXT) AS selection
-FROM threads WHERE id = ?1
-  AND json_type(NULLIF(turn, ''), '$.next_agent') = 'object'
-  AND NOT EXISTS (SELECT 1 FROM swarm_members WHERE thread_id = threads.id AND state = 'killed')
-`
-
-func (q *Queries) StagedThreadModel(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, stagedThreadModel, id)
-	var selection string
-	err := row.Scan(&selection)
-	return selection, err
-}
-
 const switchSessionAgent = `-- name: SwitchSessionAgent :execrows
 UPDATE threads
 SET acp_agent = ?1, acp_session_id = NULL,
     cloud_credential_profile_id = ?2,
     model_provider = ?3, model = ?4,
-    reasoning_effort = ?5, context_window_tokens = 0
+    reasoning_effort = ?5, context_window_tokens = 0,
+    pending_agent = NULL
 WHERE id = ?6 AND runtime = 'acp' AND status NOT IN ('running', 'interrupted')
   AND NOT (archived = 1 AND source_type IS 'swarm_worker')
 `

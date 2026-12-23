@@ -469,16 +469,31 @@ UPDATE threads
 SET acp_agent = sqlc.arg(agent), acp_session_id = NULL,
     cloud_credential_profile_id = sqlc.narg(credential_profile_id),
     model_provider = sqlc.narg(model_provider), model = sqlc.narg(model),
-    reasoning_effort = sqlc.narg(reasoning_effort), context_window_tokens = 0
+    reasoning_effort = sqlc.narg(reasoning_effort), context_window_tokens = 0,
+    pending_agent = NULL
 WHERE id = sqlc.arg(id) AND runtime = 'acp' AND status NOT IN ('running', 'interrupted')
   AND NOT (archived = 1 AND source_type IS 'swarm_worker');
 
--- name: StageThreadModel :execrows
-UPDATE threads SET turn = json_set(turn, '$.next_agent', json(sqlc.arg(selection)))
-WHERE id = sqlc.arg(id) AND runtime = 'acp' AND status = 'running' AND turn <> '';
+-- name: RevertSessionAgent :execrows
+UPDATE threads
+SET acp_agent = sqlc.arg(agent), acp_session_id = NULL,
+    cloud_credential_profile_id = sqlc.narg(credential_profile_id),
+    model_provider = sqlc.narg(model_provider), model = sqlc.narg(model),
+    reasoning_effort = sqlc.narg(reasoning_effort), context_window_tokens = 0
+WHERE id = sqlc.arg(id) AND runtime = 'acp'
+  AND NOT (archived = 1 AND source_type IS 'swarm_worker');
 
--- name: StagedThreadModel :one
-SELECT CAST(json_extract(NULLIF(turn, ''), '$.next_agent') AS TEXT) AS selection
-FROM threads WHERE id = sqlc.arg(id)
-  AND json_type(NULLIF(turn, ''), '$.next_agent') = 'object'
-  AND NOT EXISTS (SELECT 1 FROM swarm_members WHERE thread_id = threads.id AND state = 'killed');
+-- name: StageThreadModel :execrows
+UPDATE threads SET pending_agent = sqlc.arg(selection)
+WHERE id = sqlc.arg(id) AND runtime = 'acp';
+
+-- name: ClearPendingThreadModel :execrows
+UPDATE threads SET pending_agent = NULL WHERE id = sqlc.arg(id) AND pending_agent IS NOT NULL;
+
+-- name: GetThreadSelection :one
+SELECT CAST(coalesce(acp_agent, '') AS TEXT) AS agent,
+       CAST(coalesce(cloud_credential_profile_id, '') AS TEXT) AS credential_profile_id,
+       CAST(coalesce(model_provider, '') AS TEXT) AS model_provider,
+       CAST(coalesce(model, '') AS TEXT) AS model,
+       CAST(coalesce(reasoning_effort, '') AS TEXT) AS reasoning_effort
+FROM threads WHERE id = sqlc.arg(id);

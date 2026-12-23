@@ -35,8 +35,8 @@ func Responses(sessions []storage.Session) []Response {
 
 func Public(session storage.Session) Response {
 	var next *ModelSelection
-	if session.Turn != nil && session.Turn.NextAgent != nil {
-		choice := session.Turn.NextAgent
+	if session.PendingAgent != nil {
+		choice := session.PendingAgent
 		next = &ModelSelection{Agent: choice.Agent, ModelProvider: choice.ModelProvider, Model: choice.Model, ReasoningEffort: choice.ReasoningEffort}
 	}
 	session = Canonical(session)
@@ -51,6 +51,7 @@ func Public(session storage.Session) Response {
 
 func Canonical(session storage.Session) storage.Session {
 	session.Turn = nil
+	session.PendingAgent = nil
 	if session.SourceType == storage.SourceBot {
 		session.QueuedMessages = nil
 		session.PendingSteer = nil

@@ -65,7 +65,7 @@ func (a testAutoFailoverAdapter) ShouldAttempt(session storage.Session, text str
 	if session.ParentID != "" || session.SourceType != "" {
 		return false
 	}
-	if session.Turn != nil && session.Turn.NextAgent != nil {
+	if session.PendingAgent != nil {
 		return false
 	}
 	if failed {

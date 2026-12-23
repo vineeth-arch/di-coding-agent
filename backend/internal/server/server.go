@@ -52,7 +52,7 @@ type ACPManager interface {
 
 	Interrupt(context.Context, acp.SendRequest) (acp.Job, error)
 	ResumeInterruptedTurn(context.Context, string) error
-	RetireFinishedAgent(string)
+	CommitPendingThreadModel(ctx context.Context, id string) error
 	SetIdleThreadModel(context.Context, string, acp.SpawnRequest) error
 	SetThreadModel(context.Context, string, acp.SpawnRequest) error
 	StartInternalTurn(context.Context, acp.InternalTurnRequest) (acp.Job, error)

@@ -289,6 +289,9 @@ func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.Queu
 			// stale (non-canonical) entries and report nothing to run. A goal goes
 			// on only after a turn that ended well, so a failing one stops.
 			if session.Status == storage.StatusIdle && goal.Continuable(session.Goal) && session.Runtime == storage.RuntimeACP && s.ACP != nil {
+				if session, err = s.commitPendingModel(session); err != nil {
+					return storage.Session{}, nil, false, err
+				}
 				session.QueuedMessages = prompts
 				markSessionRunning(&session)
 				if err := s.Store.SaveSession(session); err != nil {
@@ -305,6 +308,9 @@ func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.Queu
 			return session, nil, false, nil
 		}
 
+		if session, err = s.commitPendingModel(session); err != nil {
+			return storage.Session{}, nil, false, err
+		}
 		if err := s.validateQueuedMessage(session, prompt); err != nil {
 			return storage.Session{}, nil, false, err
 		}
@@ -333,6 +339,21 @@ func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.Queu
 		}
 		return session, claimed, true, nil
 	}
+}
+
+// commitPendingModel applies the model picked during an earlier turn before the
+// next one starts. If it cannot be applied it stays pending and the turn does
+// not start on a half-switched agent.
+func (s *Server) commitPendingModel(session storage.Session) (storage.Session, error) {
+	if session.PendingAgent == nil || session.Runtime != storage.RuntimeACP || s.ACP == nil {
+		return session, nil
+	}
+	ctx, cancel := serverActionContext()
+	defer cancel()
+	if err := s.ACP.CommitPendingThreadModel(ctx, session.ID); err != nil {
+		return storage.Session{}, fmt.Errorf("switch to the selected model: %w", err)
+	}
+	return s.Store.LoadSession(session.ID)
 }
 
 func (s *Server) lockPromptAdmission(id string) func() {

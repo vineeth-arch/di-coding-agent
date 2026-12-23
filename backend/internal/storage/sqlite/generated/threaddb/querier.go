@@ -18,6 +18,7 @@ type Querier interface {
 	ClaimQueuedTurn(ctx context.Context, arg ClaimQueuedTurnParams) (int64, error)
 	ClaimTurn(ctx context.Context, arg ClaimTurnParams) (int64, error)
 	ClearBackgroundWork(ctx context.Context) error
+	ClearPendingThreadModel(ctx context.Context, id string) (int64, error)
 	ClearTurnPlan(ctx context.Context, id string) error
 	CompleteSession(ctx context.Context, arg CompleteSessionParams) error
 	DeletePendingMessage(ctx context.Context, arg DeletePendingMessageParams) error
@@ -34,6 +35,7 @@ type Querier interface {
 	GetThreadCreationKey(ctx context.Context, arg GetThreadCreationKeyParams) (GetThreadCreationKeyRow, error)
 	GetThreadIDByID(ctx context.Context, id string) (string, error)
 	GetThreadIDBySlug(ctx context.Context, slug string) (string, error)
+	GetThreadSelection(ctx context.Context, id string) (GetThreadSelectionRow, error)
 	GetThreadTurnReceipt(ctx context.Context, arg GetThreadTurnReceiptParams) (GetThreadTurnReceiptRow, error)
 	GetTranscriptCheckpoint(ctx context.Context, id string) (GetTranscriptCheckpointRow, error)
 	// After an agent switch only the new agent's events count: its native session
@@ -60,6 +62,7 @@ type Querier interface {
 	RecordPendingSend(ctx context.Context, arg RecordPendingSendParams) error
 	ReplaceRuntimeSessionID(ctx context.Context, arg ReplaceRuntimeSessionIDParams) (int64, error)
 	ResetRunningThreads(ctx context.Context, arg ResetRunningThreadsParams) error
+	RevertSessionAgent(ctx context.Context, arg RevertSessionAgentParams) (int64, error)
 	SetArchived(ctx context.Context, arg SetArchivedParams) ([]string, error)
 	SetBackgroundWork(ctx context.Context, arg SetBackgroundWorkParams) error
 	SetPinned(ctx context.Context, arg SetPinnedParams) error
@@ -74,7 +77,6 @@ type Querier interface {
 	SetTurnRetries(ctx context.Context, arg SetTurnRetriesParams) (int64, error)
 	SetUserMark(ctx context.Context, arg SetUserMarkParams) error
 	StageThreadModel(ctx context.Context, arg StageThreadModelParams) (int64, error)
-	StagedThreadModel(ctx context.Context, id string) (string, error)
 	StartSessionTurn(ctx context.Context, arg StartSessionTurnParams) (int64, error)
 	SwitchSessionAgent(ctx context.Context, arg SwitchSessionAgentParams) (int64, error)
 	TouchSessionAttention(ctx context.Context, arg TouchSessionAttentionParams) error

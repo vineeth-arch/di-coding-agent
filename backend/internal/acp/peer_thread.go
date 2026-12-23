@@ -95,13 +95,13 @@ func (m *Manager) SetThreadModel(ctx context.Context, id string, choice SpawnReq
 		return err
 	}
 	selection.PreserveContext = true
-	if session.Turn != nil {
-		if session.Status == storage.StatusInterrupted {
-			return errors.New("resume or stop the interrupted turn before changing its model")
-		}
-		stager, ok := m.store.(storage.ThreadModelStager)
-		if !ok {
+	stager, _ := m.store.(storage.ThreadModelStager)
+	if session.Turn != nil || session.Status != storage.StatusIdle && session.Status != storage.StatusError {
+		if stager == nil {
 			return errors.New("model changes during a turn require transactional thread storage")
+		}
+		if sameSelection(session, selection) {
+			return stager.ClearPendingThreadModel(ctx, id)
 		}
 		return stager.StageThreadModel(ctx, id, selection)
 	}
@@ -116,9 +116,59 @@ func (m *Manager) SetThreadModel(ctx context.Context, id string, choice SpawnReq
 		selection.ModelProvider != session.ModelProvider ||
 		policy.modelMetaKey != "" ||
 		(policy.providerInLaunch && !agentOwnsModelMetadata(selection.Agent, resolved.ModelProvider) && selection.Model != session.Model) {
-		return m.switchAgentWithContext(ctx, id, resolved, true)
+		err = m.switchAgentWithContext(ctx, id, resolved, true)
+	} else {
+		err = m.SetIdleThreadModel(ctx, id, resolved)
 	}
-	return m.SetIdleThreadModel(ctx, id, resolved)
+	if err == nil && session.PendingAgent != nil && stager != nil {
+		err = stager.ClearPendingThreadModel(ctx, id)
+	}
+	return err
+}
+
+// sameSelection reports whether selection is what the thread already runs
+// with, so picking it cancels a pending change.
+func sameSelection(session storage.Session, selection storage.AgentSelection) bool {
+	return selection.Agent == CanonicalAgentName(session.RuntimeRef.Agent) &&
+		selection.ModelProvider == session.ModelProvider &&
+		selection.Model == session.Model &&
+		selection.ReasoningEffort == session.ReasoningEffort &&
+		selection.CredentialProfileID == session.RuntimeRef.CloudCredentialProfileID
+}
+
+// CommitPendingThreadModel applies the selection picked while a turn ran, as
+// the next turn is about to start, and clears it once applied. A selection that
+// cannot be applied stays pending and its error is returned, so the turn does
+// not start on a half-switched agent.
+func (m *Manager) CommitPendingThreadModel(ctx context.Context, id string) error {
+	session, err := m.store.LoadSession(id)
+	if err != nil {
+		return err
+	}
+	pending := session.PendingAgent
+	if pending == nil {
+		return nil
+	}
+	stager, ok := m.store.(storage.ThreadModelStager)
+	if !ok {
+		return errors.New("model changes during a turn require transactional thread storage")
+	}
+	if session.RuntimeRef == nil || session.Runtime != storage.RuntimeACP {
+		return stager.ClearPendingThreadModel(ctx, id)
+	}
+	if sameSelection(session, *pending) {
+		return stager.ClearPendingThreadModel(ctx, id)
+	}
+	choice := SpawnRequest{
+		ACPAgent: pending.Agent, ModelProvider: requestedModelProvider(pending.Agent, pending.ModelProvider),
+		Model: pending.Model, ReasoningEffort: pending.ReasoningEffort,
+	}
+	if err := m.switchAgentOptions(ctx, id, choice, switchOptions{preserveContext: true, afterTurn: true}); err != nil {
+		return err
+	}
+	// The switch clears the column in its own transaction; this covers a
+	// no-op switch.
+	return stager.ClearPendingThreadModel(ctx, id)
 }
 
 func (m *Manager) ResolveNextThreadModel(ctx context.Context, session storage.Session, choice SpawnRequest) (storage.AgentSelection, error) {
@@ -132,10 +182,4 @@ func (m *Manager) ResolveNextThreadModel(ctx context.Context, session storage.Se
 		choice.ModelProvider = requestedModelProvider(current, session.ModelProvider)
 	}
 	return m.agentSelection(ctx, session, choice)
-}
-
-// RetireFinishedAgent clears the previous native session after turn completion
-// commits a queued agent selection and before any successor is admitted.
-func (m *Manager) RetireFinishedAgent(id string) {
-	m.teardown(id)
 }

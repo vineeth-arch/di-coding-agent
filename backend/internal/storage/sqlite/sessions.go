@@ -596,7 +596,12 @@ func sessionFromDB(row threaddb.Thread) (storage.Session, error) {
 	if err != nil {
 		return storage.Session{}, err
 	}
+	pendingAgent, err := parsePendingAgent(row.PendingAgent)
+	if err != nil {
+		return storage.Session{}, err
+	}
 	session := storage.Session{
+		PendingAgent:    pendingAgent,
 		ID:              row.ID,
 		Slug:            row.Slug,
 		Title:           row.Title.String,

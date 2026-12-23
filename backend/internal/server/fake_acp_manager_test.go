@@ -51,6 +51,7 @@ type fakeACPManager struct {
 	utilityText    string
 	utilityErr     error
 	cancelRelease  chan struct{}
+	commitErr      error
 }
 
 func (f *fakeACPManager) ResumeInterruptedTurn(ctx context.Context, id string) error {
@@ -58,7 +59,20 @@ func (f *fakeACPManager) ResumeInterruptedTurn(ctx context.Context, id string) e
 	return err
 }
 
-func (f *fakeACPManager) RetireFinishedAgent(string) {}
+func (f *fakeACPManager) CommitPendingThreadModel(ctx context.Context, id string) error {
+	if f.commitErr != nil {
+		return f.commitErr
+	}
+	if f.spawnStore == nil {
+		return nil
+	}
+	session, err := f.spawnStore.LoadSession(id)
+	if err != nil || session.PendingAgent == nil {
+		return err
+	}
+	_, err = f.spawnStore.(storage.AgentSwitchStore).SwitchSessionAgent(ctx, id, *session.PendingAgent)
+	return err
+}
 
 func (f *fakeACPManager) SetIdleThreadModel(_ context.Context, _ string, choice acp.SpawnRequest) error {
 	f.mu.Lock()
@@ -74,7 +88,7 @@ func (f *fakeACPManager) SetThreadModel(ctx context.Context, id string, choice a
 			return err
 		}
 		selection := storage.AgentSelection{Agent: choice.ACPAgent, ModelProvider: choice.ModelProvider, Model: choice.Model, ReasoningEffort: choice.ReasoningEffort}
-		if session.Turn != nil {
+		if session.Turn != nil || session.Status == storage.StatusRunning || session.Status == storage.StatusInterrupted {
 			return f.spawnStore.(storage.ThreadModelStager).StageThreadModel(ctx, id, selection)
 		}
 		_, err = f.spawnStore.(storage.AgentSwitchStore).SwitchSessionAgent(ctx, id, selection)

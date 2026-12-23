@@ -186,10 +186,13 @@ type Session struct {
 	Archived        bool            `json:"archived,omitempty"`
 	Pinned          bool            `json:"pinned,omitempty"`
 	// UserMark is the person's own status for the thread; see ValidUserMark.
-	UserMark        string    `json:"user_mark,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	LastAttentionAt time.Time `json:"last_attention_at"`
+	UserMark string `json:"user_mark,omitempty"`
+	// PendingAgent is the selection the thread switches to before its next
+	// turn starts. Only the pending-selection storage methods write it.
+	PendingAgent    *AgentSelection `json:"pending_agent,omitempty"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+	LastAttentionAt time.Time       `json:"last_attention_at"`
 	// CompletedAt is when the thread's last successful turn ended, and
 	// CompletedTurnStartedAt when it started.
 	CompletedAt            time.Time `json:"completed_at,omitzero"`
@@ -220,20 +223,19 @@ func (s Session) PresentsToUser() bool {
 }
 
 type Turn struct {
-	ID              string          `json:"id,omitempty"`
-	DispatchID      string          `json:"-"`
-	SwarmAuthorized bool            `json:"swarm_authorized,omitempty"`
-	StartedAt       time.Time       `json:"started_at,omitzero"`
-	ContinuationOf  time.Time       `json:"continuation_of,omitzero"`
-	PlanRequested   bool            `json:"plan_requested,omitempty"`
-	GoalRequested   bool            `json:"goal_requested,omitempty"`
-	ActiveOperation string          `json:"active_operation,omitempty"`
-	ParentVisible   bool            `json:"parent_visible,omitempty"`
-	NotifyParent    bool            `json:"notify_parent,omitempty"`
-	AllowSilence    bool            `json:"allow_silence,omitempty"`
-	Output          *TurnOutput     `json:"output,omitempty"`
-	PendingMessage  *QueuedMessage  `json:"pending_message,omitempty"`
-	NextAgent       *AgentSelection `json:"next_agent,omitempty"`
+	ID              string         `json:"id,omitempty"`
+	DispatchID      string         `json:"-"`
+	SwarmAuthorized bool           `json:"swarm_authorized,omitempty"`
+	StartedAt       time.Time      `json:"started_at,omitzero"`
+	ContinuationOf  time.Time      `json:"continuation_of,omitzero"`
+	PlanRequested   bool           `json:"plan_requested,omitempty"`
+	GoalRequested   bool           `json:"goal_requested,omitempty"`
+	ActiveOperation string         `json:"active_operation,omitempty"`
+	ParentVisible   bool           `json:"parent_visible,omitempty"`
+	NotifyParent    bool           `json:"notify_parent,omitempty"`
+	AllowSilence    bool           `json:"allow_silence,omitempty"`
+	Output          *TurnOutput    `json:"output,omitempty"`
+	PendingMessage  *QueuedMessage `json:"pending_message,omitempty"`
 	// Prompt records prepared input and its delivery state, separate from
 	// the user-facing transcript and the queue claim that preceded it.
 	Prompt *TurnPrompt `json:"prompt,omitempty"`

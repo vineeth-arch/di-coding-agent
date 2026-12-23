@@ -61,4 +61,5 @@ type Thread struct {
 	SpaceID                  sql.NullString `json:"space_id"`
 	AdditionalDirectories    sql.NullString `json:"additional_directories"`
 	UserMark                 string         `json:"user_mark"`
+	PendingAgent             sql.NullString `json:"pending_agent"`
 }

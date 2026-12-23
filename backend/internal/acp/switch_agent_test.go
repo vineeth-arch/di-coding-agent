@@ -116,7 +116,7 @@ func TestRunningModelSelectionValidatesBeforeReplacingPending(t *testing.T) {
 		t.Fatal("unknown agent replaced a valid pending selection")
 	}
 	active, err := store.LoadSession(spawned.SessionID)
-	if err != nil || active.RuntimeRef.Agent != acp.AgentCodex || active.Turn == nil || active.Turn.NextAgent == nil || active.Turn.NextAgent.Agent != acp.AgentClaude || active.Turn.NextAgent.Model != "next-model" || !active.Turn.NextAgent.PreserveContext {
+	if err != nil || active.RuntimeRef.Agent != acp.AgentCodex || active.Turn == nil || active.PendingAgent == nil || active.PendingAgent.Agent != acp.AgentClaude || active.PendingAgent.Model != "next-model" || !active.PendingAgent.PreserveContext {
 		t.Fatalf("pending choice = %+v, %v", active, err)
 	}
 }
@@ -208,7 +208,7 @@ func TestIdleAndRunningSwitchToNonProviderAgentWithCatalog(t *testing.T) {
 		t.Fatalf("grok session = %+v, %v", grokSession, err)
 	}
 
-	// Running switch back to Claude stages NextAgent cleanly.
+	// Running switch back to Claude stages the pick as pending.
 	if err := store.StartSessionTurn(spawned.SessionID, storage.Turn{ID: "running-grok"}); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestIdleAndRunningSwitchToNonProviderAgentWithCatalog(t *testing.T) {
 		t.Fatalf("running grok -> claude switch: %v", err)
 	}
 	staged, err := store.LoadSession(spawned.SessionID)
-	if err != nil || staged.Turn == nil || staged.Turn.NextAgent == nil || staged.Turn.NextAgent.Agent != acp.AgentClaude || staged.Turn.NextAgent.Model != "opus[1m]" || staged.Turn.NextAgent.ReasoningEffort != "medium" {
+	if err != nil || staged.Turn == nil || staged.PendingAgent == nil || staged.PendingAgent.Agent != acp.AgentClaude || staged.PendingAgent.Model != "opus[1m]" || staged.PendingAgent.ReasoningEffort != "medium" {
 		t.Fatalf("staged session = %+v, %v", staged, err)
 	}
 }

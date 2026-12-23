@@ -62,14 +62,14 @@ func TestSessionAgentModelSelectionDuringTurn(t *testing.T) {
 		t.Fatalf("pending selection = %s, %v", res.Body.String(), err)
 	}
 	active, err := store.LoadSession(session.ID)
-	if err != nil || active.Turn == nil || active.Turn.NextAgent == nil {
+	if err != nil || active.Turn == nil || active.PendingAgent == nil {
 		t.Fatalf("pending choice lost: %+v, %v", active, err)
 	}
 	if err := store.FinishSessionTurn(session.ID, storage.StatusIdle, "", time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 	finished, err := store.LoadSession(session.ID)
-	if err != nil || finished.Turn != nil || finished.Model != "opus" {
+	if err != nil || finished.Turn != nil || finished.PendingAgent == nil || finished.PendingAgent.Model != "opus" {
 		t.Fatalf("finished choice = %+v, %v", finished, err)
 	}
 }
