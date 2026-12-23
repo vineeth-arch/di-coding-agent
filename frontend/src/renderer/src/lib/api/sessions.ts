@@ -11,6 +11,7 @@ import { sanitizeAssetOrigin, type ResolvedAsset } from '@/lib/artifacts'
 import { backendTransportUrl } from '@/lib/clientRuntime'
 import type { MessageContextInput } from '@/lib/messageContext'
 import { telemetry } from '@/lib/telemetry'
+import { preflightFromError, type ModelPreflight } from '@/components/session/threadModelSelection'
 import { keys } from '../query/keys'
 import {
   apiBaseUrl,
@@ -140,6 +141,16 @@ export interface SessionModelChange {
 
 export function setSessionModel(sessionId: string, change: SessionModelChange): Promise<Session> {
   return post<Session>(`/v1/sessions/${sessionId}/agent/model`, change)
+}
+
+export async function preflightSessionModel(sessionId: string, change: SessionModelChange): Promise<ModelPreflight> {
+  try {
+    return await post<ModelPreflight>(`/v1/sessions/${sessionId}/agent/model/preflight`, change)
+  } catch (error) {
+    const fallback = error instanceof ApiError ? preflightFromError(error.status) : null
+    if (fallback) return fallback
+    throw error
+  }
 }
 
 export const sessionQuery = (id: string) =>

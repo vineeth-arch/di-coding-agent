@@ -60,3 +60,49 @@ test('pendingThreadModelApplied tracks agent, provider, model, and effort', () =
     }),
   ).toBe(true)
 })
+
+import {
+  cancelPendingPayload,
+  canConfirmModelChange,
+  modelChangeResult,
+  preflightFromError,
+  preflightState,
+} from './threadModelSelection'
+
+const okPre = { ok: true, reachable: true }
+const confirmBase = { changed: true, preflight: okPre, checking: false, inFlight: false, selectionReady: true }
+
+test('modelChangeResult derives applied, queued and error', () => {
+  const prev = { model: 'sonnet', agent: 'claude' }
+  expect(modelChangeResult({ id: 's', model: 'opus' }, null, prev)).toEqual({ kind: 'applied', model: 'opus' })
+  expect(
+    modelChangeResult({ id: 's', next_model: { agent: 'claude', model: 'opus' } }, null, prev),
+  ).toEqual({ kind: 'queued', model: 'opus', previousModel: 'sonnet' })
+  expect(modelChangeResult(undefined, new Error('boom'), prev)).toEqual({ kind: 'error', message: 'boom' })
+})
+
+test('canConfirmModelChange rules', () => {
+  expect(canConfirmModelChange(confirmBase)).toBe(true)
+  expect(canConfirmModelChange({ ...confirmBase, preflight: { ok: false, reachable: true } })).toBe(false)
+  expect(canConfirmModelChange({ ...confirmBase, preflight: undefined })).toBe(false)
+  expect(canConfirmModelChange({ ...confirmBase, changed: false })).toBe(false)
+  expect(canConfirmModelChange({ ...confirmBase, inFlight: true })).toBe(false)
+  expect(canConfirmModelChange({ ...confirmBase, checking: true })).toBe(false)
+})
+
+test('preflightState maps checking, ready and blocked', () => {
+  expect(preflightState(true, okPre)).toBe('checking')
+  expect(preflightState(false, okPre)).toBe('ready')
+  expect(preflightState(false, { ok: false, reachable: false })).toBe('blocked')
+  expect(preflightState(false, undefined)).toBe('idle')
+})
+
+test('cancelPendingPayload equals the current selection', () => {
+  const session = { id: 's', runtime_ref: { agent: 'codex' }, model: 'gpt-6', model_provider: 'openai', reasoning_effort: 'high', next_model: { agent: 'claude', model: 'opus' } }
+  expect(cancelPendingPayload(session)).toEqual({ agent: 'codex', model: 'gpt-6', model_provider: 'openai', reasoning_effort: 'high' })
+})
+
+test('preflight 404 is treated as ok', () => {
+  expect(preflightFromError(404)).toEqual({ ok: true, reachable: true })
+  expect(preflightFromError(500)).toBeNull()
+})
