@@ -1,5 +1,12 @@
 # Build Status — Design Insaeit Agent
 
+## 2026-12-23 — v0.1.16 Codex/Ollama switch fixes
+
+- Live QA on installed v0.1.15 found: preflight demanded an OpenAI API key from Codex (ChatGPT sign-in), blocking every Codex switch; preflight route missing from `knownSessionAction` (404, picker treated as ready); inherited Codex `xhigh` effort blocked switching to Ollama. All fixed with tests. Ollama duplicate ids collapsed.
+- v0.1.15 ad-hoc build was unlaunchable (hardened runtime without Team ID rejects Electron Framework). Build script now uses `build/entitlements.adhoc.mac.plist` (disable-library-validation) for ad-hoc builds and runs a launch check.
+- Live on v0.1.15: Codex+Ollama turn completed (about 6 min, qwen3.5:9b is slow under Codex's prompt); Ollama-stopped switch refused with fix text; idle switch immediate.
+- Packaged v0.1.16, launch check passed, deep/strict signature verified on app and mounted DMG (SHA-256 `17d8fe339f42a52728358b95925515fb24eea735de75f3a92f7f64c3bc56c14e`).
+
 ## 2026-12-23 — v0.1.15 model switching rebuilt
 
 - Pending model selection moved to `threads.pending_agent` (migration 0127) and committed only at next-turn admission (`claimNextTurn` → `CommitPendingThreadModel`); turn finish no longer applies it, fixing interrupted turns wedging as running. Handover now built from events (assistant text + tool results, cut at the switch). Launch failure after a switch reverts once with a notice; unapplicable pending picks are dropped with a notice; live same-agent rejection restarts with context.
