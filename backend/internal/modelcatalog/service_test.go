@@ -121,6 +121,7 @@ func TestServiceFetchesOllamaModels(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":[
 				{"id":"qwen3.6:latest","object":"model","created":1783060111,"owned_by":"library"},
 				{"id":"gemma3:270m"},
+				{"id":"llamacpp:c97eb11d70b1acdc88af01eef566c1fe4f7fbe93eb1afc06871132f293ff425a","owned_by":"library"},
 				{"id":""}
 			]}`))
 		case "/api/show":

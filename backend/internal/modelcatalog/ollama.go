@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -27,6 +28,9 @@ func fetchOllamaModels(ctx context.Context, baseURL string) ([]Model, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Ollama also lists the runner it loads a model into as
+	// "llamacpp:<blob digest>"; it is no model anyone can pick.
+	models = slices.DeleteFunc(models, func(model Model) bool { return strings.HasPrefix(model.Value, "llamacpp:") })
 	endpoint, err := ollamaShowURL(baseURL)
 	if err != nil {
 		return nil, err

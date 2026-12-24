@@ -2,6 +2,10 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
+## v0.1.19 (2026-12-24)
+
+- The model picker no longer lists Ollama's internal runner entry (`llamacpp:<digest>`) as a model.
+
 ## v0.1.18 (2026-12-24)
 
 - Codex on a local provider now attaches only the Jaz tools MCP server, not the `jaz_mcp` proxy, which lists every connected server's tools (386 on this Mac). In the app, v0.1.17's apps/memories change alone left the local prompt at 112k tokens; the 113k→40k figure in the v0.1.17 notes was measured with `codex exec`, outside the app.
