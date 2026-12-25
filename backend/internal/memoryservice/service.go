@@ -42,6 +42,9 @@ type Service struct {
 	mcpURL   string
 	searcher Searcher
 
+	decisions        *DecisionStore
+	decisionProjects DecisionProjects
+
 	mcpOnce sync.Once
 	mcp     http.Handler
 
@@ -51,6 +54,11 @@ type Service struct {
 
 func New(memory *jazmem.Memory, store storage.SettingsStorage, scheduler SchedulerControl, mcpURL string) *Service {
 	return &Service{Memory: memory, Scheduler: scheduler, store: store, mcpURL: mcpURL}
+}
+
+// SetDecisions enables the project decision tools.
+func (s *Service) SetDecisions(store *DecisionStore, projects DecisionProjects) {
+	s.decisions, s.decisionProjects = store, projects
 }
 
 func (s *Service) SetSearcher(searcher Searcher) {
