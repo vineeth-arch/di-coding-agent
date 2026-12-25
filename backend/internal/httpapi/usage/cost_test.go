@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -73,6 +75,33 @@ func TestCostHandler(t *testing.T) {
 	}
 }
 
+func TestCostHandlerNothingPricedIsNull(t *testing.T) {
+	store, _ := jsonstore.New(t.TempDir())
+	session, _ := store.CreateSession(storage.CreateSession{Slug: "m", Runtime: storage.RuntimeACP,
+		RuntimeRef: &storage.RuntimeRef{Agent: "codex"}, ModelProvider: "openai", Model: "mystery-model"})
+	_ = store.AddUsage(session.ID, storage.Usage{InputTokens: 10})
+	res := httptest.NewRecorder()
+	NewCostHandler(usagecore.NewService(store)).ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/v1/usage/cost", nil))
+	var got struct {
+		Total struct {
+			USD, INR      *float64
+			Known         bool
+			Partial       bool     `json:"partial"`
+			UnknownModels []string `json:"unknown_models"`
+		} `json:"total"`
+		Notes []string `json:"notes"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Total.INR != nil || got.Total.USD != nil || got.Total.Known || !got.Total.Partial || len(got.Total.UnknownModels) != 1 {
+		t.Fatalf("total = %+v", got.Total)
+	}
+	if len(got.Notes) == 0 || !strings.Contains(got.Notes[0], "cache writes assumed 1.25×") {
+		t.Fatalf("notes = %v", got.Notes)
+	}
+}
+
 func TestCostHandlerBadInput(t *testing.T) {
 	h := NewCostHandler(costService(t))
 	for _, url := range []string{"/v1/usage/cost?range=90d", "/v1/usage/cost?timezone=Nope/Zone"} {
@@ -82,44 +111,59 @@ func TestCostHandlerBadInput(t *testing.T) {
 			t.Errorf("%s: status %d", url, res.Code)
 		}
 	}
-	res := httptest.NewRecorder()
-	h.ServeHTTP(res, httptest.NewRequest(http.MethodPost, "/v1/usage/cost", nil))
-	if res.Code != http.StatusMethodNotAllowed {
-		t.Errorf("post status %d", res.Code)
-	}
 }
 
-func TestLimitsHandlerAndAlerts(t *testing.T) {
-	t.Setenv("DI_USD_INR", "100")
-	limits := usagecore.NewLimitStore(usagecore.LimitsPath(t.TempDir()))
-	lh := NewLimitsHandler(limits)
+func putLimits(h http.Handler, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRecorder()
+	h.ServeHTTP(r, httptest.NewRequest(http.MethodPut, "/v1/usage/limits", strings.NewReader(body)))
+	return r
+}
+
+func TestLimitsHandlers(t *testing.T) {
+	dir := t.TempDir()
+	limits := usagecore.NewLimitStore(usagecore.LimitsPath(dir))
+	get, put := NewLimitsGetHandler(limits), NewLimitsPutHandler(limits)
 
 	res := httptest.NewRecorder()
-	lh.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/v1/usage/limits", nil))
+	get.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/v1/usage/limits", nil))
 	if res.Code != 200 || !strings.Contains(res.Body.String(), `"daily_inr":0`) {
 		t.Fatalf("empty get: %d %s", res.Code, res.Body)
 	}
-
-	put := func(body string) int {
-		r := httptest.NewRecorder()
-		lh.ServeHTTP(r, httptest.NewRequest(http.MethodPut, "/v1/usage/limits", strings.NewReader(body)))
-		return r.Code
+	for _, c := range []struct {
+		body string
+		want int
+	}{
+		{`{"daily_inr":-1,"monthly_inr":5}`, 400},
+		{`{"daily_inr":1,"bogus":5}`, 400},
+		{`not json`, 400},
+		{`{}`, 400},
+		{`{"daily_inr":1} {"x":1}`, 400},
+		{`{"daily_inr":1}garbage`, 400},
+		{`{"daily_inr":1,"monthly_inr":100000}`, 200},
+		{`{"daily_inr":2}`, 200}, // merges: monthly stays
+		{`{"daily_inr":1,"pad":"` + strings.Repeat("a", 5000) + `"}`, 413},
+	} {
+		body, want := c.body, c.want
+		if got := putLimits(put, body).Code; got != want {
+			t.Errorf("%.40s: status %d want %d", body, got, want)
+		}
 	}
-	if c := put(`{"daily_inr":-1,"monthly_inr":5}`); c != http.StatusBadRequest {
-		t.Fatalf("negative: %d", c)
-	}
-	if c := put(`{"daily_inr":1,"bogus":5}`); c != http.StatusBadRequest {
-		t.Fatalf("unknown field: %d", c)
-	}
-	if c := put(`not json`); c != http.StatusBadRequest {
-		t.Fatalf("bad json: %d", c)
-	}
-	if c := put(`{"daily_inr":1,"monthly_inr":100000}`); c != 200 {
-		t.Fatalf("valid put: %d", c)
-	}
-
-	ah := NewAlertsHandler(costService(t), limits)
 	res = httptest.NewRecorder()
+	get.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/v1/usage/limits", nil))
+	if !strings.Contains(res.Body.String(), `"daily_inr":2`) || !strings.Contains(res.Body.String(), `"monthly_inr":100000`) {
+		t.Fatalf("merge failed: %s", res.Body)
+	}
+}
+
+func TestAlertsHandlerAndCorruptLimits(t *testing.T) {
+	t.Setenv("DI_USD_INR", "100")
+	dir := t.TempDir()
+	limits := usagecore.NewLimitStore(usagecore.LimitsPath(dir))
+	if c := putLimits(NewLimitsPutHandler(limits), `{"daily_inr":1,"monthly_inr":100000}`).Code; c != 200 {
+		t.Fatalf("put %d", c)
+	}
+	ah := NewAlertsHandler(costService(t), limits)
+	res := httptest.NewRecorder()
 	ah.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/v1/usage/alerts?timezone=UTC", nil))
 	if res.Code != 200 {
 		t.Fatalf("alerts %d %s", res.Code, res.Body)
@@ -131,7 +175,31 @@ func TestLimitsHandlerAndAlerts(t *testing.T) {
 	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Daily.State != "exceeded" || got.Monthly.State != "ok" {
-		t.Fatalf("alerts %+v", got)
+	if got.Daily.State != "exceeded" || got.Monthly.State != "unknown" {
+		t.Fatalf("alerts %+v (mystery-model is unpriced so monthly is unknown)", got)
+	}
+
+	// Corrupt file: 200, no limits, warning, no path leaked.
+	if err := os.WriteFile(usagecore.LimitsPath(dir), []byte("{bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res = httptest.NewRecorder()
+	ah.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/v1/usage/alerts?timezone=UTC", nil))
+	body := res.Body.String()
+	if res.Code != 200 || !strings.Contains(body, `"warnings"`) || !strings.Contains(body, `"state":"none"`) || strings.Contains(body, dir) {
+		t.Fatalf("corrupt: %d %s", res.Code, body)
+	}
+}
+
+func TestInternalErrorHidesPath(t *testing.T) {
+	// A path whose parent is a file makes Load fail with an I/O error.
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f")
+	_ = os.WriteFile(file, nil, 0o600)
+	h := NewLimitsGetHandler(usagecore.NewLimitStore(filepath.Join(file, "spend_limits.json")))
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/", nil))
+	if res.Code != 500 || strings.Contains(res.Body.String(), dir) || !strings.Contains(res.Body.String(), "internal error") {
+		t.Fatalf("%d %s", res.Code, res.Body)
 	}
 }

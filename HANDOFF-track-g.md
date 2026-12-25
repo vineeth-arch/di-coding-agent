@@ -8,8 +8,8 @@ Add to `usageRoutes` in `backend/internal/app/routes.go`. Give it a `limits *usa
 
 ```go
 {Pattern: "GET /v1/usage/cost",    Handler: usageapi.NewCostHandler(usage)},
-{Pattern: "GET /v1/usage/limits",  Handler: usageapi.NewLimitsHandler(limits)},
-{Pattern: "PUT /v1/usage/limits",  Handler: usageapi.NewLimitsHandler(limits)},
+{Pattern: "GET /v1/usage/limits",  Handler: usageapi.NewLimitsGetHandler(limits)},
+{Pattern: "PUT /v1/usage/limits",  Handler: usageapi.NewLimitsPutHandler(limits)},
 {Pattern: "GET /v1/usage/alerts",  Handler: usageapi.NewAlertsHandler(usage, limits)},
 ```
 
@@ -29,7 +29,9 @@ Provide `*usagecore.LimitStore` in fx next to the existing `usagecore.Service` p
 
 - `GET /v1/usage/cost?range=today|7d|30d` (default `today`).
 - `timezone` (IANA) or `tz_offset_minutes`, the same as `/v1/usage/daily`.
-- `PUT /v1/usage/limits` takes `{"daily_inr": n, "monthly_inr": n}`. Zero means no limit. The range is 0 to 100,000,000. Unknown fields and negative values return 400.
+- Handlers do not check the HTTP method; the route pattern must carry `GET` or `PUT`.
+- `timezone` defaults to `Asia/Kolkata`.
+- `PUT /v1/usage/limits` merges into the stored limits: omitted fields keep their value. It takes `{"daily_inr": n, "monthly_inr": n}`. Zero means no limit. The range is 0 to 100,000,000. Unknown fields and negative values return 400.
 - `GET /v1/usage/alerts` returns `{daily, monthly}`. Each has `state` of `none`, `ok`, `warn` (80% or more) or `exceeded` (100% or more), plus `spent_inr`, `limit_inr`, `percent`, `label` and `partial`.
 
 ## Notes for the integrator
@@ -41,3 +43,6 @@ Provide `*usagecore.LimitStore` in fx next to the existing `usagecore.Service` p
 - The USD to INR rate is `DefaultUSDINR` (88.0, as of 2026-12-01, a guess), overridable with `DI_USD_INR` (1 to 1000). Every response includes `rate`.
 - Claude prices follow the coordinator's Anthropic table (cached 2026-11-03), matched on exact version. Cache write is an assumed 1.25x input. Haiku 5.5 is priced at its above-100K tier. GPT/Codex rows remain unverified guesses.
 - No CHANGELOG, version or migration changes were made.
+- Alert state `unknown` means spend is not fully priced and is below the warn level. A corrupt limits file gives no limits plus `warnings`, not a 500.
+- Cost counts turn events from every runtime. Reasoning tokens are costed as output only for the part that exceeds output tokens (see `reasoningOutsideOutput` in `pricing.go`). This can undercount disjoint reasoning that is smaller than output.
+- Haiku 5.5 uses the 0.10/0.50 tier per turn up to 100K input tokens and 0.50/2.50 above.
