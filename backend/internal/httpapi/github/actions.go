@@ -15,6 +15,10 @@ func (h *Handler) ActionRuns(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
+	if q.Get("pr") != "" && q.Get("branch") != "" {
+		writeFailure(w, githubcore.ErrInvalidInput)
+		return
+	}
 	var runs []githubcore.WorkflowRun
 	if q.Get("pr") != "" {
 		var pr int

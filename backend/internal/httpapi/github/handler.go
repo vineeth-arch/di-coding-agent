@@ -1,6 +1,7 @@
 package github
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,10 +9,24 @@ import (
 
 	githubcore "github.com/gluonfield/jaz/backend/internal/github"
 	"github.com/gluonfield/jaz/backend/internal/httpapi"
+	"github.com/gluonfield/jaz/backend/internal/projects"
 )
 
 // The JSON shapes mirror the Jaz Cloud /v1/github endpoints the desktop already reads.
-type Handler struct{ service *githubcore.Service }
+type Handler struct {
+	service *githubcore.Service
+	// Projects resolves a project id to its folder for the issue to PR flow. While nil those
+	// endpoints answer 503. Set it with WithProjects.
+	Projects ProjectFolders
+}
+
+// ProjectFolders is satisfied by *projects.Service.
+type ProjectFolders interface {
+	StartFolder(ctx context.Context, id string) (*projects.StartFolder, error)
+}
+
+// WithProjects sets the project resolver and returns the handler for chaining.
+func (h *Handler) WithProjects(p ProjectFolders) *Handler { h.Projects = p; return h }
 
 func NewHandler(service *githubcore.Service) *Handler { return &Handler{service: service} }
 

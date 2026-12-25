@@ -67,13 +67,10 @@ func (s *Service) CreatePR(ctx context.Context, in CreatePRInput) (string, error
 	if err := checkRepo(in.Repo); err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(in.Title) == "" {
-		return "", fmt.Errorf("%w: title is required", ErrInvalidInput)
-	}
-	if err := checkText("title", in.Title, false); err != nil {
+	if err := checkTitle(in.Title); err != nil {
 		return "", err
 	}
-	if err := checkText("body", in.Body, true); err != nil {
+	if err := checkBody(in.Body); err != nil {
 		return "", err
 	}
 	if err := checkBranch(in.Base); err != nil {
@@ -90,5 +87,10 @@ func (s *Service) CreatePR(ctx context.Context, in CreatePRInput) (string, error
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	url := strings.TrimSpace(lines[len(lines)-1])
+	if !strings.HasPrefix(url, "https://") {
+		return "", fmt.Errorf("gh pr create returned no pull request URL")
+	}
+	return scrub(url), nil
 }

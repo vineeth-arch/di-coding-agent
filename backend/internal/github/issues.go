@@ -94,5 +94,6 @@ func (s *Service) ViewIssue(ctx context.Context, repo string, number int) (Issue
 	if err := json.Unmarshal(out, &issue); err != nil {
 		return issue, fmt.Errorf("parse gh issue view: %w", err)
 	}
+	issue.Body = scrub(issue.Body)
 	return issue, nil
 }

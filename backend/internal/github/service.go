@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,9 +37,9 @@ type Repo struct {
 	HTMLURL       string `json:"html_url"`
 }
 
-type Service struct{}
+type Service struct{ locks sync.Map }
 
-func NewService() *Service { return &Service{} }
+func NewService() *Service { return new(Service) }
 
 func gh(ctx context.Context, args ...string) ([]byte, error) {
 	return run(ctx, "", "gh", args...)
