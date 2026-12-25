@@ -91,18 +91,13 @@ func (h *Handler) Run(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if len(body.Suites) > 0 {
-		want := map[string]bool{}
-		for _, k := range body.Suites {
-			want[strings.TrimSpace(k)] = true
+	if suites, err = qa.FilterSuites(body.Suites, suites); err != nil {
+		code, status := "no_matching_suite", http.StatusUnprocessableEntity
+		if errors.Is(err, qa.ErrUnknownSuite) {
+			code, status = "unknown_suite", http.StatusBadRequest
 		}
-		kept := suites[:0]
-		for _, s := range suites {
-			if want[s.Kind] {
-				kept = append(kept, s)
-			}
-		}
-		suites = kept
+		httpapi.WriteJSON(w, status, map[string]string{"error": code, "message": err.Error()})
+		return
 	}
 	timeout := body.TimeoutSeconds
 	if timeout <= 0 {

@@ -8,9 +8,12 @@ package qa
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -168,4 +171,39 @@ func packageDeps(dir string) map[string]bool {
 		}
 	}
 	return deps
+}
+
+// RunnableKinds are the suite kinds a caller may request by name.
+var RunnableKinds = []string{KindGo, KindVitest, KindPlaywright}
+
+// ErrUnknownSuite and ErrNoMatchingSuite are wrapped by FilterSuites errors.
+var (
+	ErrUnknownSuite    = errors.New("unknown suite")
+	ErrNoMatchingSuite = errors.New("no matching suite")
+)
+
+// FilterSuites narrows detected to the requested kinds. An empty request keeps
+// everything. It errors on an unknown kind, or when nothing detected matches.
+func FilterSuites(requested []string, detected []Suite) ([]Suite, error) {
+	if len(requested) == 0 {
+		return detected, nil
+	}
+	want := map[string]bool{}
+	for _, k := range requested {
+		k = strings.TrimSpace(k)
+		if !slices.Contains(RunnableKinds, k) {
+			return nil, fmt.Errorf("%w %q; valid suites: %s", ErrUnknownSuite, k, strings.Join(RunnableKinds, ", "))
+		}
+		want[k] = true
+	}
+	var kept []Suite
+	for _, s := range detected {
+		if want[s.Kind] {
+			kept = append(kept, s)
+		}
+	}
+	if len(kept) == 0 {
+		return nil, fmt.Errorf("%w: none of the requested suites (%s) were detected in this project", ErrNoMatchingSuite, strings.Join(requested, ", "))
+	}
+	return kept, nil
 }

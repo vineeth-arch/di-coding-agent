@@ -56,6 +56,36 @@ func TestDataSourceRejected(t *testing.T) {
 	}
 }
 
+func TestDataSourceAbsoluteConfinement(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(root, "src"), 0o755)
+	os.WriteFile(filepath.Join(root, "src", "In.tsx"), []byte("x\n"), 0o644)
+	os.WriteFile(filepath.Join(outside, "Out.tsx"), []byte("x\n"), 0o644)
+	if err := os.Symlink(filepath.Join(outside, "Out.tsx"), filepath.Join(root, "src", "Link.tsx")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	ctx := context.Background()
+	r, err := Locate(ctx, root, Element{DataSource: filepath.Join(root, "src", "In.tsx") + ":1"})
+	if err != nil || r.Source == nil || r.Source.File != "src/In.tsx" {
+		t.Fatalf("inside absolute: %+v %v", r, err)
+	}
+	for name, ds := range map[string]string{
+		"outside absolute": filepath.Join(outside, "Out.tsx") + ":1",
+		"symlink escape":   filepath.Join(root, "src", "Link.tsx") + ":1",
+	} {
+		if _, err := Locate(ctx, root, Element{DataSource: ds}); !errors.Is(err, ErrOutsideRoot) {
+			t.Errorf("%s: want ErrOutsideRoot, got %v", name, err)
+		}
+	}
+}
+
 func TestSearchByID(t *testing.T) {
 	r, err := Locate(context.Background(), fixture(t), Element{Tag: "button", ID: "save-btn", Classes: []string{"btn", "btn-primary"}, Text: "Save changes"})
 	if err != nil {

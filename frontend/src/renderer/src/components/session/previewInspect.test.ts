@@ -91,10 +91,13 @@ describe('hardening', () => {
   test('sanitizeDataSource rejects unsafe values', () => {
     expect(sanitizeDataSource('src/App.tsx:3:4')).toBe('src/App.tsx:3:4')
     expect(sanitizeDataSource('@/a+b/x-y.tsx:1')).toBe('@/a+b/x-y.tsx:1')
-    for (const bad of ['../x.ts:1', 'a/../b.ts:1', '/etc/x.ts:1', 'C:/x.ts:1', 'a\\b.ts:1', 'a\0b.ts:1', 'a.ts', 'a.ts:1:2:3', 'a b.ts:1', '..:1']) {
+    for (const bad of ['../x.ts:1', 'a/../b.ts:1', '/a/../x.ts:1', 'C:/../x.ts:1', 'a\\b.ts:1', 'a\0b.ts:1', 'a.ts', 'a.ts:1:2:3', 'a b.ts:1', '..:1']) {
       expect(sanitizeDataSource(bad)).toBe('')
     }
-    expect(clampDescriptor({ tag: 'a', dataSource: '/abs/x.ts:1' }).dataSource).toBeUndefined()
+    expect(sanitizeDataSource('/Users/me/app/src/App.tsx:3:4')).toBe('/Users/me/app/src/App.tsx:3:4')
+    expect(sanitizeDataSource('C:/Work/App/x.ts:1')).toBe('C:/Work/App/x.ts:1')
+    expect(sanitizeDataSource(`/${'a'.repeat(600)}.ts:1`)).toBe('')
+    expect(clampDescriptor({ tag: 'a', dataSource: '/abs/x.ts:1' }).dataSource).toBe('/abs/x.ts:1')
   })
   test('oversized and non-object messages are rejected', () => {
     const head = `${INSPECT_PREFIX}abc:`
