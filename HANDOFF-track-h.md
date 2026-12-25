@@ -2,13 +2,13 @@
 
 ## Wiring (one line)
 
-The handlers are methods on the existing `*githubapi.Handler` (`deps.GitHub`). The issue to PR endpoints resolve a project id to its folder, so the handler needs a project resolver. Where `githubapi.NewHandler(service)` is built, chain:
+The handlers are methods on the existing `*githubapi.Handler` (`deps.GitHub`). `internal/app/http.go:110` provides it with `githubapi.NewHandler` (fx). Replace that with a provider that sets the project resolver:
 
 ```go
-githubapi.NewHandler(githubService).WithProjects(projectsService) // *projects.Service has StartFolder(ctx, id)
+func(svc *github.Service, p *projects.Service) *githubapi.Handler { return githubapi.NewHandler(svc).WithProjects(p) },
 ```
 
-(`Projects` is also an exported field of the `ProjectFolders` interface.) While it is nil, `/v1/github/issue-pr*` answer 503; the other routes work without it.
+`*projects.Service` already has `StartFolder(ctx, id)`. While `Projects` is nil, `/v1/github/issue-pr*` answer 503; the other routes work without it.
 
 ## Routes (add to `backend/internal/app/routes.go`, next to the existing `/v1/github/*` lines)
 
