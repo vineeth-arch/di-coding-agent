@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/Button'
 import {
   createDraftPR,
@@ -14,7 +14,7 @@ import {
   type IssuePRPlan,
 } from '@/lib/api/githubdi'
 import { projectsQuery } from '@/lib/api/projects'
-import { githubError, parseNumber, validRepo } from './panelUtils'
+import { githubError, parseNumber, safeHttpUrl, validRepo } from './panelUtils'
 
 const INPUT = 'rounded-lg border border-border bg-bg px-3 py-2 text-[13px] text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary'
 const CARD = 'rounded-xl border border-border bg-panel p-3 text-[12px]'
@@ -32,15 +32,24 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function ExtLink({ href, children }: { href: string; children: ReactNode }) {
-  return <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline">{children}</a>
+// Only http(s) URLs become links; anything else is shown as plain text.
+function ExtLink({ href, label, children }: { href: string; label?: string; children: ReactNode }) {
+  const safe = safeHttpUrl(href)
+  if (!safe) return <span>{children}</span>
+  return (
+    <a href={safe} target="_blank" rel="noreferrer noopener" className="text-primary underline">
+      {children}{label && <span className="sr-only"> ({label})</span>}
+    </a>
+  )
 }
 
 export function GitHubPanel() {
-  const status = useQuery({ queryKey: ['gh-status'], queryFn: fetchGitHubStatus })
+  const status = useQuery({ queryKey: ['gh-status'], queryFn: ({ signal }) => fetchGitHubStatus(signal) })
   const signedIn = status.data?.configured === true
-  const repos = useQuery({ queryKey: ['gh-repos'], queryFn: fetchGitHubRepos, enabled: signedIn })
+  const repos = useQuery({ queryKey: ['gh-repos'], queryFn: ({ signal }) => fetchGitHubRepos(signal), enabled: signedIn })
   const [repo, setRepo] = useState('')
+  const [repoText, setRepoText] = useState('')
+  const applyRepo = (v: string) => { setRepo(v.trim()); setRepoText(v.trim()) }
   const ready = validRepo(repo)
   return (
     <section className="space-y-5" aria-labelledby="github-heading">
@@ -59,24 +68,29 @@ export function GitHubPanel() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1 text-[12px]">
               Repository
-              <select className={`${INPUT} w-72`} value={repos.data?.repos?.some((r) => r.full_name === repo) ? repo : ''} onChange={(e) => e.target.value && setRepo(e.target.value)}>
+              <select className={`${INPUT} w-72`} value={repos.data?.repos?.some((r) => r.full_name === repo) ? repo : ''} onChange={(e) => e.target.value && applyRepo(e.target.value)}>
                 <option value="">Pick a repository…</option>
                 {(repos.data?.repos ?? []).map((r) => <option key={r.full_name} value={r.full_name}>{r.full_name}{r.private ? ' (private)' : ''}</option>)}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-[12px]">
-              Or type owner/name
-              <input className={`${INPUT} w-60`} value={repo} onChange={(e) => setRepo(e.target.value.trim())} placeholder="owner/name" />
-            </label>
+            <form className="flex flex-col gap-1 text-[12px]" onSubmit={(e) => { e.preventDefault(); applyRepo(repoText) }}>
+              <label className="flex flex-col gap-1">
+                Or type owner/name
+                <input className={`${INPUT} w-60`} value={repoText} onChange={(e) => setRepoText(e.target.value)} onBlur={() => applyRepo(repoText)} placeholder="owner/name" />
+              </label>
+            </form>
           </div>
-          {repos.isPending && <p className="text-sm text-ink-2">Loading repositories…</p>}
+          <div aria-live="polite">
+            {repos.isPending && <p className="text-sm text-ink-2">Loading repositories…</p>}
+            {repos.data && (repos.data.repos ?? []).length === 0 && <p className="text-sm text-ink-2">No repositories found. You can still type owner/name.</p>}
+          </div>
           <Err error={repos.error} />
-          {repo && !ready && <p className="text-[12px] text-ink-2">Enter the repository as owner/name.</p>}
+          {repoText.trim() && !validRepo(repoText) && <p className="text-[12px] text-ink-2">Enter the repository as owner/name.</p>}
           {ready && (
             <>
-              <Issues repo={repo} />
-              <Pulls repo={repo} />
-              <Runs repo={repo} />
+              <Issues key={repo} repo={repo} />
+              <Pulls key={repo} repo={repo} />
+              <Runs key={repo} repo={repo} />
             </>
           )}
           <IssueToPR />
@@ -91,8 +105,8 @@ function Issues({ repo }: { repo: string }) {
   const [labels, setLabels] = useState('')
   const [applied, setApplied] = useState({ state: 'open', labels: '' })
   const [selected, setSelected] = useState<number | null>(null)
-  const list = useQuery({ queryKey: ['gh-issues', repo, applied], queryFn: () => fetchGitHubIssues(repo, applied.state, applied.labels) })
-  const one = useQuery({ queryKey: ['gh-issue', repo, selected], queryFn: () => fetchGitHubIssue(repo, selected as number), enabled: selected !== null })
+  const list = useQuery({ queryKey: ['gh-issues', repo, applied], queryFn: ({ signal }) => fetchGitHubIssues(repo, applied.state, applied.labels, signal) })
+  const one = useQuery({ queryKey: ['gh-issue', repo, selected], queryFn: ({ signal }) => fetchGitHubIssue(repo, selected as number, signal), enabled: selected !== null })
   const items = list.data?.issues ?? []
   return (
     <Section title="Issues">
@@ -107,9 +121,11 @@ function Issues({ repo }: { repo: string }) {
         </label>
         <Button type="submit" size="sm" variant="soft">Apply</Button>
       </form>
-      {list.isPending && <p className="text-sm text-ink-2">Loading issues…</p>}
+      <div aria-live="polite">
+        {list.isPending && <p className="text-sm text-ink-2">Loading issues…</p>}
+        {list.data && items.length === 0 && <p className="text-sm text-ink-2">No issues match.</p>}
+      </div>
       <Err error={list.error} />
-      {list.data && items.length === 0 && <p className="text-sm text-ink-2">No issues match.</p>}
       <ul className="space-y-1">
         {items.map((i) => (
           <li key={i.number} className={`${CARD} flex items-center justify-between gap-2`}>
@@ -122,12 +138,12 @@ function Issues({ repo }: { repo: string }) {
         ))}
       </ul>
       {selected !== null && (
-        <div className={`${CARD} space-y-1`} aria-busy={one.isPending}>
+        <div className={`${CARD} space-y-1`} aria-busy={one.isPending} aria-live="polite">
           {one.isPending && <p className="text-ink-2">Loading issue…</p>}
           <Err error={one.error} />
           {one.data && (
             <>
-              <p className="text-[13px] font-medium">#{one.data.number} {one.data.title} <ExtLink href={one.data.url}>Open on GitHub</ExtLink></p>
+              <p className="text-[13px] font-medium">#{one.data.number} {one.data.title} <ExtLink href={one.data.url} label={`issue #${one.data.number}`}>Open on GitHub</ExtLink></p>
               <p className="text-ink-2">{one.data.state}{one.data.author ? ` · ${one.data.author.login}` : ''}</p>
               <pre tabIndex={0} aria-label="Issue body" className="max-h-60 overflow-auto whitespace-pre-wrap text-[11px]">{one.data.body || '(no description)'}</pre>
             </>
@@ -140,7 +156,7 @@ function Issues({ repo }: { repo: string }) {
 }
 
 function Pulls({ repo }: { repo: string }) {
-  const list = useQuery({ queryKey: ['gh-pulls', repo], queryFn: () => fetchGitHubPulls(repo) })
+  const list = useQuery({ queryKey: ['gh-pulls', repo], queryFn: ({ signal }) => fetchGitHubPulls(repo, signal) })
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({ title: '', body: '', base: '', head: '' })
   const [created, setCreated] = useState<string | null>(null)
@@ -148,24 +164,26 @@ function Pulls({ repo }: { repo: string }) {
     mutationFn: () => createDraftPR({ repo, ...form, title: form.title.trim(), base: form.base.trim(), head: form.head.trim(), draft: true }),
     onSuccess: (res) => { setCreated(res.url); setOpen(false); setForm({ title: '', body: '', base: '', head: '' }); void list.refetch() },
   })
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value })
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }))
   const items = list.data?.pulls ?? []
   const complete = form.title.trim() && form.base.trim() && form.head.trim()
   return (
     <Section title="Pull requests">
-      {list.isPending && <p className="text-sm text-ink-2">Loading pull requests…</p>}
+      <div aria-live="polite">
+        {list.isPending && <p className="text-sm text-ink-2">Loading pull requests…</p>}
+        {list.data && items.length === 0 && <p className="text-sm text-ink-2">No open pull requests.</p>}
+      </div>
       <Err error={list.error} />
-      {list.data && items.length === 0 && <p className="text-sm text-ink-2">No open pull requests.</p>}
       <ul className="space-y-1">
         {items.map((p) => (
           <li key={p.number} className={CARD}>
             <span className="font-mono text-ink-2">#{p.number}</span> {p.title}
             <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-ink-2">{p.isDraft ? 'draft' : p.state}</span>
-            <span className="block text-ink-2">{p.headRefName} into {p.baseRefName} · <ExtLink href={p.url}>Open</ExtLink></span>
+            <span className="block text-ink-2">{p.headRefName} into {p.baseRefName}{safeHttpUrl(p.url) && <> · <ExtLink href={p.url} label={`PR #${p.number}`}>Open</ExtLink></>}</span>
           </li>
         ))}
       </ul>
-      {created && <p role="status" className="text-[12px]">Draft PR created: <ExtLink href={created}>{created}</ExtLink></p>}
+      {created && <p role="status" aria-live="polite" className="text-[12px]">Draft PR created: <ExtLink href={created}>{created}</ExtLink></p>}
       {!open && <Button size="sm" variant="soft" onClick={() => { create.reset(); setOpen(true) }}>New draft PR</Button>}
       {open && (
         <form className={`${CARD} space-y-2`} onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
@@ -190,7 +208,7 @@ function Runs({ repo }: { repo: string }) {
   const [mode, setMode] = useState<'branch' | 'pr'>('branch')
   const [value, setValue] = useState('')
   const [target, setTarget] = useState<{ branch: string } | { pr: number } | null>(null)
-  const runs = useQuery({ queryKey: ['gh-runs', repo, target], queryFn: () => fetchGitHubRuns(repo, target as { branch: string } | { pr: number }), enabled: target !== null })
+  const runs = useQuery({ queryKey: ['gh-runs', repo, target], queryFn: ({ signal }) => fetchGitHubRuns(repo, target as { branch: string } | { pr: number }, signal), enabled: target !== null })
   const parsed = mode === 'pr' ? parseNumber(value) : value.trim() || null
   const items = runs.data?.runs ?? []
   return (
@@ -213,16 +231,18 @@ function Runs({ repo }: { repo: string }) {
         </label>
         <Button type="submit" size="sm" variant="soft" disabled={parsed === null}>Show runs</Button>
       </form>
-      {runs.isFetching && <p className="text-sm text-ink-2">Loading runs…</p>}
+      <div aria-live="polite">
+        {runs.isFetching && <p className="text-sm text-ink-2">Loading runs…</p>}
+        {runs.data && !runs.isFetching && items.length === 0 && <p className="text-sm text-ink-2">No runs found.</p>}
+      </div>
       <Err error={runs.error} />
-      {runs.data && items.length === 0 && <p className="text-sm text-ink-2">No runs found.</p>}
       <ul className="space-y-1">
         {items.map((r) => (
           <li key={r.databaseId} className={CARD}>
-            {r.workflowName || r.name} · {r.displayTitle}
+            {[r.workflowName || r.name, r.displayTitle].filter(Boolean).join(' · ')}
             <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-ink-2">{r.status}</span>
             <span className="ml-1 rounded-full bg-surface-2 px-2 py-0.5 text-ink-2">{r.conclusion || 'no conclusion yet'}</span>
-            <span className="ml-2"><ExtLink href={r.url}>Open</ExtLink></span>
+            {safeHttpUrl(r.url) && <span className="ml-2"><ExtLink href={r.url} label={`run ${r.workflowName || r.name}`}>Open</ExtLink></span>}
           </li>
         ))}
       </ul>
@@ -237,56 +257,86 @@ function PlanView({ plan }: { plan: IssuePRPlan }) {
       <dt className="text-ink-2">Base</dt><dd className="font-mono">{plan.base}</dd>
       <dt className="text-ink-2">Title</dt><dd>{plan.title}</dd>
       <dt className="text-ink-2">Worktree</dt><dd className="font-mono break-all">{plan.worktree}</dd>
-      {plan.pr_url && <><dt className="text-ink-2">PR</dt><dd><ExtLink href={plan.pr_url}>{plan.pr_url}</ExtLink>{plan.existing_pr ? ' (already existed)' : ''}</dd></>}
+      {plan.pr_url && <><dt className="text-ink-2">PR</dt><dd><ExtLink href={plan.pr_url} label="pull request">{plan.pr_url}</ExtLink>{plan.existing_pr ? ' (already existed)' : ''}</dd></>}
     </dl>
   )
 }
 
+type Planned = { project: string; issue: number; plan: IssuePRPlan }
+
 function IssueToPR() {
+  const qc = useQueryClient()
   const projects = useQuery(projectsQuery)
   const [project, setProject] = useState('')
   const [issueText, setIssueText] = useState('')
   const issue = parseNumber(issueText)
-  const [plan, setPlan] = useState<IssuePRPlan | null>(null)
+  // The plan remembers the project and issue it was made for; later steps use these, never the live inputs.
+  const [planned, setPlanned] = useState<Planned | null>(null)
   const [opened, setOpened] = useState<IssuePRPlan | null>(null)
-  const reset = () => { setPlan(null); setOpened(null); dry.reset(); exec.reset(); open.reset() }
-  const dry = useMutation({ mutationFn: () => planIssuePR(project, issue as number), onSuccess: (p) => { setPlan(p); setOpened(null) } })
-  const exec = useMutation({ mutationFn: () => planIssuePR(project, issue as number, true), onSuccess: setPlan })
-  const open = useMutation({ mutationFn: () => openIssuePR(project, issue as number), onSuccess: setOpened })
+  const live = useRef({ project, issue })
+  live.current = { project, issue }
+  const dry = useMutation({
+    mutationFn: (v: { project: string; issue: number }) => planIssuePR(v.project, v.issue),
+    onSuccess: (plan, v) => {
+      if (live.current.project !== v.project || live.current.issue !== v.issue) return
+      setPlanned({ ...v, plan })
+      setOpened(null)
+    },
+  })
+  const exec = useMutation({
+    mutationFn: (v: { project: string; issue: number }) => planIssuePR(v.project, v.issue, true),
+    onSuccess: (plan, v) => setPlanned({ ...v, plan }),
+  })
+  const open = useMutation({
+    mutationFn: (v: { project: string; issue: number }) => openIssuePR(v.project, v.issue),
+    onSuccess: (plan) => {
+      setOpened(plan)
+      void qc.invalidateQueries({ queryKey: ['gh-pulls'] })
+    },
+  })
+  const reset = () => { setPlanned(null); setOpened(null); dry.reset(); exec.reset(); open.reset() }
   const busy = dry.isPending || exec.isPending || open.isPending
-  const ok = project !== '' && issue !== null
+  const list = projects.data ?? []
+  const ok = project !== '' && issue !== null && projects.isSuccess && list.length > 0
+  const plan = planned?.plan
   return (
     <Section title="Issue to PR">
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-[12px]">Project
-          <select className={`${INPUT} w-60`} value={project} onChange={(e) => { setProject(e.target.value); reset() }}>
-            <option value="">Select a project…</option>
-            {(projects.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          <select className={`${INPUT} w-60`} value={project} disabled={busy || !projects.isSuccess || list.length === 0} onChange={(e) => { setProject(e.target.value); reset() }}>
+            <option value="">{projects.isPending ? 'Loading projects…' : list.length === 0 ? 'No projects' : 'Select a project…'}</option>
+            {list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-[12px]">Issue number
-          <input className={`${INPUT} w-28`} inputMode="numeric" value={issueText} onChange={(e) => { setIssueText(e.target.value); reset() }} />
+          <input className={`${INPUT} w-28`} inputMode="numeric" disabled={busy} value={issueText} onChange={(e) => { setIssueText(e.target.value); reset() }} />
         </label>
-        <Button size="sm" variant="soft" disabled={!ok || busy} onClick={() => dry.mutate()}>{dry.isPending ? 'Planning…' : 'Plan'}</Button>
+        <Button size="sm" variant="soft" disabled={!ok || busy} onClick={() => dry.mutate({ project, issue: issue as number })}>{dry.isPending ? 'Planning…' : 'Plan'}</Button>
       </div>
+      <div aria-live="polite">
+        {projects.isPending && <p className="text-sm text-ink-2">Loading projects…</p>}
+        {projects.isSuccess && list.length === 0 && <p className="text-sm text-ink-2">No projects yet.</p>}
+      </div>
+      <Err error={projects.error} />
       <Err error={dry.error} />
-      {plan && (
-        <>
+      {planned && plan && (
+        <div aria-live="polite" className="space-y-2">
           <PlanView plan={plan} />
           <div className="flex gap-2">
-            <Button size="sm" variant="soft" disabled={!ok || busy || !plan.dry_run} onClick={() => exec.mutate()}>
+            <Button size="sm" variant="soft" disabled={busy || !plan.dry_run} onClick={() => exec.mutate({ project: planned.project, issue: planned.issue })}>
               {exec.isPending ? 'Creating…' : plan.dry_run ? 'Create worktree' : 'Worktree ready'}
             </Button>
-            <Button size="sm" variant="soft" disabled={!ok || busy || plan.dry_run} onClick={() => open.mutate()}>
-              {open.isPending ? 'Opening…' : 'Open draft PR'}
+            <Button size="sm" variant="soft" disabled={busy || plan.dry_run || opened !== null} onClick={() => open.mutate({ project: planned.project, issue: planned.issue })}>
+              {open.isPending ? 'Opening…' : opened ? 'PR opened' : 'Open draft PR'}
             </Button>
           </div>
-          {plan.dry_run && <p className="text-[12px] text-ink-2">Dry run: nothing has been created yet. Commit your changes in the worktree before opening the PR.</p>}
-        </>
+          {plan.dry_run && <p className="text-[12px] text-ink-2">Dry run: nothing has been created yet.</p>}
+          {!plan.dry_run && !opened && <p className="text-[12px] text-ink-2">Commit your changes in the worktree before opening the PR.</p>}
+        </div>
       )}
       <Err error={exec.error} />
       <Err error={open.error} />
-      {opened?.pr_url && <p role="status" className="text-[12px]">Draft PR: <ExtLink href={opened.pr_url}>{opened.pr_url}</ExtLink></p>}
+      {opened?.pr_url && <p role="status" aria-live="polite" className="text-[12px]">Draft PR: <ExtLink href={opened.pr_url} label="pull request">{opened.pr_url}</ExtLink></p>}
     </Section>
   )
 }

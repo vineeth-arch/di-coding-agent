@@ -9,6 +9,7 @@ import {
   type SpendAlert,
   type SpendRange,
 } from '@/lib/api/dicoding'
+import { EnableSpendAlerts } from './SpendAlertWatcher'
 import { alertAmount, alertTone, buildLimitsPatch, costLabel, errorMessage, formatINR } from './panelUtils'
 
 const RANGES: Array<{ id: SpendRange; label: string }> = [
@@ -72,6 +73,7 @@ export function SpendPanel() {
         {alerts.data && <AlertCard alert={alerts.data.daily} title="Daily" />}
         {alerts.data && <AlertCard alert={alerts.data.monthly} title="Monthly" />}
       </div>
+      <EnableSpendAlerts />
       <LimitsForm />
     </section>
   )

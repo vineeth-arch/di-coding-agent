@@ -53,18 +53,18 @@ const q = (params: Record<string, string | number | undefined>) => {
   return s.toString()
 }
 
-export const fetchGitHubStatus = () => get<GitHubStatus>('/v1/github/status')
-export const fetchGitHubRepos = () => get<{ repos: GitHubRepo[] | null }>('/v1/github/repos')
-export const fetchGitHubIssues = (repo: string, state: string, labels: string, limit = 30) =>
-  get<{ issues: GitHubIssue[] | null }>(`/v1/github/issues?${q({ repo, state, labels, limit })}`)
-export const fetchGitHubIssue = (repo: string, number: number) =>
-  get<GitHubIssue>(`/v1/github/issue?${q({ repo, number })}`)
-export const fetchGitHubPulls = (repo: string, state = 'open', limit = 30) =>
-  get<{ pulls: GitHubPull[] | null }>(`/v1/github/pulls?${q({ repo, state, limit })}`)
+export const fetchGitHubStatus = (signal?: AbortSignal) => get<GitHubStatus>('/v1/github/status', { signal })
+export const fetchGitHubRepos = (signal?: AbortSignal) => get<{ repos: GitHubRepo[] | null }>('/v1/github/repos', { signal })
+export const fetchGitHubIssues = (repo: string, state: string, labels: string, signal?: AbortSignal, limit = 30) =>
+  get<{ issues: GitHubIssue[] | null }>(`/v1/github/issues?${q({ repo, state, labels, limit })}`, { signal })
+export const fetchGitHubIssue = (repo: string, number: number, signal?: AbortSignal) =>
+  get<GitHubIssue>(`/v1/github/issue?${q({ repo, number })}`, { signal })
+export const fetchGitHubPulls = (repo: string, signal?: AbortSignal, state = 'open', limit = 30) =>
+  get<{ pulls: GitHubPull[] | null }>(`/v1/github/pulls?${q({ repo, state, limit })}`, { signal })
 export const createDraftPR = (body: NewDraftPR) => post<{ url: string }>('/v1/github/pulls', body)
 // Exactly one of branch / pr is sent; the server rejects both.
-export const fetchGitHubRuns = (repo: string, target: { branch: string } | { pr: number }, limit = 20) =>
-  get<{ runs: GitHubRun[] | null }>(`/v1/github/actions/runs?${q({ repo, limit, ...target })}`)
+export const fetchGitHubRuns = (repo: string, target: { branch: string } | { pr: number }, signal?: AbortSignal, limit = 20) =>
+  get<{ runs: GitHubRun[] | null }>(`/v1/github/actions/runs?${q({ repo, limit, ...target })}`, { signal })
 export const planIssuePR = (project: string, issue: number, execute = false) =>
   post<IssuePRPlan>('/v1/github/issue-pr', { project, issue, ...(execute ? { execute: true } : {}) })
 export const openIssuePR = (project: string, issue: number) =>

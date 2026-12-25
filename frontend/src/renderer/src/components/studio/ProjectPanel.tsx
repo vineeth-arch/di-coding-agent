@@ -94,11 +94,11 @@ function QA({ projectId }: { projectId: string }) {
   const suites = useQuery({ queryKey: ['di-qa-suites', projectId], queryFn: () => fetchQASuites(projectId) })
   const run = useMutation({ mutationFn: () => runQA(projectId) })
   const navigate = useNavigate()
-  // Starts a fresh thread in this project on the new-thread page, with the debug prompt as its first message.
+  // Opens the new-thread page for this project with the debug prompt as a draft; the prompt holds untrusted test output, so the user reviews it before sending.
   const debug = useMutation({
     mutationFn: async (markdown: string) => {
       const { prompt } = await fetchQADebugPrompt(projectId, markdown)
-      await navigate({ to: '/new', search: { space: projectId }, state: { newThreadPrompt: { text: prompt, mode: 'send' } } })
+      await navigate({ to: '/new', search: { space: projectId }, state: { newThreadPrompt: { text: prompt, mode: 'draft' } } })
     },
   })
   const list = suites.data?.suites ?? []

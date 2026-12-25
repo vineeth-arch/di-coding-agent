@@ -140,3 +140,14 @@ export function githubError(err: unknown): string {
   if (!lead) return msg
   return status === 401 || msg === lead ? lead : `${lead} ${msg}`
 }
+
+// Only http(s) URLs may become links; anything else (javascript:, file:, junk) is plain text.
+export function safeHttpUrl(href: string | undefined | null): string | null {
+  if (!href) return null
+  try {
+    const u = new URL(href)
+    return u.protocol === 'https:' || u.protocol === 'http:' ? href : null
+  } catch {
+    return null
+  }
+}

@@ -1,7 +1,7 @@
 // bun:test has no types in this project; run with `bun test`.
 // @ts-expect-error untyped module
 import { describe, expect, test } from 'bun:test'
-import { githubError, hasQAFailures, parseNumber, validRepo } from './panelUtils'
+import { githubError, hasQAFailures, parseNumber, safeHttpUrl, validRepo } from './panelUtils'
 import { loadSeen, pendingNotices, saveSeen } from './spendNotifier'
 
 type A = Parameters<typeof pendingNotices>[0]
@@ -12,7 +12,7 @@ const alerts = (daily: ReturnType<typeof alert>, monthly = alert('none', 0, 0)) 
 describe('pendingNotices', () => {
   test('warn produces an INR notice', () => {
     const [n] = pendingNotices(alerts(alert('warn')), new Set())
-    expect(n.body).toBe('Daily spend ₹412 of ₹500 (82%)')
+    expect(n.body).toBe('Daily spend ₹412.00 of ₹500.00 (82%)')
   })
   test('ok, none and unknown are silent', () => {
     for (const s of ['ok', 'none', 'unknown']) expect(pendingNotices(alerts(alert(s)), new Set())).toEqual([])
@@ -69,5 +69,20 @@ describe('hasQAFailures', () => {
     expect(hasQAFailures({ suites: [{ status: 'passed', failed: 2 }] })).toBe(true)
     expect(hasQAFailures({ suites: [{ status: 'error', failed: 0 }] })).toBe(true)
     expect(hasQAFailures(undefined)).toBe(false)
+  })
+})
+
+describe('safeHttpUrl', () => {
+  test('allows http(s) only', () => {
+    expect(safeHttpUrl('https://github.com/a/b')).toBe('https://github.com/a/b')
+    expect(safeHttpUrl('http://x.test')).toBe('http://x.test')
+    expect(safeHttpUrl('javascript:alert(1)')).toBeNull()
+    expect(safeHttpUrl('file:///etc/passwd')).toBeNull()
+    expect(safeHttpUrl('not a url')).toBeNull()
+    expect(safeHttpUrl(undefined)).toBeNull()
+  })
+  test('non-finite percent does not print NaN', () => {
+    const a = { daily: { period: 'd', limit_inr: 500, spent_inr: 600, percent: Number.NaN, state: 'exceeded', label: '' }, monthly: { period: 'm', limit_inr: 0, spent_inr: 0, percent: 0, state: 'none', label: '' } }
+    expect(pendingNotices(a as never, new Set())[0].body).toContain('(0%)')
   })
 })
