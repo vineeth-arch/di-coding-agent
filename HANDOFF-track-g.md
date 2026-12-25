@@ -39,5 +39,5 @@ Provide `*usagecore.LimitStore` in fx next to the existing `usagecore.Service` p
 - An unknown model gives `known:false` with null `usd` and `inr`. It is listed in `unknown_models` and `complete` is false.
 - Per-task cost is `Service.SessionCost(sessionID)`. There is no route yet. Add `GET /v1/sessions/{session}/cost` if the UI needs it.
 - The USD to INR rate is `DefaultUSDINR` (88.0, as of 2026-12-01, a guess), overridable with `DI_USD_INR` (1 to 1000). Every response includes `rate`.
-- The price table in `usage/pricing.go` has GUESSes for the Claude 5.x and gpt-5.4 rows. Verify before release.
+- Claude prices follow the coordinator's Anthropic table (cached 2026-11-03), matched on exact version. Cache write is an assumed 1.25x input. Haiku 5.5 is priced at its above-100K tier. GPT/Codex rows remain unverified guesses.
 - No CHANGELOG, version or migration changes were made.

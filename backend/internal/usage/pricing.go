@@ -3,6 +3,7 @@ package usage
 import (
 	"math"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -48,8 +49,10 @@ type Price struct {
 
 // anthropic builds a Claude price with the standard cache multipliers
 // (read 0.1x, 5-minute write 1.25x of input).
-func anthropic(in, out float64) Price {
-	return Price{Input: in, CachedRead: in * 0.1, CacheWrite: in * 1.25, Output: out}
+func anthropic(in, out float64) Price { return anthropicRead(in, in*0.1, out) }
+
+func anthropicRead(in, cachedRead, out float64) Price {
+	return Price{Input: in, CachedRead: cachedRead, CacheWrite: in * 1.25, Output: out}
 }
 
 // openai builds an OpenAI price; cache writes are not billed separately.
@@ -57,33 +60,55 @@ func openai(in, cached, out float64) Price {
 	return Price{Input: in, CachedRead: cached, CacheWrite: in, Output: out}
 }
 
+// claudePrices are matched on the exact normalized model id (after stripping
+// provider prefixes, date and bedrock suffixes), so claude-opus-5-5 never
+// falls into the claude-opus-5 row. Unlisted versions are unknown.
+//
+// Source: Anthropic model pricing table as relayed by the coordinator
+// (cached 2026-11-03). Cache write is not listed there: ASSUMPTION of 1.25x
+// input. Cache read is 0.1x input unless the table gives a figure.
+// Rows marked "remembered" are older models not in that table.
+var claudePrices = map[string]Price{
+	"claude-fable-5-2":  anthropicRead(8, 0.20, 40),
+	"claude-mythos-5-2": anthropicRead(8, 0.20, 40),
+	"claude-fable-5-1":  anthropic(10, 50),
+	"claude-fable-5":    anthropic(10, 50),
+	"claude-mythos-5-1": anthropic(10, 50),
+	"claude-opus-5-5":   anthropicRead(4, 0.20, 20),
+	"claude-opus-5":     anthropic(5, 25),
+	"claude-opus-4-8":   anthropic(5, 25),
+	"claude-opus-4-7":   anthropic(5, 25),
+	"claude-opus-4-6":   anthropic(5, 25),
+	"claude-sonnet-5-5": anthropicRead(2, 0.10, 10),
+	"claude-sonnet-5":   anthropic(2, 10),
+	"claude-sonnet-4-6": anthropic(3, 15),
+	// ponytail: the table prices haiku-5-5 at 0.10/0.50 only for prompts up to
+	// 100K tokens. Usage is aggregated across events here, so per-prompt size
+	// is lost; price at the higher (>100K) tier, 0.50/2.50, so it never
+	// understates spend.
+	"claude-haiku-5-5": anthropic(0.50, 2.50),
+	"claude-haiku-4-5": anthropic(1, 5),
+	// Remembered public prices, not in the coordinator table.
+	"claude-opus-4-5":   anthropic(5, 25),
+	"claude-opus-4-1":   anthropic(15, 75),
+	"claude-opus-4":     anthropic(15, 75),
+	"claude-sonnet-4-5": anthropic(3, 15),
+	"claude-sonnet-4":   anthropic(3, 15),
+	"claude-3-7-sonnet": anthropic(3, 15),
+	"claude-3-5-haiku":  anthropic(0.8, 4),
+}
+
 type priceRule struct {
 	match string // substring of the normalized model id
 	price Price
 }
 
-// priceRules are checked in order; put specific ids before general ones.
-// Normalized ids are lowercase with "." replaced by "-".
-//
-// Sources: Anthropic and OpenAI public pricing pages as remembered at
-// 2026-12; numbers marked GUESS are extrapolated and must be re-checked.
-var priceRules = []priceRule{
-	// Anthropic 5.x families. GUESS: all four, extrapolated from 4.x tiers.
-	{"fable-5", anthropic(15, 75)},
-	{"opus-5", anthropic(5, 25)},
-	{"sonnet-5", anthropic(3, 15)},
-	{"haiku-5", anthropic(1, 5)},
-	// Anthropic 4.x and earlier (public list prices).
-	{"opus-4-5", anthropic(5, 25)},
-	{"opus-4", anthropic(15, 75)},
-	{"sonnet-4", anthropic(3, 15)},
-	{"sonnet-3", anthropic(3, 15)},
-	{"haiku-4", anthropic(1, 5)},
-	{"haiku-3-5", anthropic(0.8, 4)},
-	{"haiku-3", anthropic(0.25, 1.25)},
-	// OpenAI / Codex. gpt-5.x above 5 are GUESSES.
+// openaiRules are checked in order; put specific ids before general ones.
+// UNVERIFIED GUESSES for the whole GPT/Codex set: check against
+// https://openai.com/api/pricing/ before relying on these.
+var openaiRules = []priceRule{
 	{"gpt-5-4-mini", openai(0.25, 0.025, 2)},
-	{"gpt-5-4", openai(2.5, 0.25, 15)}, // GUESS
+	{"gpt-5-4", openai(2.5, 0.25, 15)},
 	{"gpt-5-mini", openai(0.25, 0.025, 2)},
 	{"gpt-5-nano", openai(0.05, 0.005, 0.4)},
 	{"gpt-5-codex", openai(1.25, 0.125, 10)},
@@ -99,8 +124,21 @@ var priceRules = []priceRule{
 
 var localProviders = map[string]bool{"ollama": true, "lmstudio": true, "mlx": true}
 
+var (
+	dateSuffix    = regexp.MustCompile(`-\d{8}$`)
+	bedrockSuffix = regexp.MustCompile(`-v\d+(:\d+)?$`)
+)
+
 func normalizeID(s string) string {
-	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), ".", "-")
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "us."), "anthropic.")
+	return strings.ReplaceAll(s, ".", "-")
+}
+
+// claudeID strips provider prefixes and date/bedrock suffixes.
+func claudeID(id string) string {
+	id = bedrockSuffix.ReplaceAllString(id, "")
+	return dateSuffix.ReplaceAllString(id, "")
 }
 
 // LookupPrice returns the price for a provider/model. Local providers are known
@@ -113,7 +151,11 @@ func LookupPrice(provider, model string) (price Price, known, free bool) {
 	if id == "" {
 		return Price{}, false, false
 	}
-	for _, r := range priceRules {
+	if cid := claudeID(id); strings.HasPrefix(cid, "claude-") {
+		p, ok := claudePrices[cid]
+		return p, ok, false
+	}
+	for _, r := range openaiRules {
 		if strings.Contains(id, r.match) {
 			return r.price, true, false
 		}
