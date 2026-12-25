@@ -4,18 +4,26 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"unicode"
 )
+
+const maxFieldRunes = 128
 
 // loopbackURL reports whether raw points at this machine. It parses the URL
 // literally and never resolves DNS, so look-alike names such as
 // localhost.evil.com or 127.0.0.1.nip.io are not loopback. URLs carrying
 // userinfo are rejected outright because they are a common spoofing vector.
-func loopbackURL(raw string) bool {
+// allowSchemeless lets "localhost:11434" through; it is for provider BaseURLs
+// only. MCP URLs must carry an explicit scheme.
+func loopbackURL(raw string, allowSchemeless bool) bool {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return false
 	}
 	if !strings.Contains(raw, "://") {
+		if !allowSchemeless {
+			return false
+		}
 		raw = "http://" + raw
 	}
 	u, err := url.Parse(raw)
@@ -30,12 +38,14 @@ func loopbackURL(raw string) bool {
 	return loopbackHost(u.Hostname())
 }
 
+// loopbackHost: only the name "localhost" may carry a trailing dot. An IP
+// literal with one (127.0.0.1.) fails ParseAddr and is rejected.
 func loopbackHost(host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	host = strings.ToLower(host)
 	if host == "" {
 		return false
 	}
-	if host == "localhost" {
+	if strings.TrimSuffix(host, ".") == "localhost" {
 		return true
 	}
 	addr, err := netip.ParseAddr(host)
@@ -45,24 +55,41 @@ func loopbackHost(host string) bool {
 	return addr.Unmap().IsLoopback()
 }
 
-// safeURL strips userinfo, query and fragment so a URL can be logged.
+// safeURL returns scheme://host:port only: no userinfo, path, query or
+// fragment, any of which can carry secrets.
 func safeURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
+	schemeless := !strings.Contains(raw, "://")
 	probe := raw
-	if !strings.Contains(probe, "://") {
+	if schemeless {
 		probe = "http://" + probe
 	}
 	u, err := url.Parse(probe)
 	if err != nil || u.Host == "" {
 		return "(unparseable url)"
 	}
-	u.User, u.RawQuery, u.Fragment, u.ForceQuery = nil, "", "", false
-	out := u.String()
-	if !strings.Contains(raw, "://") {
-		out = strings.TrimPrefix(out, "http://")
+	if schemeless {
+		return clean(u.Host)
 	}
-	return out
+	return clean(u.Scheme + "://" + u.Host)
+}
+
+// clean strips control characters and caps the value at 128 runes so logged
+// and returned text cannot forge log lines or grow without bound.
+func clean(s string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if n++; n > maxFieldRunes {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

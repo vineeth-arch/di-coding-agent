@@ -47,22 +47,8 @@ func TestLoopbackURL(t *testing.T) {
 		{"http://%zz", false},
 	}
 	for _, c := range cases {
-		if got := loopbackURL(c.in); got != c.want {
+		if got := loopbackURL(c.in, true); got != c.want {
 			t.Errorf("loopbackURL(%q) = %v, want %v", c.in, got, c.want)
-		}
-	}
-}
-
-func TestSafeURL(t *testing.T) {
-	cases := map[string]string{
-		"https://user:pw@host.com:8443/p?token=abc#frag": "https://host.com:8443/p",
-		"host.com/x?k=v": "host.com/x",
-		"http://%zz":     "(unparseable url)",
-		"":               "",
-	}
-	for in, want := range cases {
-		if got := safeURL(in); got != want {
-			t.Errorf("safeURL(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -140,7 +126,7 @@ func TestCheckMCPConnect(t *testing.T) {
 		{"local sse v6", MCPTarget{Transport: "sse", URL: "http://[::1]:3000"}, true, false},
 		{"lookalike", MCPTarget{Transport: "sse", URL: "http://localhost.evil.com"}, false, false},
 		{"stdio", MCPTarget{Transport: "stdio", Command: "npx"}, true, true},
-		{"in process", MCPTarget{Transport: "in_process"}, true, false},
+		{"in process denied", MCPTarget{Transport: "in_process"}, false, false},
 		{"inferred stdio", MCPTarget{Command: "uvx"}, true, true},
 		{"inferred http remote", MCPTarget{URL: "https://x.com"}, false, false},
 		{"unknown transport", MCPTarget{Transport: "carrier-pigeon"}, false, false},

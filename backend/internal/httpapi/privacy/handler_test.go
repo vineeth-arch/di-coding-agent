@@ -13,6 +13,9 @@ import (
 func do(t *testing.T, fn http.HandlerFunc, method, target, body string) (int, map[string]any) {
 	t.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if method != "GET" {
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	}
 	rec := httptest.NewRecorder()
 	fn(rec, req)
 	var out map[string]any
@@ -58,5 +61,42 @@ func TestHandlers(t *testing.T) {
 	}
 	if code, _ = do(t, h.Audit, "GET", "/?limit=abc", ""); code != 400 {
 		t.Fatalf("bad limit: %d", code)
+	}
+}
+
+func TestHandlerStrictness(t *testing.T) {
+	svc, _ := privacy.New(t.TempDir())
+	h := Handler{Service: svc}
+
+	req := httptest.NewRequest("PUT", "/", strings.NewReader(`{"enabled":true}`))
+	rec := httptest.NewRecorder()
+	h.SetPolicy(rec, req)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("no content-type: %d", rec.Code)
+	}
+	req = httptest.NewRequest("POST", "/", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "text/plain")
+	rec = httptest.NewRecorder()
+	h.Check(rec, req)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("text/plain: %d", rec.Code)
+	}
+	if code, _ := do(t, h.SetPolicy, "PUT", "/", `{"enabled":true,"extra":1}`); code != 400 {
+		t.Fatalf("unknown field: %d", code)
+	}
+	if code, _ := do(t, h.Check, "POST", "/", `{"kind":"mcp","mcp":{"transport":"stdio","bogus":1}}`); code != 400 {
+		t.Fatalf("nested unknown field: %d", code)
+	}
+	if svc.Enabled() {
+		t.Fatal("rejected requests must not change state")
+	}
+}
+
+func TestHandlersNilService(t *testing.T) {
+	h := Handler{}
+	for name, fn := range map[string]http.HandlerFunc{"get": h.GetPolicy, "put": h.SetPolicy, "audit": h.Audit, "check": h.Check} {
+		if code, _ := do(t, fn, "PUT", "/", `{"enabled":true}`); code != http.StatusServiceUnavailable {
+			t.Errorf("%s: %d", name, code)
+		}
 	}
 }

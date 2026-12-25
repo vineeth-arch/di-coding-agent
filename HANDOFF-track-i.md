@@ -51,13 +51,13 @@ if m.privacy != nil {
 	// d.Warning is set for stdio; surface it in server status or logs.
 }
 ```
-Transport values from mcpconfig: `streamable_http`, `sse`, `stdio`, `in_process`. Args, env and headers are never passed, so they cannot reach the log. Also consider the same check in `internal/mcp/authorize.go` (OAuth start) so a blocked server does not open a browser.
+Transport values from mcpconfig: `streamable_http`, `sse`, `stdio`. `in_process` is no longer allowed by the policy: the hook must stay after the `LocalServer`/`localServer` branches so in-process servers never reach it, and anything unrecognised is denied. Args, env and headers are never passed, so they cannot reach the log. Also consider the same check in `internal/mcp/authorize.go` (OAuth start) so a blocked server does not open a browser.
 
 ## User-facing text
 
 `privacy.LimitationText`, also returned as `limitation` by GET /v1/di/privacy:
 
-> Private Mode blocks remote models and remote MCP servers at launch and connect. It can't stop a local tool or CLI from making its own network calls.
+> Private Mode blocks remote models and remote MCP servers at launch and connect. It can't stop a local tool or CLI from making its own network calls. Turning it on doesn't close connections or stop agents that are already running. CLI agents such as Codex or Claude may still contact their own services for sign-in and model lists.
 
 ## Behaviour summary
 
@@ -65,3 +65,18 @@ Transport values from mcpconfig: `streamable_http`, `sse`, `stdio`, `in_process`
 - A local provider id (ollama/lmstudio/mlx) with a non-loopback BaseURL is denied.
 - stdio MCP: allowed with `Warning`. Unknown MCP transport: denied.
 - Audit entries: denies plus enable/disable changes; URLs have userinfo and query stripped; MCP commands log the base name only. Rotates to `.1` at 5 MB.
+
+## Fix pass (security review)
+
+- **Nil-safe:** a nil `*privacy.Service` acts as enabled and denies remote targets; `SetEnabled` returns an error.
+- **Fail-closed load:** missing file = off. Unreadable file (non-ENOENT), bad JSON, or a missing/`null` `enabled` = enabled. Read errors are returned together with a usable enabled Service, so log the error and keep the Service. The first PUT after a corrupt load always writes an audit entry. The directory is fsynced after the atomic rename.
+- **`LaunchTarget.BaseURLResolved`:**
+  - A loopback BaseURL is allowed for any provider id (a local proxy).
+  - A non-loopback BaseURL is denied for any provider id.
+  - A local provider id (ollama/lmstudio/mlx) with an empty BaseURL and `BaseURLResolved=false` ("unknown") is allowed with a `Warning`.
+  - The same with `BaseURLResolved=true` ("resolved, none configured") is denied.
+  - Set `BaseURLResolved=true` whenever you looked up the provider's configured endpoint.
+- **MCP URLs need an explicit scheme** (`localhost:3000` is denied); provider BaseURLs may omit it. Trailing dot is accepted for `localhost` only; `127.0.0.1.` and `::1.` are rejected.
+- **Redirects:** `svc.CheckRedirect` has the `http.Client.CheckRedirect` signature. Attach it to the MCP and OAuth HTTP clients: `&http.Client{Transport: t, CheckRedirect: di.Privacy.CheckRedirect}`. While enabled it blocks redirects to non-loopback hosts (audited as `redirect_denied`) and stops after 10 hops.
+- **Audit hygiene:** URLs are logged as `scheme://host:port` only; MCP commands as the executable base name (leading `KEY=VAL` tokens skipped, `(command)` if unclear); every logged field and every Reason is capped at 128 runes with control characters stripped. Reads parse only the last ~1 MB of each file and skip bad or oversized lines. A failed rotation is logged and the log is reset in place.
+- **Handlers:** PUT/POST require `Content-Type: application/json` (415 otherwise), unknown fields are rejected (400), a nil service returns 503.
