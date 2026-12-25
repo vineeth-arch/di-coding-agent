@@ -20,6 +20,7 @@ import (
 	voiceapi "github.com/gluonfield/jaz/backend/internal/httpapi/voice"
 	mcpruntime "github.com/gluonfield/jaz/backend/internal/mcp"
 	"github.com/gluonfield/jaz/backend/internal/plugins"
+	"github.com/gluonfield/jaz/backend/internal/projects"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/runtimefiles"
 	"github.com/gluonfield/jaz/backend/internal/serverconfig"
@@ -85,6 +86,11 @@ func NewPluginStore(deps pluginStoreDeps) *plugins.Store {
 	return store
 }
 
+// NewSpendLimits stores the user's daily and monthly INR spend limits.
+func NewSpendLimits(layout runtimefiles.Layout) *usagecore.LimitStore {
+	return usagecore.NewLimitStore(usagecore.LimitsPath(layout.Root))
+}
+
 func HTTPModule() fx.Option {
 	return fx.Provide(
 		usagecore.NewService,
@@ -107,7 +113,15 @@ func HTTPModule() fx.Option {
 		),
 		fx.Annotate(agentsessionsapi.NewHandler, fx.From(new(*acp.Manager))),
 		githubcore.NewService,
-		githubapi.NewHandler,
+		func(svc *githubcore.Service, p *projects.Service) *githubapi.Handler {
+			h := githubapi.NewHandler(svc)
+			if p != nil { // a nil *Service in the interface would panic on use
+				h.WithProjects(p)
+			}
+			return h
+		},
+		NewSpendLimits,
+		NewPrivacy,
 		sessionsapi.NewMessagesHandler,
 		fx.Annotate(sessionsapi.NewReactionsHandler, fx.From(new(*sqlitestore.Store))),
 		sessionsapi.NewOverviewHandler,

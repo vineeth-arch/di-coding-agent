@@ -169,6 +169,7 @@ func serveOptions(args []string) []fx.Option {
 			app.StartCloudSync,
 			app.MigrateLegacyProjects,
 			wireHandoverDecisions,
+			app.ConfigurePrivacy,
 			startServer,
 		),
 	}

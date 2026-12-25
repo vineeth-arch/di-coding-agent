@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gluonfield/jaz/backend/internal/privacy"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +102,7 @@ type Manager struct {
 
 	// decisionLister feeds project decisions to model-switch handovers; guarded by mu.
 	decisionLister DecisionLister
+	privacy        *privacy.Service
 
 	mu             sync.RWMutex
 	budgetMu       sync.Mutex

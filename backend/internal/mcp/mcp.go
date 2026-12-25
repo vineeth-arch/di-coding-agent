@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"sync/atomic"
+
 	"bytes"
 	"context"
 	"crypto/sha1"
@@ -8,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gluonfield/jaz/backend/internal/privacy"
 	"maps"
 	"net/http"
 	"net/url"
@@ -55,6 +58,7 @@ func ProxyServerConfig(url string) mcpconfig.Server {
 }
 
 type Manager struct {
+	privacy  atomic.Pointer[privacy.Service]
 	store    mcpconfig.ServerReader
 	tokens   tokenStore
 	registry *tools.Registry
@@ -557,6 +561,9 @@ func (m *Manager) connect(ctx context.Context, server mcpconfig.Server, handler 
 	if local := m.localServer(server.ID); local != nil {
 		return m.connectLocal(ctx, server, local)
 	}
+	if err := m.checkPrivacy(server); err != nil {
+		return nil, err
+	}
 	if server.Transport == mcpconfig.TransportStdio {
 		return m.connectStdio(ctx, server)
 	}
@@ -573,6 +580,9 @@ func (m *Manager) connect(ctx context.Context, server mcpconfig.Server, handler 
 		}
 	}
 	httpClient := &http.Client{Transport: transport}
+	if p := m.privacy.Load(); p != nil {
+		httpClient.CheckRedirect = p.CheckRedirect
+	}
 	if handler != nil {
 		httpClient.Timeout = handler.httpClient.Timeout
 	}

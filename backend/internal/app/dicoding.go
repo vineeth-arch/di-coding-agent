@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	mcpruntime "github.com/gluonfield/jaz/backend/internal/mcp"
+	"github.com/gluonfield/jaz/backend/internal/privacy"
+	"log"
 	"net/http"
 	"os"
 	"slices"
@@ -16,6 +19,7 @@ import (
 	decisionsapi "github.com/gluonfield/jaz/backend/internal/httpapi/decisions"
 	devstudioapi "github.com/gluonfield/jaz/backend/internal/httpapi/devstudio"
 	failoverapi "github.com/gluonfield/jaz/backend/internal/httpapi/failover"
+	privacyapi "github.com/gluonfield/jaz/backend/internal/httpapi/privacy"
 	providershubapi "github.com/gluonfield/jaz/backend/internal/httpapi/providershub"
 	qaapi "github.com/gluonfield/jaz/backend/internal/httpapi/qa"
 	quotaapi "github.com/gluonfield/jaz/backend/internal/httpapi/quota"
@@ -44,6 +48,7 @@ type diCodingDeps struct {
 	Providers    provider.Source       `optional:"true"`
 	Usage        usagecore.Service
 	Projects     *projects.Service `optional:"true"`
+	Privacy      *privacy.Service  `optional:"true"`
 }
 
 type DIModuleServices struct {
@@ -55,6 +60,7 @@ type DIModuleServices struct {
 	RemoteRegistry *registry.RemoteClient
 	Decisions      *memoryservice.DecisionStore
 	Projects       *projects.Service
+	Privacy        *privacy.Service
 	DevStudio      *devstudio.Service
 	ACP            *acp.Manager
 	Store          *sqlitestore.Store
@@ -162,6 +168,7 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		RemoteRegistry: registry.NewRemoteClient(registry.RemoteOptions{}),
 		Decisions:      decisionStore(deps.Store),
 		Projects:       deps.Projects,
+		Privacy:        deps.Privacy,
 		DevStudio:      ds,
 		ACP:            deps.ACP,
 	}
@@ -182,6 +189,7 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 	if di.Store != nil {
 		rh.MCPServers = di.Store
 	}
+	pvh := privacyapi.Handler{Service: di.Privacy}
 	qah := &qaapi.Handler{}
 	if di.Projects != nil { // a nil *Service in an interface would panic on use
 		rh.Projects = di.Projects
@@ -223,6 +231,10 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "GET /v1/di/registry/remote/servers", Handler: http.HandlerFunc(rh.RemoteServers)},
 		{Pattern: "POST /v1/di/registry/mcp/{id}/health", Handler: http.HandlerFunc(rh.MCPHealth)},
 		{Pattern: "GET /v1/di/registry/recommendations", Handler: http.HandlerFunc(rh.Recommendations)},
+		{Pattern: "GET /v1/di/privacy", Handler: http.HandlerFunc(pvh.GetPolicy)},
+		{Pattern: "PUT /v1/di/privacy", Handler: http.HandlerFunc(pvh.SetPolicy)},
+		{Pattern: "GET /v1/di/privacy/audit", Handler: http.HandlerFunc(pvh.Audit)},
+		{Pattern: "POST /v1/di/privacy/check", Handler: http.HandlerFunc(pvh.Check)},
 		{Pattern: "GET /v1/di/projects/{id}/qa/suites", Handler: http.HandlerFunc(qah.Suites)},
 		{Pattern: "POST /v1/di/projects/{id}/qa/run", Handler: http.HandlerFunc(qah.Run)},
 		{Pattern: "GET /v1/di/projects/{id}/decisions", Handler: http.HandlerFunc(dech.List)},
@@ -244,4 +256,25 @@ func decisionStore(store *sqlitestore.Store) *memoryservice.DecisionStore {
 		return nil
 	}
 	return memoryservice.NewDecisionStore(store.DB())
+}
+
+// NewPrivacy loads the Private Mode policy. A read error still returns a
+// usable service that fails closed (on), so the error is only logged.
+func NewPrivacy(layout runtimefiles.Layout) *privacy.Service {
+	p, err := privacy.New(layout.Root)
+	if err != nil {
+		log.Printf("private mode: %v", err)
+	}
+	return p
+}
+
+// ConfigurePrivacy enforces Private Mode at agent launch and MCP connect.
+func ConfigurePrivacy(manager *acp.Manager, mcp *mcpruntime.Manager, p *privacy.Service) {
+	if p == nil {
+		return
+	}
+	manager.SetPrivacy(p)
+	if mcp != nil {
+		mcp.SetPrivacy(p)
+	}
 }

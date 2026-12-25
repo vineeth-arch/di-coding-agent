@@ -55,6 +55,7 @@ type routeDeps struct {
 	ACP              *acp.Manager
 	Events           *sessionevents.Bus
 	Usage            usagecore.Service
+	SpendLimits      *usagecore.LimitStore
 	Feed             feedcore.Service
 	ModelCatalog     *modelcatalog.Service `optional:"true"`
 	Store            storage.Store
@@ -109,6 +110,13 @@ func NewRoutes(deps routeDeps) server.Routes {
 		{Pattern: "GET /v1/github/status", Handler: http.HandlerFunc(deps.GitHub.Status)},
 		{Pattern: "GET /v1/github/repos", Handler: http.HandlerFunc(deps.GitHub.Repos)},
 		{Pattern: "POST /v1/github/clone", Handler: http.HandlerFunc(deps.GitHub.Clone)},
+		{Pattern: "GET /v1/github/issues", Handler: http.HandlerFunc(deps.GitHub.Issues)},
+		{Pattern: "GET /v1/github/issue", Handler: http.HandlerFunc(deps.GitHub.Issue)},
+		{Pattern: "GET /v1/github/pulls", Handler: http.HandlerFunc(deps.GitHub.Pulls)},
+		{Pattern: "POST /v1/github/pulls", Handler: http.HandlerFunc(deps.GitHub.CreatePull)},
+		{Pattern: "GET /v1/github/actions/runs", Handler: http.HandlerFunc(deps.GitHub.ActionRuns)},
+		{Pattern: "POST /v1/github/issue-pr", Handler: http.HandlerFunc(deps.GitHub.IssueToPR)},
+		{Pattern: "POST /v1/github/issue-pr/open", Handler: http.HandlerFunc(deps.GitHub.OpenIssuePR)},
 		{Pattern: "PUT /v1/sessions/{session}/mcp/discovery", Handler: http.HandlerFunc(deps.AgentSession.SetMCPDiscovery)},
 		{Pattern: "POST /v1/sessions/{session}/agent/tasks/{task}/stop", Handler: http.HandlerFunc(deps.AgentSession.StopTask)},
 		{Pattern: "GET /v1/threads/{id}/messages", WorkspaceAdapter: true, Handler: messagesHandler},
@@ -129,7 +137,7 @@ func NewRoutes(deps routeDeps) server.Routes {
 		{Pattern: "POST /v1/threads/{session}/voice/transcript", Handler: http.HandlerFunc(deps.Voice.Transcript)},
 		{Pattern: "POST /v1/threads/{session}/voice/diagnostics", Handler: http.HandlerFunc(deps.Voice.Diagnostics)},
 	}
-	routes = append(routes, usageRoutes(usageService)...)
+	routes = append(routes, usageRoutes(usageService, deps.SpendLimits)...)
 	push := mobilepushapi.Handler{Service: deps.Push}
 	routes = append(routes,
 		server.Route{Pattern: "GET /v1/mobile/push", Handler: http.HandlerFunc(push.Status)},
@@ -286,8 +294,12 @@ func feedRoutes(feed feedcore.Service) server.Routes {
 	}
 }
 
-func usageRoutes(usage usagecore.Service) server.Routes {
+func usageRoutes(usage usagecore.Service, limits *usagecore.LimitStore) server.Routes {
 	return server.Routes{
+		{Pattern: "GET /v1/usage/cost", Handler: usageapi.NewCostHandler(usage)},
+		{Pattern: "GET /v1/usage/limits", Handler: usageapi.NewLimitsGetHandler(limits)},
+		{Pattern: "PUT /v1/usage/limits", Handler: usageapi.NewLimitsPutHandler(limits)},
+		{Pattern: "GET /v1/usage/alerts", Handler: usageapi.NewAlertsHandler(usage, limits)},
 		{
 			Pattern: "GET /v1/usage/daily",
 			Handler: usageapi.NewDailyHandler(usage),
