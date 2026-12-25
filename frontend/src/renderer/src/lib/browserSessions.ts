@@ -8,6 +8,7 @@ export type BrowserPresentation = {
   onOpenTab?: (url: string) => void
   onAddBrowserAnnotation?: (annotation: BrowserAnnotation, screenshot?: Attachment) => void
   onUploadAttachment?: (file: File) => Promise<Attachment>
+  projectId?: string
 }
 export type BrowserSession = {
   id: string

@@ -7,6 +7,7 @@ import {
   clampDescriptor,
   parseDebugSource,
   parseInspectMessage,
+  projectIdForPath,
 } from './previewInspectScript'
 
 describe('clampDescriptor', () => {
@@ -65,5 +66,22 @@ describe('buildInspectScript', () => {
     expect(() => new Function(s)).not.toThrow()
     expect(s).toContain(`${INSPECT_PREFIX}abc:`)
     expect(s).toContain('__diInspectStop')
+  })
+})
+
+describe('projectIdForPath', () => {
+  const projects = [
+    { id: 'a', local_folders: [{ path: '/w/app/' }] },
+    { id: 'b', local_folders: [{ path: '/w/app/sub' }] },
+  ]
+  test('matches exact, nested and prefers the longest folder', () => {
+    expect(projectIdForPath(projects, '/w/app')).toBe('a')
+    expect(projectIdForPath(projects, '/w/app/x/y')).toBe('a')
+    expect(projectIdForPath(projects, '/w/app/sub/z')).toBe('b')
+  })
+  test('no match returns undefined', () => {
+    expect(projectIdForPath(projects, '/w/application')).toBeUndefined()
+    expect(projectIdForPath(undefined, '/w')).toBeUndefined()
+    expect(projectIdForPath(projects, undefined)).toBeUndefined()
   })
 })

@@ -1,4 +1,7 @@
 import { useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { projectsQuery } from '@/lib/api/projects'
+import { projectIdForPath } from '@/components/session/previewInspectScript'
 import type { Attachment, Session, SessionEvent } from '@/lib/api/types'
 import type { QueueAppender } from '@/lib/hooks/useSessionQueue'
 import type { BrowserAnnotation } from '@/lib/messageContext'
@@ -58,6 +61,8 @@ export function SidePanel({
   overview?: ReactNode
   overviewLabel?: string
 }) {
+  const projects = useQuery(projectsQuery)
+  const projectId = projectIdForPath(projects.data, session.runtime_ref?.project_path || session.runtime_ref?.cwd)
   const isMobile = useIsMobile()
   const isCloudSession = Boolean(cloudRunId)
   return (
@@ -115,6 +120,7 @@ export function SidePanel({
                   onOpenTab={panel.openPreview}
                   onAddBrowserAnnotation={onAddBrowserAnnotation}
                   onUploadAttachment={onUploadAttachment}
+                  projectId={projectId}
                 />
               ) : tab.kind === 'canvas' ? (
                 <div className="canvas-panel relative h-full">{canvas(tab.target)}</div>

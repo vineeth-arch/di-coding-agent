@@ -136,3 +136,24 @@ export function buildInspectScript(nonce: string): string {
   return true;
 })()`
 }
+
+/** Finds the project whose local folder holds `path` (exact or ancestor); longest folder wins. */
+export function projectIdForPath(
+  projects: readonly { id: string; local_folders?: readonly { path: string }[] }[] | undefined,
+  path: string | undefined,
+): string | undefined {
+  if (!projects || !path) return undefined
+  const norm = (p: string) => p.replace(/[\\/]+$/, '')
+  const target = norm(path)
+  let best: { id: string; len: number } | undefined
+  for (const project of projects) {
+    for (const folder of project.local_folders ?? []) {
+      const root = norm(folder.path)
+      if (!root) continue
+      if ((target === root || target.startsWith(`${root}/`) || target.startsWith(`${root}\\`)) && (!best || root.length > best.len)) {
+        best = { id: project.id, len: root.length }
+      }
+    }
+  }
+  return best?.id
+}
