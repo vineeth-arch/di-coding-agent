@@ -231,6 +231,37 @@ func (s *Store) HasOpenQuestion(id string) (bool, error) {
 	return slices.ContainsFunc(sessionevents.Questions(events), sessionevents.QuestionOpen), err
 }
 
+func (s *Store) ListOrphanPermissionRequests() ([]sessionevents.Event, error) {
+	sessions, err := s.ListSessions(storage.SessionFilter{})
+	if err != nil {
+		return nil, err
+	}
+	orphans := []sessionevents.Event{}
+	for _, session := range sessions {
+		events, err := s.LoadSessionQuestionEvents(session.ID)
+		if err != nil {
+			return nil, err
+		}
+		resolved := map[string]bool{}
+		for _, event := range events {
+			if event.Type == "permission_response" && event.Permission != nil &&
+				(event.Permission.Status == "selected" || event.Permission.Status == "cancelled") {
+				resolved[event.Permission.ID] = true
+			}
+		}
+		for _, event := range events {
+			if event.Type != "permission_request" || event.Permission == nil || len(event.Permission.Questions) > 0 ||
+				event.Permission.Status == "selected" || event.Permission.Status == "cancelled" {
+				continue
+			}
+			if !resolved[event.Permission.ID] {
+				orphans = append(orphans, event)
+			}
+		}
+	}
+	return orphans, nil
+}
+
 func (s *Store) LoadSessionQuestionEvents(id string) ([]sessionevents.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

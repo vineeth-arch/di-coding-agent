@@ -581,6 +581,12 @@ func startServer(
 			return stopHTTPServer(ctx, srv)
 		},
 	})
+	// Before turns resume or routes serve: close approvals a dead process left open.
+	if swept, err := manager.SweepOrphanPermissions(); err != nil {
+		logger.Error("orphaned permission sweep failed", "error", err)
+	} else if swept > 0 {
+		logger.Info("cancelled orphaned permission requests", "count", swept)
+	}
 	app.StartMCPManager(lc, mcpManager, manager)
 	app.StartBotTaskWatch(lc, botService, recovered)
 	app.StartSessionRecovery(lc, store, handler, locks, events, logger, func(ctx context.Context) error {

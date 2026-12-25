@@ -133,6 +133,9 @@ type SessionEventAppender interface {
 
 type SessionQuestionReader interface {
 	HasOpenQuestion(id string) (bool, error)
+	// ListOrphanPermissionRequests returns every non-question permission_request,
+	// across all threads, that no permission_response has resolved.
+	ListOrphanPermissionRequests() ([]sessionevents.Event, error)
 	LoadSessionQuestionEvents(id string) ([]sessionevents.Event, error)
 }
 

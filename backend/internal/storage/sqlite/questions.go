@@ -27,3 +27,19 @@ func (s *Store) LoadSessionQuestionEvents(id string) ([]sessionevents.Event, err
 	}
 	return events, nil
 }
+
+func (s *Store) ListOrphanPermissionRequests() ([]sessionevents.Event, error) {
+	rows, err := eventdb.New(s.db).ListOrphanPermissionRequests(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	events := make([]sessionevents.Event, 0, len(rows))
+	for _, row := range rows {
+		event := sessionevents.Event{SessionID: row.ThreadID, Seq: row.Seq, Type: "permission_request"}
+		if err := json.Unmarshal([]byte(row.Permission.String), &event.Permission); err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, nil
+}

@@ -82,28 +82,39 @@ export function activePermissionIDs(events: SessionEvent[], permissions: ACPPerm
 
 export function resolveInactivePermissions(events: SessionEvent[], active: Set<string>): SessionEvent[] {
   const resolved = new Set<string>()
-  for (const event of events) {
+  const lastPlanID = new Map<string, string>()
+  // The asking agent's thread: surfaced child plans share the parent's session_id.
+  const planOwner = (event: SessionEvent) => event.permission?.session_id ?? event.acp?.id ?? event.session_id
+  events.forEach((event) => {
     if (event.type === 'permission_response' && event.permission?.id) {
       resolved.add(event.permission.id)
     }
-  }
+    if (event.type === 'permission_request' && isPlanApprovalPermission(event.permission)) {
+      lastPlanID.set(planOwner(event), event.permission.id)
+    }
+  })
   return events.flatMap((event) => {
     const permission = event.permission
-    if (
-      event.type !== 'permission_request' ||
-      permission?.questions?.length ||
-      !permission?.id ||
-      active.has(permission.id) ||
-      resolved.has(permission.id) ||
-      !isPermissionAwaitingResponse(permission)
-    ) {
+    if (event.type !== 'permission_request' || permission?.questions?.length || !permission?.id) {
       return [event]
     }
+    // A newer plan from the same agent means this one can no longer be answered.
+    // Compare IDs, not positions: a snapshot copy of the same live request is not newer.
+    const superseded = isPlanApprovalPermission(permission) &&
+      (lastPlanID.get(planOwner(event)) ?? permission.id) !== permission.id
+    if (resolved.has(permission.id) || !isPermissionAwaitingResponse(permission)) return [event]
+    if (!superseded && active.has(permission.id)) return [event]
     resolved.add(permission.id)
+    // No seq/first_seq/projection_key/projection_op: coalescing would otherwise drop or merge
+    // the synthetic cancel into the request. It sorts by time, so land just after the request.
+    const { seq: _seq, first_seq: _first, projection_key: _key, projection_op: _op, ...rest } = event
+    // ponytail: assumes a parseable `at` (backend and snapshot events always carry one); settle by ID in buildTimeline if that ever stops holding.
+    const requestAt = Date.parse(event.at)
     return [
       event,
       {
-        ...event,
+        ...rest,
+        at: Number.isNaN(requestAt) ? event.at : new Date(requestAt + 1).toISOString(),
         type: 'permission_response',
         permission: { ...permission, status: 'cancelled' },
       },
