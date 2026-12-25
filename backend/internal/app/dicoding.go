@@ -42,14 +42,15 @@ type diCodingDeps struct {
 }
 
 type DIModuleServices struct {
-	ProvidersHub *providershub.Service
-	Quota        *quota.Service
-	Failover     *failover.Service
-	AutoFailover server.AutoFailover
-	Registry     *registry.Service
-	DevStudio    *devstudio.Service
-	ACP          *acp.Manager
-	Store        *sqlitestore.Store
+	ProvidersHub   *providershub.Service
+	Quota          *quota.Service
+	Failover       *failover.Service
+	AutoFailover   server.AutoFailover
+	Registry       *registry.Service
+	RemoteRegistry *registry.RemoteClient
+	DevStudio      *devstudio.Service
+	ACP            *acp.Manager
+	Store          *sqlitestore.Store
 	// Ops is bound to the HTTP server in cmd/jaz/serve.go once it exists.
 	Ops *diops.Late
 }
@@ -144,15 +145,16 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 	reg.SetRuntime(deps.Store, ops)
 	ds.SetOps(ops)
 	return &DIModuleServices{
-		Store:        deps.Store,
-		Ops:          ops,
-		ProvidersHub: ph,
-		Quota:        qs,
-		Failover:     fo,
-		AutoFailover: newAutoFailoverHook(deps.Store, fo, qs),
-		Registry:     reg,
-		DevStudio:    ds,
-		ACP:          deps.ACP,
+		Store:          deps.Store,
+		Ops:            ops,
+		ProvidersHub:   ph,
+		Quota:          qs,
+		Failover:       fo,
+		AutoFailover:   newAutoFailoverHook(deps.Store, fo, qs),
+		Registry:       reg,
+		RemoteRegistry: registry.NewRemoteClient(registry.RemoteOptions{}),
+		DevStudio:      ds,
+		ACP:            deps.ACP,
 	}
 }
 
@@ -166,7 +168,10 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 	if di.Store != nil {
 		fh.Sessions = di.Store
 	}
-	rh := registryapi.Handler{Service: di.Registry}
+	rh := registryapi.Handler{Service: di.Registry, Remote: di.RemoteRegistry}
+	if di.Store != nil {
+		rh.MCPServers = di.Store
+	}
 	dh := devstudioapi.Handler{
 		Service: di.DevStudio,
 		StopAllFn: func() int {
@@ -200,6 +205,8 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "POST /v1/di/registry/backups/{id}/rollback", Handler: http.HandlerFunc(rh.Rollback)},
 		{Pattern: "PUT /v1/di/registry/entries/{id}/toggle", Handler: http.HandlerFunc(rh.Toggle)},
 		{Pattern: "POST /v1/di/registry/export-rulesync", Handler: http.HandlerFunc(rh.ExportRulesync)},
+		{Pattern: "GET /v1/di/registry/remote/servers", Handler: http.HandlerFunc(rh.RemoteServers)},
+		{Pattern: "POST /v1/di/registry/mcp/{id}/health", Handler: http.HandlerFunc(rh.MCPHealth)},
 
 		{Pattern: "GET /v1/di/devstudio", Handler: http.HandlerFunc(dh.Overview)},
 		{Pattern: "POST /v1/di/devstudio/propose", Handler: http.HandlerFunc(dh.Propose)},

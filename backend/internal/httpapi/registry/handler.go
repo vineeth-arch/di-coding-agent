@@ -9,7 +9,9 @@ import (
 )
 
 type Handler struct {
-	Service *registry.Service
+	Service    *registry.Service
+	Remote     *registry.RemoteClient
+	MCPServers MCPServerLister
 }
 
 func (h Handler) Discover(w http.ResponseWriter, r *http.Request) {
