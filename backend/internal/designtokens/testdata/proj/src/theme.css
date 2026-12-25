@@ -1,0 +1,25 @@
+/* header :root { --fake: red; } */
+:root {
+  --color-primary: #3366ff;
+  --font-sans: "Inter; {weird}", sans-serif; /* trailing */
+  --bg: url(data:image/png;base64,AAAA);
+  color: red;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-primary: #99bbff;
+  }
+}
+
+[data-theme="dark"] {
+  --color-primary: #88aaff;
+}
+
+.dark, .other {
+  --surface: #111
+}
+
+.card {
+  --not-a-token: 1px;
+}
