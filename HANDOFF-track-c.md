@@ -15,7 +15,7 @@ Branch wave1/track-c-registry. Everything is in package `registry`; no existing 
 
        remoteRegistry := registry.NewRemoteClient(registry.RemoteOptions{})
 
-2. Routes (adapt to the router style in internal/httpapi):
+2. Routes (existing registry handler lives in backend/internal/httpapi/registry/handler.go; add alongside it):
 
        GET  /api/registry/remote/servers?search=<q>&cursor=<c>&limit=<n>
             -> page, err := remoteRegistry.Search(r.Context(), q, cursor, limit); JSON(page)
