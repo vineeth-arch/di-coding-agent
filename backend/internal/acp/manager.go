@@ -99,6 +99,9 @@ type Manager struct {
 	// session id is the jaz session linked to the calling agent's ACP session.
 	PublishWidget func(WidgetPublishRequest) (WidgetPublishResult, error)
 
+	// decisionLister feeds project decisions to model-switch handovers; guarded by mu.
+	decisionLister DecisionLister
+
 	mu             sync.RWMutex
 	budgetMu       sync.Mutex
 	jobsByID       map[string]*jobState

@@ -2,6 +2,7 @@ package acp
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -96,6 +97,11 @@ func (m *Manager) modelSwitchContext(id string, overview []sessionevents.Event) 
 	for i := len(recent) - 1; i >= 0; i-- {
 		out.WriteString(recent[i] + "\n\n")
 	}
+	stateEvents := events
+	if cutoff >= 0 {
+		stateEvents = events[:cutoff]
+	}
+	out.WriteString(m.switchWorkState(context.Background(), id, stateEvents))
 	return out.String(), nil
 }
 
