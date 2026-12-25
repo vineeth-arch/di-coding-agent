@@ -13,11 +13,13 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/devstudio"
 	"github.com/gluonfield/jaz/backend/internal/diops"
 	"github.com/gluonfield/jaz/backend/internal/failover"
+	decisionsapi "github.com/gluonfield/jaz/backend/internal/httpapi/decisions"
 	devstudioapi "github.com/gluonfield/jaz/backend/internal/httpapi/devstudio"
 	failoverapi "github.com/gluonfield/jaz/backend/internal/httpapi/failover"
 	providershubapi "github.com/gluonfield/jaz/backend/internal/httpapi/providershub"
 	quotaapi "github.com/gluonfield/jaz/backend/internal/httpapi/quota"
 	registryapi "github.com/gluonfield/jaz/backend/internal/httpapi/registry"
+	"github.com/gluonfield/jaz/backend/internal/memoryservice"
 	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/providershub"
@@ -48,6 +50,7 @@ type DIModuleServices struct {
 	AutoFailover   server.AutoFailover
 	Registry       *registry.Service
 	RemoteRegistry *registry.RemoteClient
+	Decisions      *memoryservice.DecisionStore
 	DevStudio      *devstudio.Service
 	ACP            *acp.Manager
 	Store          *sqlitestore.Store
@@ -153,6 +156,7 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		AutoFailover:   newAutoFailoverHook(deps.Store, fo, qs),
 		Registry:       reg,
 		RemoteRegistry: registry.NewRemoteClient(registry.RemoteOptions{}),
+		Decisions:      decisionStore(deps.Store),
 		DevStudio:      ds,
 		ACP:            deps.ACP,
 	}
@@ -168,6 +172,7 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 	if di.Store != nil {
 		fh.Sessions = di.Store
 	}
+	dech := decisionsapi.Handler{Store: di.Decisions}
 	rh := registryapi.Handler{Service: di.Registry, Remote: di.RemoteRegistry}
 	if di.Store != nil {
 		rh.MCPServers = di.Store
@@ -207,6 +212,8 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "POST /v1/di/registry/export-rulesync", Handler: http.HandlerFunc(rh.ExportRulesync)},
 		{Pattern: "GET /v1/di/registry/remote/servers", Handler: http.HandlerFunc(rh.RemoteServers)},
 		{Pattern: "POST /v1/di/registry/mcp/{id}/health", Handler: http.HandlerFunc(rh.MCPHealth)},
+		{Pattern: "GET /v1/di/projects/{id}/decisions", Handler: http.HandlerFunc(dech.List)},
+		{Pattern: "POST /v1/di/projects/{id}/decisions/{decisionID}/approve", Handler: http.HandlerFunc(dech.Approve)},
 
 		{Pattern: "GET /v1/di/devstudio", Handler: http.HandlerFunc(dh.Overview)},
 		{Pattern: "POST /v1/di/devstudio/propose", Handler: http.HandlerFunc(dh.Propose)},
@@ -217,4 +224,11 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "PUT /v1/di/devstudio/repo", Handler: http.HandlerFunc(dh.SetRepo)},
 		{Pattern: "POST /v1/di/agents/stop-all", Handler: http.HandlerFunc(dh.StopAllAgents)},
 	}
+}
+
+func decisionStore(store *sqlitestore.Store) *memoryservice.DecisionStore {
+	if store == nil {
+		return nil
+	}
+	return memoryservice.NewDecisionStore(store.DB())
 }

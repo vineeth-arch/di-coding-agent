@@ -50,6 +50,7 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/serverconfig"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/sessionlock"
+	"github.com/gluonfield/jaz/backend/internal/storage"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 	"github.com/gluonfield/jaz/backend/internal/swarm"
 	"github.com/gluonfield/jaz/backend/internal/terminal"
@@ -232,9 +233,28 @@ func parseServeConfig(args serveArgs) (serverconfig.Config, error) {
 	return cfg, nil
 }
 
-func newMemoryService(cfg app.Config, memory *jazmem.Memory, store *sqlitestore.Store, logger *log.Logger, urls serverconfig.URLs) *memoryservice.Service {
+func newMemoryService(cfg app.Config, memory *jazmem.Memory, store *sqlitestore.Store, localProjects *projects.Service, logger *log.Logger, urls serverconfig.URLs) *memoryservice.Service {
 	scheduler := memoryservice.NewScheduler(memory, cfg.Memory.Scheduler, logger)
-	return memoryservice.New(memory, store, scheduler, urls.JazmemMCP)
+	svc := memoryservice.New(memory, store, scheduler, urls.JazmemMCP)
+	svc.SetDecisions(memoryservice.NewDecisionStore(store.DB()), decisionProjects{sessions: store, projects: localProjects})
+	return svc
+}
+
+// decisionProjects resolves the project a chat belongs to, so decision tools
+// only ever read and write that project.
+type decisionProjects struct {
+	sessions interface {
+		LoadSession(string) (storage.Session, error)
+	}
+	projects *projects.Service
+}
+
+func (d decisionProjects) ProjectForSession(_ context.Context, id string) (string, error) {
+	session, err := d.sessions.LoadSession(id)
+	if err != nil {
+		return "", err
+	}
+	return d.projects.ProjectOf(session)
 }
 
 func conciseError(err error) error {

@@ -177,3 +177,7 @@ func (s *Store) NewSessionID() string {
 	}
 	return fmt.Sprintf("%s-%s", time.Now().UTC().Format("20060102T150405"), hex.EncodeToString(b[:]))
 }
+
+// DB returns the underlying handle for stores that live beside this one
+// (for example memoryservice.DecisionStore). Callers must not close it.
+func (s *Store) DB() *sql.DB { return s.db }
