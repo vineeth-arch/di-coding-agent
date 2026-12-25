@@ -239,6 +239,9 @@ func newMemoryService(cfg app.Config, memory *jazmem.Memory, store *sqlitestore.
 	scheduler := memoryservice.NewScheduler(memory, cfg.Memory.Scheduler, logger)
 	svc := memoryservice.New(memory, store, scheduler, urls.JazmemMCP)
 	svc.SetDecisions(memoryservice.NewDecisionStore(store.DB()), decisionProjects{sessions: store, projects: localProjects})
+	if localProjects != nil {
+		svc.SetQA(localProjects)
+	}
 	return svc
 }
 

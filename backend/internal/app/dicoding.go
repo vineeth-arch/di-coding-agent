@@ -243,6 +243,7 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "POST /v1/di/projects/{id}/design/inspect", Handler: http.HandlerFunc(design.Inspect)},
 		{Pattern: "GET /v1/di/projects/{id}/qa/suites", Handler: http.HandlerFunc(qah.Suites)},
 		{Pattern: "POST /v1/di/projects/{id}/qa/run", Handler: http.HandlerFunc(qah.Run)},
+		{Pattern: "POST /v1/di/projects/{id}/qa/debug-prompt", Handler: http.HandlerFunc(qah.DebugPrompt)},
 		{Pattern: "GET /v1/di/projects/{id}/decisions", Handler: http.HandlerFunc(dech.List)},
 		{Pattern: "POST /v1/di/projects/{id}/decisions/{decisionID}/approve", Handler: http.HandlerFunc(dech.Approve)},
 
