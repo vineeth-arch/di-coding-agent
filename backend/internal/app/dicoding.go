@@ -17,6 +17,7 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/diops"
 	"github.com/gluonfield/jaz/backend/internal/failover"
 	decisionsapi "github.com/gluonfield/jaz/backend/internal/httpapi/decisions"
+	designapi "github.com/gluonfield/jaz/backend/internal/httpapi/designtokens"
 	devstudioapi "github.com/gluonfield/jaz/backend/internal/httpapi/devstudio"
 	failoverapi "github.com/gluonfield/jaz/backend/internal/httpapi/failover"
 	privacyapi "github.com/gluonfield/jaz/backend/internal/httpapi/privacy"
@@ -191,9 +192,11 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 	}
 	pvh := privacyapi.Handler{Service: di.Privacy}
 	qah := &qaapi.Handler{}
+	design := &designapi.Handler{}
 	if di.Projects != nil { // a nil *Service in an interface would panic on use
 		rh.Projects = di.Projects
 		qah.Projects = di.Projects
+		design.Folders = di.Projects
 	}
 	dh := devstudioapi.Handler{
 		Service: di.DevStudio,
@@ -235,6 +238,9 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "PUT /v1/di/privacy", Handler: http.HandlerFunc(pvh.SetPolicy)},
 		{Pattern: "GET /v1/di/privacy/audit", Handler: http.HandlerFunc(pvh.Audit)},
 		{Pattern: "POST /v1/di/privacy/check", Handler: http.HandlerFunc(pvh.Check)},
+		{Pattern: "GET /v1/di/projects/{id}/design/tokens", Handler: http.HandlerFunc(design.GetTokens)},
+		{Pattern: "PUT /v1/di/projects/{id}/design/tokens", Handler: http.HandlerFunc(design.PutToken)},
+		{Pattern: "POST /v1/di/projects/{id}/design/inspect", Handler: http.HandlerFunc(design.Inspect)},
 		{Pattern: "GET /v1/di/projects/{id}/qa/suites", Handler: http.HandlerFunc(qah.Suites)},
 		{Pattern: "POST /v1/di/projects/{id}/qa/run", Handler: http.HandlerFunc(qah.Run)},
 		{Pattern: "GET /v1/di/projects/{id}/decisions", Handler: http.HandlerFunc(dech.List)},
