@@ -324,3 +324,135 @@ export const fetchDIHandoffMarkdown = async (sessionId: string): Promise<string>
   if (!res.ok) await readAPIResponse<never>(res)
   return res.text()
 }
+
+// ---- Wave 5: privacy, spend, MCP discovery, project tools ----
+export type PrivacyPolicy = { enabled: boolean; updatedAt: string; limitation: string }
+export type PrivacyAuditEntry = { time: string; kind: string; target: string; reason: string }
+export const fetchDIPrivacy = () => get<PrivacyPolicy>('/v1/di/privacy')
+export const setDIPrivacy = (enabled: boolean) => put<PrivacyPolicy>('/v1/di/privacy', { enabled })
+export const fetchDIPrivacyAudit = (limit = 50) =>
+  get<{ entries: PrivacyAuditEntry[] }>(`/v1/di/privacy/audit?limit=${limit}`)
+
+export type SpendRange = 'today' | '7d' | '30d'
+export type SpendCost = {
+  usd: number | null
+  inr: number | null
+  label?: 'estimate' | 'reported' | string
+  known: boolean
+  partial?: boolean
+  unknown_models?: string[]
+}
+export type SpendSummary = {
+  range: string
+  rate: { usd_inr: number; as_of?: string; source: string }
+  total: SpendCost
+  complete: boolean
+  unknown_models: string[]
+  unknown_tokens: number
+  models: Array<{ model_provider: string; model: string; cost: SpendCost }>
+  notes: string[]
+}
+export type SpendLimits = { daily_inr: number; monthly_inr: number; warnings?: string[] }
+export type SpendAlertState = 'none' | 'ok' | 'warn' | 'exceeded' | 'unknown'
+export type SpendAlert = {
+  period: string
+  limit_inr: number
+  spent_inr: number
+  percent: number
+  state: SpendAlertState
+  label: string
+  partial?: boolean
+  unknown_models?: string[]
+}
+export type SpendAlerts = { daily: SpendAlert; monthly: SpendAlert; warnings?: string[] }
+export const fetchSpendCost = (range: SpendRange) =>
+  get<SpendSummary>(`/v1/usage/cost?range=${encodeURIComponent(range)}`)
+export const fetchSpendLimits = () => get<SpendLimits>('/v1/usage/limits')
+export const saveSpendLimits = (body: { daily_inr?: number; monthly_inr?: number }) =>
+  put<SpendLimits>('/v1/usage/limits', body)
+export const fetchSpendAlerts = () => get<SpendAlerts>('/v1/usage/alerts')
+
+export type RemoteMCPServer = {
+  name: string
+  description?: string
+  version: string
+  repository_url?: string
+  is_remote: boolean
+  is_local: boolean
+}
+export type MCPRecommendation = {
+  id: string
+  name: string
+  category: string
+  reason: string
+  evidence: string[]
+  transport: string
+  permissions: string
+  already_installed: boolean
+  overlaps_with?: string
+  registry?: RemoteMCPServer
+}
+export type MCPHealthReport = {
+  ok: boolean
+  latency_ms: number
+  tool_count: number
+  tool_names?: string[]
+  error_class?: string
+  error?: string
+}
+// The backend reads the query as `search` (not `q`).
+export const searchRemoteMCP = (query: string) =>
+  get<{ servers: RemoteMCPServer[] | null; next_cursor?: string }>(
+    `/v1/di/registry/remote/servers?search=${encodeURIComponent(query)}`,
+  )
+export const fetchMCPRecommendations = (projectId: string) =>
+  get<{ recommendations: MCPRecommendation[] | null }>(
+    `/v1/di/registry/recommendations?project=${encodeURIComponent(projectId)}&resolve=1`,
+  )
+export const checkMCPHealth = (id: string) =>
+  post<MCPHealthReport>(`/v1/di/registry/mcp/${encodeURIComponent(id)}/health`)
+
+export type ProjectDecision = {
+  id: string
+  title: string
+  rationale: string
+  status: 'proposed' | 'approved' | 'superseded' | string
+  approved_by?: string
+  files: string[] | null
+  created_at: string
+}
+export type QASuite = { kind: string; status: string; reason?: string; command?: string[] }
+export type QASuiteResult = {
+  kind: string
+  status: string
+  error?: string
+  duration_ms: number
+  passed: number
+  failed: number
+  skipped: number
+}
+export type QARunResult = {
+  suites: QASuite[]
+  result: { suites: QASuiteResult[]; duration_ms: number }
+  markdown: string
+}
+export type DesignToken = { name: string; value: string; file: string; line: number; selector: string }
+export type DesignTokenUpdate = {
+  file: string
+  name: string
+  selector: string
+  line: number
+  oldValue: string
+  newValue: string
+}
+const projectDI = (id: string, rest: string) => `/v1/di/projects/${encodeURIComponent(id)}${rest}`
+export const fetchProjectDecisions = (id: string) =>
+  get<{ decisions: ProjectDecision[] | null }>(projectDI(id, '/decisions'))
+export const approveProjectDecision = (id: string, decisionId: string) =>
+  post<ProjectDecision>(projectDI(id, `/decisions/${encodeURIComponent(decisionId)}/approve`))
+export const fetchQASuites = (id: string) => get<{ suites: QASuite[] | null }>(projectDI(id, '/qa/suites'))
+export const runQA = (id: string) => post<QARunResult>(projectDI(id, '/qa/run'), {})
+export const fetchDesignTokens = (id: string) =>
+  get<{ tokens: DesignToken[]; truncated: boolean }>(projectDI(id, '/design/tokens'))
+export const updateDesignToken = (id: string, body: DesignTokenUpdate) =>
+  put<{ diff: string }>(projectDI(id, '/design/tokens'), body)
