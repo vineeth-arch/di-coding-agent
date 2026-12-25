@@ -52,6 +52,25 @@ describe('stale permission requests', () => {
     expect(out.map((e) => e.type)).toEqual(['permission_request'])
   })
 
+  // sessionView order: coalesce, resolve, coalesce. A running thread also adds a
+  // seq-less snapshot copy of its live request at the same millisecond.
+  const realPipeline = (events, active) =>
+    coalesceSessionEvents(resolveInactivePermissions(coalesceSessionEvents(events), active))
+
+  test('snapshot copy of the live plan does not supersede itself', () => {
+    const stored = request(5, 'p1')
+    const { seq: _s, first_seq: _f, projection_key: _k, ...snapshot } = stored
+    const out = realPipeline([stored, snapshot], new Set(['p1']))
+    expect(anchoredCards(out).map((c) => c.event.permission.id)).toEqual(['p1'])
+  })
+
+  test('live plans from different child threads both stay pending in the parent', () => {
+    const a = request(1, 'pa', { session_id: 'childA' })
+    const b = request(2, 'pb', { session_id: 'childB' })
+    const out = realPipeline([a, b], new Set(['pa', 'pb']))
+    expect(anchoredCards(out).map((c) => c.event.permission.id).sort()).toEqual(['pa', 'pb'])
+  })
+
   test('live sole plan request still anchors', () => {
     const events = [request(1, 'p1')]
     expect(anchoredCards(sessionViewPipeline(events))).toHaveLength(1)

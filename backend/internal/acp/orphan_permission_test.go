@@ -137,6 +137,9 @@ func TestNewPlanApprovalSupersedesOlderPendingPlan(t *testing.T) {
 	if firstOpen || !secondOpen {
 		t.Fatalf("pending after supersede: first=%v second=%v", firstOpen, secondOpen)
 	}
+	// Release the second waiter before TempDir cleanup; its cancel writes to the store.
+	cancel()
+	<-second
 }
 
 func waitPermissionEvent(t *testing.T, sub <-chan sessionevents.Event, eventType, id string) sessionevents.Event {
