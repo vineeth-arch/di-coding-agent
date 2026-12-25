@@ -12,6 +12,7 @@ type Handler struct {
 	Service    *registry.Service
 	Remote     *registry.RemoteClient
 	MCPServers MCPServerLister
+	Projects   ProjectFolders
 }
 
 func (h Handler) Discover(w http.ResponseWriter, r *http.Request) {

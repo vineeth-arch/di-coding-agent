@@ -21,6 +21,7 @@ import (
 	registryapi "github.com/gluonfield/jaz/backend/internal/httpapi/registry"
 	"github.com/gluonfield/jaz/backend/internal/memoryservice"
 	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
+	"github.com/gluonfield/jaz/backend/internal/projects"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/providershub"
 	"github.com/gluonfield/jaz/backend/internal/quota"
@@ -41,6 +42,7 @@ type diCodingDeps struct {
 	ModelCatalog *modelcatalog.Service `optional:"true"`
 	Providers    provider.Source       `optional:"true"`
 	Usage        usagecore.Service
+	Projects     *projects.Service `optional:"true"`
 }
 
 type DIModuleServices struct {
@@ -51,6 +53,7 @@ type DIModuleServices struct {
 	Registry       *registry.Service
 	RemoteRegistry *registry.RemoteClient
 	Decisions      *memoryservice.DecisionStore
+	Projects       *projects.Service
 	DevStudio      *devstudio.Service
 	ACP            *acp.Manager
 	Store          *sqlitestore.Store
@@ -157,6 +160,7 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		Registry:       reg,
 		RemoteRegistry: registry.NewRemoteClient(registry.RemoteOptions{}),
 		Decisions:      decisionStore(deps.Store),
+		Projects:       deps.Projects,
 		DevStudio:      ds,
 		ACP:            deps.ACP,
 	}
@@ -173,7 +177,7 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		fh.Sessions = di.Store
 	}
 	dech := decisionsapi.Handler{Store: di.Decisions}
-	rh := registryapi.Handler{Service: di.Registry, Remote: di.RemoteRegistry}
+	rh := registryapi.Handler{Service: di.Registry, Remote: di.RemoteRegistry, Projects: di.Projects}
 	if di.Store != nil {
 		rh.MCPServers = di.Store
 	}
@@ -212,6 +216,7 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "POST /v1/di/registry/export-rulesync", Handler: http.HandlerFunc(rh.ExportRulesync)},
 		{Pattern: "GET /v1/di/registry/remote/servers", Handler: http.HandlerFunc(rh.RemoteServers)},
 		{Pattern: "POST /v1/di/registry/mcp/{id}/health", Handler: http.HandlerFunc(rh.MCPHealth)},
+		{Pattern: "GET /v1/di/registry/recommendations", Handler: http.HandlerFunc(rh.Recommendations)},
 		{Pattern: "GET /v1/di/projects/{id}/decisions", Handler: http.HandlerFunc(dech.List)},
 		{Pattern: "POST /v1/di/projects/{id}/decisions/{decisionID}/approve", Handler: http.HandlerFunc(dech.Approve)},
 
