@@ -1,0 +1,5 @@
+// line comment :root { --x: 1; }
+html {
+  --radius: 4px; // trailing
+  .nested { --inner: 1; }
+}
