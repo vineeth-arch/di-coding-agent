@@ -4,6 +4,7 @@ import {
   Globe,
   LoaderCircle,
   MessageCirclePlus,
+  MousePointerClick,
   RotateCw,
   SquareStop,
   X,
@@ -38,6 +39,7 @@ import { BrowserProfileImportDialog } from '@/components/browser/BrowserProfileI
 import { useBrowserPasswords } from '@/components/browser/useBrowserPasswords'
 import { PREVIEW_PARTITION } from '@shared/preview'
 import { usePreviewFindControls } from './usePreviewFindControls'
+import { PreviewInspect } from './PreviewInspect'
 
 export const PREVIEW_PANEL_WIDTH = 800
 
@@ -51,6 +53,7 @@ export function PreviewPanel({
   onAddBrowserAnnotation,
   onUploadAttachment,
   onClose,
+  projectId,
 }: {
   visible?: boolean
   browserControl?: SideBrowser
@@ -61,7 +64,11 @@ export function PreviewPanel({
   onAddBrowserAnnotation?: (annotation: BrowserAnnotation, screenshot?: Attachment) => void
   onUploadAttachment?: (file: File) => Promise<Attachment>
   onClose?: () => void
+  /** Jaz project whose source the Inspect tool searches. */
+  projectId?: string
 }) {
+  const [inspecting, setInspecting] = useState(false)
+  const exitInspect = useCallback(() => setInspecting(false), [])
   const webviewRef = useRef<PreviewWebviewElement | null>(null)
   const cursorLayer = useRef<HTMLDivElement | null>(null)
   const readyRef = useRef<PreviewWebviewElement | null>(null)
@@ -365,6 +372,17 @@ export function PreviewPanel({
         >
           {annotating ? <SquareStop size={14} /> : <MessageCirclePlus size={15} />}
         </IconButton>
+        <IconButton
+          aria-label="Inspect element"
+          aria-pressed={inspecting}
+          title={canUseWebview ? 'Inspect element' : 'Inspect element (desktop app only)'}
+          disabled={!resolvedSourceUrl || !webviewReady || !canUseWebview}
+          onClick={() => setInspecting((on) => !on)}
+          size="sm"
+          className={`pointer-coarse:size-10 ${inspecting ? 'bg-primary/15 text-primary! hover:bg-primary/20' : 'text-ink-2'}`}
+        >
+          <MousePointerClick size={15} />
+        </IconButton>
         <BrowserMenu
           webContentsId={webContentsId}
           visible={visible}
@@ -396,6 +414,7 @@ export function PreviewPanel({
       <div className="relative min-h-0 flex-1 bg-bg">
         <div ref={cursorLayer} hidden={!visible} aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden" />
         <FindBar find={find} />
+        <PreviewInspect webview={webviewReady ? webview : null} active={inspecting} projectId={projectId} onExit={exitInspect} />
         {resolvedSourceUrl && canUseWebview ? (
           <webview
             ref={bindWebview}
