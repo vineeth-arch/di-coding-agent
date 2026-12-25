@@ -108,3 +108,46 @@ export function healthSummary(r: { ok: boolean; latency_ms: number; error_class?
 export function suiteCounts(s: { passed: number; failed: number; skipped: number }): string {
   return `${s.passed} passed, ${s.failed} failed, ${s.skipped} skipped`
 }
+
+// True when any suite in the last QA run failed or errored.
+export function hasQAFailures(r: { suites: Array<{ status: string; failed: number }> } | undefined): boolean {
+  return !!r?.suites.some((s) => s.failed > 0 || /fail|error/i.test(s.status))
+}
+
+export const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+export function validRepo(repo: string): boolean {
+  return REPO_RE.test(repo.trim())
+}
+
+// Positive integer from a text field, else null.
+export function parseNumber(raw: string): number | null {
+  const t = raw.trim().replace(/^#/, '')
+  return /^\d+$/.test(t) && Number(t) > 0 ? Number(t) : null
+}
+
+const GH_STATUS_TEXT: Record<number, string> = {
+  401: 'Not signed in to GitHub. Run `gh auth login` in Terminal, then try again.',
+  404: 'Not found.',
+  409: 'Conflict.',
+  415: 'The request was not accepted.',
+}
+
+// Readable GitHub error: status-specific lead-in plus the server's own message.
+export function githubError(err: unknown): string {
+  const status = typeof err === 'object' && err !== null ? (err as { status?: number }).status : undefined
+  const msg = friendlyError(err)
+  const lead = status ? GH_STATUS_TEXT[status] : undefined
+  if (!lead) return msg
+  return status === 401 || msg === lead ? lead : `${lead} ${msg}`
+}
+
+// Only http(s) URLs may become links; anything else (javascript:, file:, junk) is plain text.
+export function safeHttpUrl(href: string | undefined | null): string | null {
+  if (!href) return null
+  try {
+    const u = new URL(href)
+    return u.protocol === 'https:' || u.protocol === 'http:' ? href : null
+  } catch {
+    return null
+  }
+}
