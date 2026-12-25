@@ -149,6 +149,15 @@ func (m *Manager) restoreTurnResult(ctx context.Context, job Job) (Job, error) {
 	job.Result = result.String()
 	job.Thought = thought.String()
 	job.ToolCalls = sortedToolCalls(tools)
+	// A request nobody awaits any more (its process died) is not pending;
+	// questions stay open without a live waiter.
+	m.permissionMu.Lock()
+	for id, permission := range permissions {
+		if len(permission.Questions) == 0 && m.pendingPermission[id] == nil {
+			delete(permissions, id)
+		}
+	}
+	m.permissionMu.Unlock()
 	job.Permissions = sortedPermissions(permissions)
 	return job, nil
 }

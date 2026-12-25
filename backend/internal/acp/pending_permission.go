@@ -2,8 +2,9 @@ package acp
 
 import (
 	"context"
-
+	"errors"
 	"slices"
+	"strings"
 
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -52,8 +53,13 @@ func (m *Manager) awaitPermissionAnswer(ctx context.Context, job *jobState, perm
 		m.permissionMu.Unlock()
 		return permissionAnswer{}
 	}
+	var superseded []*pendingPermission
+	if isPlanApprovalPermission(permission) {
+		superseded = m.takePendingPlanApprovalsLocked(job.ID)
+	}
 	m.pendingPermission[permission.ID] = pending
 	m.permissionMu.Unlock()
+	m.cancelPendingPermissionList(superseded, "superseded")
 	m.setJobPermission(job, permission)
 	m.publishPermission(job, permission, "permission_request")
 	close(pending.published)
@@ -170,4 +176,59 @@ func (m *Manager) hasLivePermissionWaiter(sessionID string) bool {
 		}
 	}
 	return false
+}
+
+// SweepOrphanPermissions resolves, at boot, every non-question request left
+// without a response by a process that died while it waited. Questions stay
+// open on purpose. It returns how many requests it cancelled.
+func (m *Manager) SweepOrphanPermissions() (int, error) {
+	orphans, err := m.store.ListOrphanPermissionRequests()
+	if err != nil {
+		return 0, err
+	}
+	var errs []error
+	swept := 0
+	for _, orphan := range orphans {
+		m.permissionMu.Lock()
+		live := m.pendingPermission[orphan.Permission.ID] != nil
+		m.permissionMu.Unlock()
+		if live {
+			continue
+		}
+		cancelled := *orphan.Permission
+		cancelled.Status = "cancelled"
+		cancelled.Origin = "restart"
+		response := sessionevents.Event{SessionID: orphan.SessionID, Type: "permission_response", Permission: &cancelled}
+		if err := m.recordAndPublishEventsDirect(orphan.SessionID, []sessionevents.Event{response}); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		swept++
+	}
+	return swept, errors.Join(errs...)
+}
+
+// isPlanApprovalPermission mirrors the frontend test of the same name.
+func isPlanApprovalPermission(p sessionevents.ACPPermission) bool {
+	if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.Content) == "" || p.VaultApproval != nil || p.VaultRequest != nil {
+		return false
+	}
+	var allow, reject bool
+	for _, option := range p.Options {
+		kind := strings.ToLower(strings.TrimSpace(option.Kind))
+		allow = allow || strings.HasPrefix(kind, "allow") || option.ID == "bypassPermissions" || option.ID == "auto"
+		reject = reject || strings.HasPrefix(kind, "reject") || option.ID == "plan"
+	}
+	return allow && reject
+}
+
+func (m *Manager) takePendingPlanApprovalsLocked(sessionID string) []*pendingPermission {
+	var pending []*pendingPermission
+	for id, candidate := range m.pendingPermission {
+		if candidate.sessionID == sessionID && isPlanApprovalPermission(candidate.request) {
+			pending = append(pending, candidate)
+			delete(m.pendingPermission, id)
+		}
+	}
+	return pending
 }
