@@ -18,5 +18,5 @@ Package `backend/internal/registry`, files `recommend.go`, `recommend_profile.go
 Open on a project: call it once and show each rec's `reason`, `permissions`, `transport` and an Install action; grey out `already_installed`, show `overlaps_with` as a hint.
 
 ## Review needed
-- `registryName` values in the rules table are best guesses of official registry names; unknown ones simply do not resolve. Verify against the live registry before relying on `Registry`.
+- Registry names were verified live on 2026-12-25 (`DI_LIVE_REGISTRY=1 go test -run TestLiveRegistryNames ./internal/registry/` re-checks them). Postgres has no official entry, so its `registryName` is empty and it is never resolved. `Resolve` searches by the full registry name.
 - Rules for MySQL, Redis, Mongo, Firebase, Netlify, Jira are detected in the profile but have no recommendation yet.

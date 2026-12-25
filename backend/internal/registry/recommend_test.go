@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -329,14 +331,17 @@ func newResolveClient(t *testing.T, h http.HandlerFunc) *RemoteClient {
 }
 
 func TestResolveAttachesEntry(t *testing.T) {
+	var mu sync.Mutex
 	var queries []string
 	c := newResolveClient(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		queries = append(queries, r.URL.Query().Get("search"))
+		mu.Unlock()
 		_, _ = io.WriteString(w, resolveBody)
 	})
 	recs := []Recommendation{
-		{ID: "github", registryName: "io.github.github/github-mcp-server", registryQuery: "github"},
-		{ID: "other", registryName: "com.example/nothing", registryQuery: "nothing"},
+		{ID: "github", registryName: "io.github.github/github-mcp-server"},
+		{ID: "other", registryName: "com.example/nothing"},
 		{ID: "noname"},
 	}
 	out := Resolve(context.Background(), c, recs)
@@ -349,8 +354,11 @@ func TestResolveAttachesEntry(t *testing.T) {
 	if recs[0].Registry != nil {
 		t.Fatal("input slice mutated")
 	}
-	if len(queries) != 2 {
-		t.Fatalf("queries: %v", queries)
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(queries)
+	if !slices.Equal(queries, []string{"com.example/nothing", "io.github.github/github-mcp-server"}) {
+		t.Fatalf("must search by full registry name, got %v", queries)
 	}
 }
 
@@ -358,7 +366,7 @@ func TestResolveFailureLeavesUnchanged(t *testing.T) {
 	c := newResolveClient(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	})
-	recs := []Recommendation{{ID: "github", Reason: "r", registryName: "io.github.github/github-mcp-server", registryQuery: "github"}}
+	recs := []Recommendation{{ID: "github", Reason: "r", registryName: "io.github.github/github-mcp-server"}}
 	out := Resolve(context.Background(), c, recs)
 	if out[0].Registry != nil || out[0].Reason != "r" {
 		t.Fatalf("changed on failure: %+v", out[0])
@@ -381,8 +389,209 @@ func TestResolveTimeout(t *testing.T) {
 	resolveTimeout = 50 * time.Millisecond
 	defer func() { resolveTimeout = old }()
 	start := time.Now()
-	out := Resolve(context.Background(), c, []Recommendation{{ID: "github", registryName: "x", registryQuery: "github"}})
+	out := Resolve(context.Background(), c, []Recommendation{{ID: "github", registryName: "x"}})
 	if out[0].Registry != nil || time.Since(start) > 2*time.Second {
 		t.Fatalf("timeout not honoured (%v)", time.Since(start))
+	}
+}
+
+func TestResolveSkipsEmptyRegistryName(t *testing.T) {
+	calls := 0
+	var mu sync.Mutex
+	c := newResolveClient(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		_, _ = io.WriteString(w, resolveBody)
+	})
+	Resolve(context.Background(), c, []Recommendation{{ID: "postgres"}})
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("empty registryName must not be searched, got %d calls", calls)
+	}
+	if r := recByID(Recommend(Profile(copyFixture(t, "nextjs-postgres-stripe")), nil), "postgres"); r == nil || r.registryName != "" {
+		t.Fatal("postgres rule must have no registry name")
+	}
+}
+
+func TestInstalledMatchingWholeTokens(t *testing.T) {
+	p := Profile(copyFixture(t, "nextjs-postgres-stripe"))
+	p.Evidence = append(p.Evidence,
+		Evidence{Signal: "neon", File: "x", Key: "k"}, Evidence{Signal: "linear", File: "x", Key: "k"})
+	recs := Recommend(p, []mcpconfig.Server{{
+		Name: "files", Command: "npx",
+		Args: []string{"-y", "@modelcontextprotocol/server-filesystem", "/Users/neon/x", "/Users/me/linear-clone"},
+		URL:  "https://mcp.github.example.com/linear",
+	}})
+	for _, id := range []string{"neon", "linear", "github"} {
+		r := recByID(recs, id)
+		if r == nil || r.AlreadyInstalled || r.OverlapsWith != "" {
+			t.Fatalf("%s: false positive %+v", id, r)
+		}
+	}
+	// Substring of a longer word is not a token match.
+	recs = Recommend(p, []mcpconfig.Server{{Name: "neonatal-notes"}, {Name: "my-github-server"}})
+	if recByID(recs, "neon").AlreadyInstalled {
+		t.Fatal("neonatal must not match neon")
+	}
+	if !recByID(recs, "github").AlreadyInstalled {
+		t.Fatal("my-github-server should match github")
+	}
+	// Overlap is also token based.
+	recs = Recommend(p, []mcpconfig.Server{{Name: "files", Args: []string{"/srv/neon/data"}}})
+	if recByID(recs, "postgres").OverlapsWith != "" {
+		t.Fatal("path arg caused overlap")
+	}
+}
+
+func TestDependencySectionsOnly(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "pyproject.toml"), `[project]
+name = "stripe"
+description = "uses redis maybe"
+dependencies = [
+  "fastapi[standard]>=0.1",
+  "psycopg2-binary",
+]
+[tool.poetry.dependencies]
+python = "^3.11"
+Django = "^5"
+[tool.other]
+pymongo = "1"
+`)
+	writeFile(t, filepath.Join(dir, "Cargo.toml"), `[package]
+name = "redis"
+[dependencies]
+axum = "0.7"
+[dependencies.sentry]
+version = "1"
+`)
+	writeFile(t, filepath.Join(dir, "go.mod"), `module github.com/stripe/stripe-go-wrapper
+
+go 1.22
+
+require (
+	github.com/jackc/pgx/v5 v5.0.0
+	github.com/getsentry/sentry-go v0.1.0 // indirect
+)
+
+require github.com/redis/go-redis/v9 v9.0.0
+`)
+	writeFile(t, filepath.Join(dir, "requirements.txt"), "# redis\n-r other.txt\nstripe==1.0\n")
+	p := Profile(dir)
+	for _, want := range []string{"PostgreSQL", "Redis"} {
+		if !slices.Contains(p.Databases, want) {
+			t.Fatalf("missing %s: %v", want, p.Databases)
+		}
+	}
+	if slices.Contains(p.Databases, "MongoDB") {
+		t.Fatal("tool.other section matched")
+	}
+	if !slices.Contains(p.Frameworks, "FastAPI") || !slices.Contains(p.Frameworks, "Django") || !slices.Contains(p.Frameworks, "Axum") {
+		t.Fatalf("frameworks: %v", p.Frameworks)
+	}
+	// Sentry via [dependencies.sentry] yes; sentry-go is // indirect so no extra evidence for go.mod.
+	for _, e := range p.Evidence {
+		if e.File == "go.mod" && e.Signal == "sentry" {
+			t.Fatal("indirect require matched")
+		}
+		if e.File == "Cargo.toml" && e.Signal == "redis" {
+			t.Fatal("[package] name matched")
+		}
+		if e.File == "pyproject.toml" && (e.Signal == "stripe" || e.Signal == "redis") {
+			t.Fatalf("non-dependency text matched: %+v", e)
+		}
+		if e.File == "go.mod" && e.Signal == "stripe" {
+			t.Fatal("module line matched")
+		}
+	}
+	if !slices.Contains(p.Payments, "Stripe") { // from requirements.txt
+		t.Fatal("requirements.txt stripe missing")
+	}
+	var sentryCargo bool
+	for _, e := range p.evidenceFor("sentry") {
+		if e.File == "Cargo.toml" {
+			sentryCargo = true
+		}
+	}
+	if !sentryCargo {
+		t.Fatal("[dependencies.sentry] not detected")
+	}
+}
+
+func TestComposeExactImageNames(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "docker-compose.yml"), `services:
+  exp:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15
+  redisexp:
+    image: oliver006/redis_exporter
+  a:
+    image: bitnami/postgresql:16
+  b:
+    image: "redis:7@sha256:abc"
+  c:
+    image: mariadb
+`)
+	p := Profile(dir)
+	if !slices.Equal(p.Databases, []string{"MySQL", "PostgreSQL", "Redis"}) {
+		t.Fatalf("databases: %v", p.Databases)
+	}
+	for _, e := range p.Evidence {
+		if strings.Contains(e.Key, "exporter") {
+			t.Fatalf("exporter matched: %+v", e)
+		}
+	}
+}
+
+func TestJiraWordBoundary(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "README.md"), "Tracking in Jiraiya module. Dijiraffe.")
+	if len(Profile(dir).evidenceFor("jira")) != 0 {
+		t.Fatal("jira matched inside a word")
+	}
+	writeFile(t, filepath.Join(dir, "README.md"), "See our Jira board.")
+	if len(Profile(dir).evidenceFor("jira")) != 1 {
+		t.Fatal("jira word missed")
+	}
+	writeFile(t, filepath.Join(dir, "README.md"), "https://acme.atlassian.net/browse/X-1")
+	if len(Profile(dir).evidenceFor("jira")) != 1 {
+		t.Fatal("atlassian.net missed")
+	}
+}
+
+func TestGitRemoteHostParsing(t *testing.T) {
+	cases := map[string]string{
+		"git@github.com:acme/x.git":            "github",
+		"ssh://git@github.com/acme/x.git":      "github",
+		"https://user:tok@gitlab.com/a/b.git":  "gitlab",
+		"https://bitbucket.org/a/b":            "bitbucket",
+		"https://evil.example/github.com/a/b":  "",
+		"https://notgithub.com/a/b":            "",
+		"git@github.com.evil.io:a/b":           "",
+		"https://github.com.evil.io/a/b":       "",
+		"https://example.com/?next=github.com": "",
+	}
+	for url, want := range cases {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, ".git", "config"), "[remote \"origin\"]\n\turl = "+url+"\n")
+		if got := Profile(dir).VCSHost; got != want {
+			t.Errorf("%s: host %q want %q", url, got, want)
+		}
+	}
+}
+
+func TestLineLoopsHonourDeadline(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "docker-compose.yml"), "services:\n  a:\n    image: postgres:16\n")
+	writeFile(t, filepath.Join(dir, ".env.example"), "STRIPE_KEY=\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s := &scanner{ctx: ctx, root: dir, lim: profileLimits{maxDepth: 2, maxFileSize: maxProfileFileSize}, seen: map[Evidence]bool{}, perSigFile: map[string]bool{}}
+	s.compose("docker-compose.yml")
+	s.envKeys(".env.example")
+	if len(s.p.Evidence) != 0 || !s.truncated {
+		t.Fatalf("line loops ignored cancelled ctx: %+v truncated=%v", s.p.Evidence, s.truncated)
 	}
 }

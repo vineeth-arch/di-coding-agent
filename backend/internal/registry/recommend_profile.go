@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -260,7 +261,7 @@ var skipDirs = map[string]bool{
 }
 
 var (
-	tokenRe    = regexp.MustCompile(`[A-Za-z0-9_.\-/@]+`)
+	jiraWordRe = regexp.MustCompile(`\bjira\b`)
 	envKeyRe   = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 	prismaProv = regexp.MustCompile(`provider\s*=\s*"(postgresql|postgres|mysql|mongodb|sqlite)"`)
 	gitURLRe   = regexp.MustCompile(`(?m)^\s*url\s*=\s*(\S+)`)
@@ -405,16 +406,9 @@ func (s *scanner) file(rel, path, name string) {
 		s.add(sig{catService, "", "github"}, path, "")
 	case lower == "package.json":
 		s.packageJSON(path)
-	case lower == "pyproject.toml" || (strings.HasPrefix(lower, "requirements") && strings.HasSuffix(lower, ".txt")):
-		s.tokens(path, "Python", pyDeps, false)
-	case lower == "go.mod":
-		s.tokens(path, "Go", goDeps, true)
-	case lower == "cargo.toml":
-		s.tokens(path, "Rust", cargoDeps, false)
-	case lower == "gemfile":
-		s.tokens(path, "Ruby", gemDeps, false)
-	case lower == "composer.json":
-		s.tokens(path, "PHP", composerDeps, false)
+	case lower == "pyproject.toml" || (strings.HasPrefix(lower, "requirements") && strings.HasSuffix(lower, ".txt")),
+		lower == "go.mod", lower == "cargo.toml", lower == "gemfile", lower == "composer.json":
+		s.manifest(path, lower)
 	case (strings.HasPrefix(lower, "docker-compose") || strings.HasPrefix(lower, "compose.")) && (strings.HasSuffix(lower, ".yml") || strings.HasSuffix(lower, ".yaml")):
 		s.compose(path)
 	case isEnvTemplate(lower):
@@ -426,19 +420,29 @@ func (s *scanner) file(rel, path, name string) {
 	}
 }
 
-// read returns the file body if it is within the size limit.
+// read returns the file body if it is a regular, non-symlink file within the
+// size limit. Lstat first so FIFOs and symlinks are never opened.
 func (s *scanner) read(path string, limit int64) ([]byte, bool) {
-	f, err := os.Open(filepath.Join(s.root, path))
+	full := filepath.Join(s.root, path)
+	st, err := os.Lstat(full)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > s.lim.maxFileSize {
+		return nil, false
+	}
+	f, err := os.Open(full)
 	if err != nil {
 		return nil, false
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() > s.lim.maxFileSize {
+	if st2, err := f.Stat(); err != nil || !st2.Mode().IsRegular() {
 		return nil, false
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limit))
 	return b, err == nil
+}
+
+// tick reports whether the scan must stop; it checks the deadline every 200 lines.
+func (s *scanner) tick(i int) bool {
+	return i%200 == 0 && s.expired()
 }
 
 func (s *scanner) language(name, file string) {
@@ -492,43 +496,236 @@ func (s *scanner) packageJSON(path string) {
 	}
 }
 
-// tokens matches dependency names in a text manifest. Go module paths match
-// by prefix so sub-packages and /vN suffixes count.
-func (s *scanner) tokens(path, lang string, table map[string][]sig, prefix bool) {
+// matchNames records signals for dependency names pulled from a manifest.
+// Go module paths match by prefix so sub-packages and /vN suffixes count.
+func (s *scanner) matchNames(path, lang string, names []string, table map[string][]sig, prefix bool) {
+	s.language(lang, path)
+	done := map[string]bool{}
+	for _, n := range names {
+		key := ""
+		if _, ok := table[n]; ok {
+			key = n
+		} else if prefix {
+			for k := range table {
+				if strings.HasPrefix(n, k+"/") {
+					key = k
+					break
+				}
+			}
+		}
+		if key == "" || done[key] {
+			continue
+		}
+		done[key] = true
+		for _, sg := range table[key] {
+			s.add(sg, path, key)
+		}
+	}
+}
+
+func (s *scanner) manifest(path, lower string) {
 	b, ok := s.read(path, s.lim.maxFileSize)
 	if !ok {
 		return
 	}
-	s.language(lang, path)
-	var found []string
-	hits := map[string]bool{}
-	for _, line := range strings.Split(string(b), "\n") {
-		if t := strings.TrimSpace(line); strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") {
+	switch {
+	case lower == "pyproject.toml":
+		s.matchNames(path, "Python", s.pyprojectDeps(b), pyDeps, false)
+	case strings.HasPrefix(lower, "requirements"):
+		s.matchNames(path, "Python", s.requirementsDeps(b), pyDeps, false)
+	case lower == "go.mod":
+		s.matchNames(path, "Go", s.goModDeps(b), goDeps, true)
+	case lower == "cargo.toml":
+		s.matchNames(path, "Rust", s.cargoDeps(b), cargoDeps, false)
+	case lower == "gemfile":
+		s.matchNames(path, "Ruby", s.gemfileDeps(b), gemDeps, false)
+	case lower == "composer.json":
+		s.matchNames(path, "PHP", composerNames(b), composerDeps, false)
+	}
+}
+
+var (
+	nameRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.\-]*`)
+	quotedRe  = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+	sectionRe = regexp.MustCompile(`^\[+\s*([^\]]+?)\s*\]+`)
+	gemRe     = regexp.MustCompile(`^\s*gem\s+["']([^"']+)["']`)
+)
+
+func pyName(spec string) string {
+	n := strings.ToLower(nameRe.FindString(strings.TrimSpace(spec)))
+	return strings.ReplaceAll(n, "_", "-")
+}
+
+// pyprojectDeps reads [project].dependencies and [tool.poetry*.dependencies] only.
+func (s *scanner) pyprojectDeps(b []byte) []string {
+	var out []string
+	section, inArray := "", false
+	for i, line := range strings.Split(string(b), "\n") {
+		if s.tick(i) {
+			return out
+		}
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
 			continue
 		}
-		for _, tok := range tokenRe.FindAllString(strings.ToLower(line), -1) {
-			key := ""
-			if _, ok := table[tok]; ok {
-				key = tok
-			} else if prefix {
-				for k := range table {
-					if strings.HasPrefix(tok, k+"/") {
-						key = k
-						break
-					}
+		if m := sectionRe.FindStringSubmatch(t); m != nil && !inArray {
+			section = strings.ToLower(m[1])
+			continue
+		}
+		switch {
+		case section == "project":
+			rest := t
+			if !inArray {
+				k, v, ok := strings.Cut(t, "=")
+				if !ok || strings.TrimSpace(k) != "dependencies" {
+					continue
+				}
+				inArray, rest = true, v
+			}
+			for _, q := range quotedRe.FindAllStringSubmatch(rest, -1) {
+				out = append(out, pyName(q[1]+q[2]))
+			}
+			if strings.Contains(quotedRe.ReplaceAllString(rest, ""), "]") {
+				inArray = false
+			}
+		case strings.HasPrefix(section, "tool.poetry") && strings.HasSuffix(section, "dependencies"):
+			if k, _, ok := strings.Cut(t, "="); ok {
+				out = append(out, pyName(strings.Trim(strings.TrimSpace(k), `"'`)))
+			}
+		}
+	}
+	return out
+}
+
+func (s *scanner) requirementsDeps(b []byte) []string {
+	var out []string
+	for i, line := range strings.Split(string(b), "\n") {
+		if s.tick(i) {
+			return out
+		}
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "-") || strings.Contains(t, "://") {
+			continue
+		}
+		out = append(out, pyName(t))
+	}
+	return out
+}
+
+// goModDeps reads require directives, skipping "// indirect" lines.
+func (s *scanner) goModDeps(b []byte) []string {
+	var out []string
+	inBlock := false
+	for i, line := range strings.Split(string(b), "\n") {
+		if s.tick(i) {
+			return out
+		}
+		t := strings.TrimSpace(line)
+		code, comment, _ := strings.Cut(t, "//")
+		code = strings.TrimSpace(code)
+		switch {
+		case inBlock && code == ")":
+			inBlock = false
+			continue
+		case !inBlock && strings.HasPrefix(code, "require"):
+			rest := strings.TrimSpace(strings.TrimPrefix(code, "require"))
+			if rest == "(" {
+				inBlock = true
+				continue
+			}
+			code = rest
+		case !inBlock:
+			continue
+		}
+		if strings.Contains(comment, "indirect") {
+			continue
+		}
+		if f := strings.Fields(code); len(f) > 0 {
+			out = append(out, strings.ToLower(f[0]))
+		}
+	}
+	return out
+}
+
+// cargoDeps reads [dependencies], [dev-dependencies], [build-dependencies],
+// [workspace.dependencies] and [dependencies.<name>] tables.
+func (s *scanner) cargoDeps(b []byte) []string {
+	var out []string
+	section := ""
+	for i, line := range strings.Split(string(b), "\n") {
+		if s.tick(i) {
+			return out
+		}
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if m := sectionRe.FindStringSubmatch(t); m != nil && strings.HasPrefix(t, "[") {
+			section = strings.ToLower(m[1])
+			for _, pre := range []string{"dependencies.", "dev-dependencies.", "build-dependencies.", "workspace.dependencies."} {
+				if strings.HasPrefix(section, pre) {
+					out = append(out, strings.Trim(strings.TrimPrefix(section, pre), `"'`))
 				}
 			}
-			if key != "" && !hits[key] {
-				hits[key] = true
-				found = append(found, key)
+			continue
+		}
+		switch section {
+		case "dependencies", "dev-dependencies", "build-dependencies", "workspace.dependencies":
+			if k, _, ok := strings.Cut(t, "="); ok {
+				out = append(out, strings.ToLower(strings.Trim(strings.TrimSpace(k), `"'`)))
 			}
 		}
 	}
-	for _, k := range found {
-		for _, sg := range table[k] {
-			s.add(sg, path, k)
+	return out
+}
+
+func (s *scanner) gemfileDeps(b []byte) []string {
+	var out []string
+	for i, line := range strings.Split(string(b), "\n") {
+		if s.tick(i) {
+			return out
+		}
+		if m := gemRe.FindStringSubmatch(line); m != nil {
+			out = append(out, strings.ToLower(m[1]))
 		}
 	}
+	return out
+}
+
+func composerNames(b []byte) []string {
+	var m struct {
+		Require    map[string]json.RawMessage `json:"require"`
+		RequireDev map[string]json.RawMessage `json:"require-dev"`
+	}
+	if json.Unmarshal(b, &m) != nil {
+		return nil
+	}
+	var out []string
+	for _, g := range []map[string]json.RawMessage{m.Require, m.RequireDev} {
+		for n := range g {
+			out = append(out, strings.ToLower(n))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// composeKind maps an exact image name (registry, tag and digest stripped) to a database.
+var composeKind = map[string]sig{
+	"postgres": sPostgres, "postgresql": sPostgres, "postgis": sPostgres,
+	"mysql": sMySQL, "mariadb": sMySQL,
+	"redis": sRedis, "valkey": sRedis,
+	"mongo": sMongo, "mongodb": sMongo,
+}
+
+// imageName returns the last path segment of an image reference without tag or digest.
+func imageName(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	if i := strings.LastIndex(ref, "/"); i >= 0 {
+		ref = ref[i+1:]
+	}
+	ref, _, _ = strings.Cut(ref, ":")
+	return strings.ToLower(ref)
 }
 
 func (s *scanner) compose(path string) {
@@ -536,28 +733,19 @@ func (s *scanner) compose(path string) {
 	if !ok {
 		return
 	}
-	for _, line := range strings.Split(string(b), "\n") {
+	for i, line := range strings.Split(string(b), "\n") {
+		if s.tick(i) {
+			return
+		}
 		t := strings.TrimSpace(line)
 		t = strings.TrimPrefix(t, "- ")
 		if !strings.HasPrefix(t, "image:") {
 			continue
 		}
 		img := strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "image:")), `"'`)
-		l := strings.ToLower(img)
-		var sg sig
-		switch {
-		case strings.Contains(l, "postgres") || strings.Contains(l, "postgis"):
-			sg = sPostgres
-		case strings.Contains(l, "mysql") || strings.Contains(l, "mariadb"):
-			sg = sMySQL
-		case strings.Contains(l, "redis") || strings.Contains(l, "valkey"):
-			sg = sRedis
-		case strings.Contains(l, "mongo"):
-			sg = sMongo
-		default:
-			continue
+		if sg, ok := composeKind[imageName(img)]; ok {
+			s.add(sg, path, "image: "+img)
 		}
-		s.add(sg, path, "image: "+img)
 	}
 }
 
@@ -567,7 +755,10 @@ func (s *scanner) envKeys(path string) {
 	if !ok {
 		return
 	}
-	for _, line := range strings.Split(string(b), "\n") {
+	for i, line := range strings.Split(string(b), "\n") {
+		if s.tick(i) {
+			return
+		}
 		t := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "export "))
 		k, _, found := strings.Cut(t, "=")
 		k = strings.TrimSpace(k)
@@ -602,15 +793,18 @@ func (s *scanner) hints(path string) {
 		return
 	}
 	l := strings.ToLower(string(b))
-	for _, h := range []struct {
-		needle string
-		sig    sig
-	}{
-		{"figma.com", sFigma}, {"linear.app", sLinear}, {"atlassian.net", sJira}, {"jira", sJira},
-	} {
-		if strings.Contains(l, h.needle) {
-			s.add(h.sig, path, h.needle)
+	for _, needle := range []string{"figma.com"} {
+		if strings.Contains(l, needle) {
+			s.add(sFigma, path, needle)
 		}
+	}
+	if strings.Contains(l, "linear.app") {
+		s.add(sLinear, path, "linear.app")
+	}
+	if strings.Contains(l, "atlassian.net") {
+		s.add(sJira, path, "atlassian.net")
+	} else if m := jiraWordRe.FindString(l); m != "" {
+		s.add(sJira, path, m)
 	}
 }
 
@@ -622,15 +816,34 @@ func (s *scanner) readGitConfig() {
 		return
 	}
 	for _, m := range gitURLRe.FindAllStringSubmatch(string(b), -1) {
-		u := strings.ToLower(m[1])
-		for _, host := range []string{"github.com", "gitlab.com", "bitbucket.org"} {
-			if !strings.Contains(u, host) {
-				continue
+		host := remoteHost(m[1])
+		for _, h := range []string{"github.com", "gitlab.com", "bitbucket.org"} {
+			if host == h {
+				name := strings.Split(h, ".")[0]
+				s.p.VCSHost = name
+				s.add(sig{catService, "", name}, ".git/config", "remote origin: "+h)
+				return
 			}
-			name := strings.Split(host, ".")[0]
-			s.p.VCSHost = name
-			s.add(sig{catService, "", name}, ".git/config", "remote origin: "+host)
-			return
 		}
 	}
+}
+
+// remoteHost extracts the lowercase host from a URL or scp-style remote.
+func remoteHost(raw string) string {
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		return strings.ToLower(u.Hostname())
+	}
+	// scp-style: [user@]host:path
+	if i := strings.LastIndex(raw, "@"); i >= 0 {
+		raw = raw[i+1:]
+	}
+	host, _, ok := strings.Cut(raw, ":")
+	if !ok {
+		return ""
+	}
+	return strings.ToLower(host)
 }
