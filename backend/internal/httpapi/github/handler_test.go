@@ -14,7 +14,7 @@ import (
 
 const fakeGH = `#!/bin/sh
 case "$1 $2" in
-"api user") [ -f "$FAKE_GH_LOGGED_OUT" ] && { echo "not logged in" >&2; exit 1; }; echo octo ;;
+"api user") [ -f "$HOME/logged-out" ] && { echo "not logged in" >&2; exit 1; }; echo octo ;;
 "api --paginate") echo '[{"id":1,"full_name":"octo/alpha","default_branch":"main","private":true,"html_url":"https://github.com/octo/alpha"}]'
   echo '[{"id":2,"full_name":"octo/beta","default_branch":"dev","archived":true,"html_url":"https://github.com/octo/beta"}]' ;;
 "repo clone") git init -q "$4" && git -C "$4" remote add origin "https://github.com/$3.git" ;;
@@ -29,13 +29,16 @@ func setup(t *testing.T) (*Handler, string) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
-	t.Setenv("FAKE_GH_LOGGED_OUT", filepath.Join(home, "logged-out"))
 	return NewHandler(githubcore.NewService()), home
 }
 
 func call(fn http.HandlerFunc, method, target, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	fn(rec, httptest.NewRequest(method, target, strings.NewReader(body)))
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	fn(rec, req)
 	return rec
 }
 

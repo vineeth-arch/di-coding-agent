@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,22 +37,12 @@ type Repo struct {
 	HTMLURL       string `json:"html_url"`
 }
 
-type Service struct{}
+type Service struct{ locks sync.Map }
 
-func NewService() *Service { return &Service{} }
+func NewService() *Service { return new(Service) }
 
 func gh(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	switch {
-	case errors.Is(err, exec.ErrNotFound):
-		return nil, ErrNotInstalled
-	case err != nil:
-		return nil, fmt.Errorf("gh %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return out, nil
+	return run(ctx, "", "gh", args...)
 }
 
 // Login returns the signed-in GitHub login, or ErrNotInstalled / ErrNotLoggedIn.
