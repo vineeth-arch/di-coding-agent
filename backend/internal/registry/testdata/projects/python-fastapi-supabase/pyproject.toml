@@ -1,0 +1,6 @@
+[project]
+name = "api"
+dependencies = [
+  "fastapi[standard]>=0.110",
+  "uvicorn",
+]
