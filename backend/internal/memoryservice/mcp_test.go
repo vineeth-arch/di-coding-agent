@@ -190,6 +190,23 @@ func TestRecordDecisionSupersedesExisting(t *testing.T) {
 	}
 }
 
+func TestRecordDecisionCannotSupersedeApproved(t *testing.T) {
+	tools := decisionToolsFixture(t, map[string]string{"s1": "prj_a"})
+	ctx := context.Background()
+	_, first, _ := tools.Record(ctx, decisionReq("s1"), RecordDecisionInput{Title: "user call"})
+	if _, err := tools.service.decisions.Approve(ctx, "prj_a", first.Decision.ID, "user"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := tools.Record(ctx, decisionReq("s1"), RecordDecisionInput{Title: "override", SupersedesID: first.Decision.ID})
+	if err == nil || !strings.Contains(err.Error(), "approved decisions can only be superseded by the user") {
+		t.Fatalf("err = %v", err)
+	}
+	_, all, _ := tools.List(ctx, decisionReq("s1"), ListDecisionsInput{})
+	if len(all.Decisions) != 1 || all.Decisions[0].Status != DecisionApproved {
+		t.Fatalf("nothing may be written: %#v", all)
+	}
+}
+
 func TestDecisionToolsRequireProject(t *testing.T) {
 	tools := decisionToolsFixture(t, map[string]string{"s1": "prj_a"})
 	ctx := context.Background()

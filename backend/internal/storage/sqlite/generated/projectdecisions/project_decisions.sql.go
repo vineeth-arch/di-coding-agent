@@ -157,17 +157,24 @@ func (q *Queries) ListDecisions(ctx context.Context, arg ListDecisionsParams) ([
 const supersedeDecision = `-- name: SupersedeDecision :execrows
 UPDATE project_decisions
 SET status = 'superseded', updated_at_ms = ?1
-WHERE id = ?2 AND project_id = ?3 AND status <> 'superseded'
+WHERE id = ?2 AND project_id = ?3
+  AND (status = 'proposed' OR (status = 'approved' AND ?4 = 1))
 `
 
 type SupersedeDecisionParams struct {
-	UpdatedAtMs int64  `json:"updated_at_ms"`
-	ID          string `json:"id"`
-	ProjectID   string `json:"project_id"`
+	UpdatedAtMs   int64       `json:"updated_at_ms"`
+	ID            string      `json:"id"`
+	ProjectID     string      `json:"project_id"`
+	AllowApproved interface{} `json:"allow_approved"`
 }
 
 func (q *Queries) SupersedeDecision(ctx context.Context, arg SupersedeDecisionParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, supersedeDecision, arg.UpdatedAtMs, arg.ID, arg.ProjectID)
+	result, err := q.db.ExecContext(ctx, supersedeDecision,
+		arg.UpdatedAtMs,
+		arg.ID,
+		arg.ProjectID,
+		arg.AllowApproved,
+	)
 	if err != nil {
 		return 0, err
 	}

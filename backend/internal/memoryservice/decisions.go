@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gluonfield/jaz/backend/internal/storage/sqlite/generated/projectdecisions"
 )
@@ -21,12 +22,18 @@ const (
 
 	defaultDecisionLimit = 20
 	maxDecisionLimit     = 100
+
+	maxTitleLen     = 200
+	maxRationaleLen = 8000
+	maxFiles        = 50
+	maxFileLen      = 500
 )
 
 var (
 	ErrInvalidDecision    = errors.New("invalid decision")
 	ErrDecisionNotFound   = errors.New("decision not found")
 	ErrDecisionSuperseded = errors.New("decision is superseded")
+	ErrDecisionApproved   = errors.New("approved decisions can only be superseded by the user")
 )
 
 // Decision is one entry in a project's shared record of what was decided and
@@ -57,20 +64,63 @@ func NewDecisionStore(db *sql.DB) *DecisionStore {
 
 // Record adds a proposed decision. Approval is a separate step.
 func (s *DecisionStore) Record(ctx context.Context, d Decision) (Decision, error) {
+	d.SupersedesID = ""
 	return s.insert(ctx, projectdecisions.New(s.db), d)
 }
 
-func (s *DecisionStore) insert(ctx context.Context, q *projectdecisions.Queries, d Decision) (Decision, error) {
-	d.Title = strings.TrimSpace(d.Title)
+// normalizeDecision trims and validates the caller-supplied fields.
+func normalizeDecision(d Decision) (Decision, error) {
 	d.ProjectID = strings.TrimSpace(d.ProjectID)
-	if d.ProjectID == "" {
+	d.Title = strings.TrimSpace(d.Title)
+	d.Rationale = strings.TrimSpace(d.Rationale)
+	d.ThreadID = strings.TrimSpace(d.ThreadID)
+	d.SupersedesID = strings.TrimSpace(d.SupersedesID)
+	switch {
+	case d.ProjectID == "":
 		return Decision{}, fmt.Errorf("%w: project is required", ErrInvalidDecision)
-	}
-	if d.Title == "" {
+	case d.Title == "":
 		return Decision{}, fmt.Errorf("%w: title is required", ErrInvalidDecision)
+	case utf8.RuneCountInString(d.Title) > maxTitleLen:
+		return Decision{}, fmt.Errorf("%w: title is longer than %d characters", ErrInvalidDecision, maxTitleLen)
+	case utf8.RuneCountInString(d.Rationale) > maxRationaleLen:
+		return Decision{}, fmt.Errorf("%w: rationale is longer than %d characters", ErrInvalidDecision, maxRationaleLen)
 	}
-	if d.Files == nil {
-		d.Files = []string{}
+	files := make([]string, 0, len(d.Files))
+	for _, f := range d.Files {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if utf8.RuneCountInString(f) > maxFileLen {
+			return Decision{}, fmt.Errorf("%w: file path is longer than %d characters", ErrInvalidDecision, maxFileLen)
+		}
+		if strings.HasPrefix(f, "/") || strings.HasPrefix(f, `\`) || (len(f) >= 2 && f[1] == ':') {
+			return Decision{}, fmt.Errorf("%w: file %q must be project-relative, not absolute", ErrInvalidDecision, f)
+		}
+		for _, seg := range strings.FieldsFunc(f, func(r rune) bool { return r == '/' || r == '\\' }) {
+			if seg == ".." {
+				return Decision{}, fmt.Errorf("%w: file %q must not contain '..'", ErrInvalidDecision, f)
+			}
+		}
+		files = append(files, f)
+	}
+	if len(files) > maxFiles {
+		return Decision{}, fmt.Errorf("%w: more than %d files", ErrInvalidDecision, maxFiles)
+	}
+	d.Files = files
+	return d, nil
+}
+
+// SupersedeOpts controls Supersede. Agents must leave AllowApproved false so
+// they cannot demote a decision the user approved.
+type SupersedeOpts struct {
+	AllowApproved bool
+}
+
+func (s *DecisionStore) insert(ctx context.Context, q *projectdecisions.Queries, d Decision) (Decision, error) {
+	d, err := normalizeDecision(d)
+	if err != nil {
+		return Decision{}, err
 	}
 	files, err := json.Marshal(d.Files)
 	if err != nil {
@@ -94,7 +144,7 @@ func (s *DecisionStore) insert(ctx context.Context, q *projectdecisions.Queries,
 // name). Approving an approved decision is a no-op that keeps the original
 // approver; a superseded decision can never be approved.
 func (s *DecisionStore) Approve(ctx context.Context, projectID, id, approvedBy string) (Decision, error) {
-	approvedBy = strings.TrimSpace(approvedBy)
+	projectID, id, approvedBy = strings.TrimSpace(projectID), strings.TrimSpace(id), strings.TrimSpace(approvedBy)
 	if approvedBy == "" {
 		return Decision{}, fmt.Errorf("%w: approved_by is required", ErrInvalidDecision)
 	}
@@ -117,29 +167,43 @@ func (s *DecisionStore) Approve(ctx context.Context, projectID, id, approvedBy s
 
 // Supersede marks decision oldID superseded and records next, which points back
 // at it, as a new proposed decision in the same project. Both writes happen in
-// one transaction.
-func (s *DecisionStore) Supersede(ctx context.Context, projectID, oldID string, next Decision) (Decision, error) {
+// one transaction, and the update runs first so a concurrent loser gets a typed
+// error. Approved decisions are only superseded when opts.AllowApproved is set.
+func (s *DecisionStore) Supersede(ctx context.Context, projectID, oldID string, next Decision, opts SupersedeOpts) (Decision, error) {
+	projectID, oldID = strings.TrimSpace(projectID), strings.TrimSpace(oldID)
+	next.ProjectID, next.SupersedesID = projectID, oldID
+	next, err := normalizeDecision(next)
+	if err != nil {
+		return Decision{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Decision{}, err
 	}
 	defer tx.Rollback()
 	q := projectdecisions.New(tx)
-	old, err := s.get(ctx, q, projectID, oldID)
+	allow := int64(0)
+	if opts.AllowApproved {
+		allow = 1
+	}
+	n, err := q.SupersedeDecision(ctx, projectdecisions.SupersedeDecisionParams{
+		UpdatedAtMs: s.now().UnixMilli(), AllowApproved: allow, ID: oldID, ProjectID: projectID,
+	})
 	if err != nil {
 		return Decision{}, err
 	}
-	if old.Status == DecisionSuperseded {
-		return Decision{}, fmt.Errorf("%w: %s", ErrDecisionSuperseded, oldID)
+	if n != 1 {
+		old, err := s.get(ctx, q, projectID, oldID)
+		if err != nil {
+			return Decision{}, err
+		}
+		if old.Status == DecisionSuperseded {
+			return Decision{}, fmt.Errorf("%w: %s", ErrDecisionSuperseded, oldID)
+		}
+		return Decision{}, fmt.Errorf("%w: %s", ErrDecisionApproved, oldID)
 	}
-	next.ProjectID, next.SupersedesID = projectID, oldID
 	created, err := s.insert(ctx, q, next)
 	if err != nil {
-		return Decision{}, err
-	}
-	if _, err := q.SupersedeDecision(ctx, projectdecisions.SupersedeDecisionParams{
-		UpdatedAtMs: created.UpdatedAt.UnixMilli(), ID: oldID, ProjectID: projectID,
-	}); err != nil {
 		return Decision{}, err
 	}
 	return created, tx.Commit()
@@ -148,6 +212,7 @@ func (s *DecisionStore) Supersede(ctx context.Context, projectID, oldID string, 
 // List returns a project's decisions, newest first. status filters to one
 // status when set; limit defaults to 20 and is capped at 100.
 func (s *DecisionStore) List(ctx context.Context, projectID, status string, limit int) ([]Decision, error) {
+	projectID, status = strings.TrimSpace(projectID), strings.TrimSpace(status)
 	if !validDecisionStatus(status, true) {
 		return nil, fmt.Errorf("%w: status must be proposed, approved or superseded", ErrInvalidDecision)
 	}
@@ -162,12 +227,17 @@ func (s *DecisionStore) List(ctx context.Context, projectID, status string, limi
 	}
 	out := make([]Decision, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, decisionFromRow(row))
+		d, err := decisionFromRow(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
 	}
 	return out, nil
 }
 
 func (s *DecisionStore) get(ctx context.Context, q *projectdecisions.Queries, projectID, id string) (Decision, error) {
+	projectID, id = strings.TrimSpace(projectID), strings.TrimSpace(id)
 	row, err := q.GetDecision(ctx, projectdecisions.GetDecisionParams{ID: id, ProjectID: projectID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Decision{}, fmt.Errorf("%w: %s", ErrDecisionNotFound, id)
@@ -175,17 +245,19 @@ func (s *DecisionStore) get(ctx context.Context, q *projectdecisions.Queries, pr
 	if err != nil {
 		return Decision{}, err
 	}
-	return decisionFromRow(row), nil
+	return decisionFromRow(row)
 }
 
-func decisionFromRow(row projectdecisions.ProjectDecision) Decision {
+func decisionFromRow(row projectdecisions.ProjectDecision) (Decision, error) {
 	files := []string{}
-	_ = json.Unmarshal([]byte(row.Files), &files)
+	if err := json.Unmarshal([]byte(row.Files), &files); err != nil {
+		return Decision{}, fmt.Errorf("decision %s has invalid files: %w", row.ID, err)
+	}
 	return Decision{
 		ID: row.ID, ProjectID: row.ProjectID, Title: row.Title, Rationale: row.Rationale, Status: row.Status,
 		ApprovedBy: row.ApprovedBy.String, Files: files, ThreadID: row.ThreadID.String, SupersedesID: row.SupersedesID.String,
 		CreatedAt: time.UnixMilli(row.CreatedAtMs).UTC(), UpdatedAt: time.UnixMilli(row.UpdatedAtMs).UTC(),
-	}
+	}, nil
 }
 
 func validDecisionStatus(status string, allowEmpty bool) bool {

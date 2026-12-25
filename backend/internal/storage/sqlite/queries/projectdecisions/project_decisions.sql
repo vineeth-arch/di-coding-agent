@@ -18,7 +18,8 @@ WHERE id = sqlc.arg(id) AND project_id = sqlc.arg(project_id) AND status = 'prop
 -- name: SupersedeDecision :execrows
 UPDATE project_decisions
 SET status = 'superseded', updated_at_ms = sqlc.arg(updated_at_ms)
-WHERE id = sqlc.arg(id) AND project_id = sqlc.arg(project_id) AND status <> 'superseded';
+WHERE id = sqlc.arg(id) AND project_id = sqlc.arg(project_id)
+  AND (status = 'proposed' OR (status = 'approved' AND sqlc.arg(allow_approved) = 1));
 
 -- name: ListDecisions :many
 SELECT * FROM project_decisions

@@ -83,7 +83,7 @@ func (t decisionTools) Record(ctx context.Context, req *mcp.CallToolRequest, in 
 	next := Decision{ProjectID: projectID, Title: in.Title, Rationale: in.Rationale, Files: in.Files, ThreadID: sessionID}
 	var d Decision
 	if id := strings.TrimSpace(in.SupersedesID); id != "" {
-		d, err = t.service.decisions.Supersede(ctx, projectID, id, next)
+		d, err = t.service.decisions.Supersede(ctx, projectID, id, next, SupersedeOpts{})
 	} else {
 		d, err = t.service.decisions.Record(ctx, next)
 	}

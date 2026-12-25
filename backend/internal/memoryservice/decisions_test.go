@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,7 +102,7 @@ func TestDecisionSupersede(t *testing.T) {
 	if _, err := store.Approve(ctx, "prj_a", old.ID, "user"); err != nil {
 		t.Fatal(err)
 	}
-	next, err := store.Supersede(ctx, "prj_a", old.ID, Decision{Title: "new", Rationale: "better"})
+	next, err := store.Supersede(ctx, "prj_a", old.ID, Decision{Title: "new", Rationale: "better"}, SupersedeOpts{AllowApproved: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,10 +116,10 @@ func TestDecisionSupersede(t *testing.T) {
 	if _, err := store.Approve(ctx, "prj_a", old.ID, "user"); !errors.Is(err, ErrDecisionSuperseded) {
 		t.Fatalf("approving superseded err = %v", err)
 	}
-	if _, err := store.Supersede(ctx, "prj_a", old.ID, Decision{Title: "again"}); !errors.Is(err, ErrDecisionSuperseded) {
+	if _, err := store.Supersede(ctx, "prj_a", old.ID, Decision{Title: "again"}, SupersedeOpts{AllowApproved: true}); !errors.Is(err, ErrDecisionSuperseded) {
 		t.Fatalf("double supersede err = %v", err)
 	}
-	if _, err := store.Supersede(ctx, "prj_b", next.ID, Decision{Title: "x"}); !errors.Is(err, ErrDecisionNotFound) {
+	if _, err := store.Supersede(ctx, "prj_b", next.ID, Decision{Title: "x"}, SupersedeOpts{}); !errors.Is(err, ErrDecisionNotFound) {
 		t.Fatalf("cross-project supersede err = %v", err)
 	}
 	all, _ := store.List(ctx, "prj_a", "", 0)
@@ -162,5 +163,94 @@ func TestDecisionListFiltering(t *testing.T) {
 	none, err := store.List(ctx, "prj_empty", "", 0)
 	if err != nil || none == nil || len(none) != 0 {
 		t.Fatalf("empty = %#v, %v", none, err)
+	}
+}
+
+func TestDecisionSupersedeApprovedNeedsOptIn(t *testing.T) {
+	store := newTestDecisionStore(t)
+	ctx := context.Background()
+	d, _ := store.Record(ctx, Decision{ProjectID: "prj_a", Title: "keep"})
+	if _, err := store.Approve(ctx, "prj_a", d.ID, "user"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Supersede(ctx, "prj_a", d.ID, Decision{Title: "n"}, SupersedeOpts{}); !errors.Is(err, ErrDecisionApproved) {
+		t.Fatalf("err = %v", err)
+	}
+	all, _ := store.List(ctx, "prj_a", "", 0)
+	if len(all) != 1 || all[0].Status != DecisionApproved {
+		t.Fatalf("nothing may change: %#v", all)
+	}
+	if _, err := store.Supersede(ctx, "prj_a", d.ID, Decision{Title: "n"}, SupersedeOpts{AllowApproved: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDecisionRecordZeroesSupersedesID(t *testing.T) {
+	store := newTestDecisionStore(t)
+	d, err := store.Record(context.Background(), Decision{ProjectID: "prj_a", Title: "t", SupersedesID: "dec_other", Status: DecisionApproved, ApprovedBy: "x"})
+	if err != nil || d.SupersedesID != "" || d.Status != DecisionProposed || d.ApprovedBy != "" {
+		t.Fatalf("d = %#v, %v", d, err)
+	}
+}
+
+func TestDecisionValidation(t *testing.T) {
+	store := newTestDecisionStore(t)
+	ctx := context.Background()
+	long := func(n int) string { return strings.Repeat("a", n) }
+	many := make([]string, 51)
+	for i := range many {
+		many[i] = "f.go"
+	}
+	for name, d := range map[string]Decision{
+		"long title":       {Title: long(201)},
+		"long rationale":   {Title: "t", Rationale: long(8001)},
+		"too many files":   {Title: "t", Files: many},
+		"long file":        {Title: "t", Files: []string{long(501)}},
+		"absolute file":    {Title: "t", Files: []string{"/etc/passwd"}},
+		"dotdot file":      {Title: "t", Files: []string{"a/../../b"}},
+		"dotdot only":      {Title: "t", Files: []string{".."}},
+		"backslash dotdot": {Title: "t", Files: []string{`a\..\b`}},
+	} {
+		d.ProjectID = "prj_a"
+		if _, err := store.Record(ctx, d); !errors.Is(err, ErrInvalidDecision) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+	got, err := store.Record(ctx, Decision{ProjectID: " prj_a ", Title: " t ", Rationale: " why ", Files: []string{" a.go ", "", "  ", "dir/b.go"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ProjectID != "prj_a" || got.Title != "t" || got.Rationale != "why" || !reflect.DeepEqual(got.Files, []string{"a.go", "dir/b.go"}) {
+		t.Fatalf("got = %#v", got)
+	}
+	if _, err := store.Record(ctx, Decision{ProjectID: "prj_a", Title: long(200), Rationale: long(8000)}); err != nil {
+		t.Fatalf("boundary values rejected: %v", err)
+	}
+}
+
+func TestDecisionProjectIDTrimmed(t *testing.T) {
+	store := newTestDecisionStore(t)
+	ctx := context.Background()
+	d, _ := store.Record(ctx, Decision{ProjectID: "prj_a", Title: "t"})
+	if _, err := store.Approve(ctx, " prj_a ", d.ID, "user"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if list, err := store.List(ctx, " prj_a ", "", 0); err != nil || len(list) != 1 {
+		t.Fatalf("list = %#v, %v", list, err)
+	}
+	if _, err := store.Supersede(ctx, " prj_a ", d.ID, Decision{Title: "n"}, SupersedeOpts{AllowApproved: true}); err != nil {
+		t.Fatalf("supersede: %v", err)
+	}
+}
+
+func TestDecisionFromRowSurfacesBadFiles(t *testing.T) {
+	store := newTestDecisionStore(t)
+	ctx := context.Background()
+	d, _ := store.Record(ctx, Decision{ProjectID: "prj_a", Title: "t"})
+	if _, err := store.db.Exec(`UPDATE project_decisions SET files = 'not json' WHERE id = ?`, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.List(ctx, "prj_a", "", 0); err == nil {
+		t.Fatal("corrupt files column was ignored")
 	}
 }
