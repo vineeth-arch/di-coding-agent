@@ -98,7 +98,11 @@ const cloudConfig = readNodeCloudConfig(process.env)
 const connectionSession = createConnectionSession({
   rendererPath,
   localEnabled: cloudConfig.localEnabled,
-  startLocal: startLocalBackend,
+  startLocal: () =>
+    startLocalBackend().then((result) => {
+      if (result.ok) updates.markBackendHealthy()
+      return result
+    }),
   stopConsumers: () => notifications.stop(),
 })
 
@@ -241,7 +245,14 @@ function createWindow(showOnReady = true): void {
   connectionSession.attach(win, true)
   assistant.attach(win)
   attachVoiceOverlay(win)
-  attachWindowLifecycle(win, { label: 'main', showOnReady, onDidFinishLoad: () => updates.sendStatusTo(win) })
+  attachWindowLifecycle(win, {
+    label: 'main',
+    showOnReady,
+    onDidFinishLoad: () => {
+      updates.sendStatusTo(win)
+      updates.markWindowLoaded()
+    },
+  })
   attachBrowserNavigationCommands(win)
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null

@@ -211,6 +211,21 @@ if (process.env.JAZ_UPDATER_TEST_CHILD === '1') {
     powerMonitor.emit('resume')
     expect(checks).toBe(beforeChecks + 2)
   })
+
+  test('the previous bundle is only released once the window loaded and the backend answered', () => {
+    let confirmed = 0
+    autoUpdater.confirmHealthy = () => {
+      confirmed += 1
+      return Promise.resolve()
+    }
+    const controller = createUpdateController(() => null)
+    controller.markWindowLoaded()
+    expect(confirmed).toBe(0)
+    controller.markBackendHealthy()
+    expect(confirmed).toBe(1)
+    controller.markBackendHealthy()
+    expect(confirmed).toBe(1)
+  })
 } else {
   test('desktop updater scheduling in an isolated Electron fixture', () => {
     const result = spawnSync(process.execPath, ['test', fileURLToPath(import.meta.url)], {

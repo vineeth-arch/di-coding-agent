@@ -5,9 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const appCalls = { relaunch: 0, exit: 0 }
+const mockApp = { isPackaged: false }
 let mockExePath = join(tmpdir(), 'dia-nonexistent', 'Design Insaeit Agent.app', 'Contents', 'MacOS', 'Design Insaeit Agent')
 mock.module('electron', () => ({
   app: {
+    get isPackaged() {
+      return mockApp.isPackaged
+    },
     getVersion: () => '0.1.5',
     getPath: () => mockExePath,
     relaunch: () => {
@@ -26,8 +30,45 @@ const {
   isNewer,
   finalizePreviousUpdate,
   parseSha256,
+  rollbackScript,
   systemCommands,
 } = await import('./forkUpdater')
+const realRun = systemCommands.run
+const realSpawn = systemCommands.spawn
+
+// Fakes hdiutil/defaults/ditto/xattr/codesign. codesign must be asked for --deep --strict.
+function installFakeSystem({ failCodesign = false } = {}) {
+  const calls = []
+  systemCommands.run = async (cmd, args) => {
+    calls.push([cmd.split('/').pop(), ...args])
+    if (cmd.endsWith('hdiutil') && args[0] === 'attach') {
+      const mount = args[args.indexOf('-mountpoint') + 1]
+      await mkdir(join(mount, 'Design Insaeit Agent.app', 'Contents', 'MacOS'), { recursive: true })
+      await writeFile(join(mount, 'Design Insaeit Agent.app', 'Contents', 'MacOS', 'Design Insaeit Agent'), 'new')
+      await writeFile(join(mount, 'Design Insaeit Agent.app', 'Contents', 'Info.plist'), 'plist')
+    }
+    if (cmd.endsWith('defaults')) return { stdout: 'com.designinsaeit.dicoding\n', stderr: '' }
+    if (cmd.endsWith('ditto')) await cp(args[0], args[1], { recursive: true })
+    if (cmd.endsWith('codesign')) {
+      if (!args.includes('--deep') || !args.includes('--strict')) throw new Error('codesign needs --deep --strict')
+      if (failCodesign) throw new Error('invalid signature')
+    }
+    return { stdout: '', stderr: '' }
+  }
+  const spawned = []
+  systemCommands.spawn = (cmd, args, opts) => {
+    spawned.push({ cmd, args, opts })
+    return { unref() {} }
+  }
+  return {
+    calls,
+    spawned,
+    restore() {
+      systemCommands.run = realRun
+      systemCommands.spawn = realSpawn
+    },
+  }
+}
 
 function waitForEvent(emitter, event, timeoutMs = 2000) {
   return new Promise((resolve, reject) => {
@@ -111,7 +152,7 @@ test('ForkUpdater single-flight guard deduplicates concurrent checkForUpdates ca
 test('ForkUpdater rejects byte-count mismatch and cleans up partial download dir', async () => {
   const originalFetch = globalThis.fetch
   const updater = new ForkUpdater()
-  const dmgName = `Jaz-${process.arch}.dmg`
+  const dmgName = `Design-Insaeit-Agent-0.2.0-${process.arch}.dmg`
   try {
     globalThis.fetch = async (url) => {
       if (String(url).includes('releases/latest')) {
@@ -144,10 +185,11 @@ test('ForkUpdater rejects byte-count mismatch and cleans up partial download dir
 
 test('ForkUpdater verifies SHA-256 checksum and fails on mismatch', async () => {
   const originalFetch = globalThis.fetch
-  const dmgName = `Jaz-${process.arch}.dmg`
+  const dmgName = `Design-Insaeit-Agent-0.2.0-${process.arch}.dmg`
   const payload = new Uint8Array([10, 20, 30, 40, 50])
   const validHash = createHash('sha256').update(payload).digest('hex')
   const wrongHash = '0'.repeat(64)
+  let fake
 
   try {
     // Mismatch case
@@ -174,6 +216,7 @@ test('ForkUpdater verifies SHA-256 checksum and fails on mismatch', async () => 
     expect((await badErr).message).toContain('checksum mismatch')
 
     // Valid checksum case
+    fake = installFakeSystem()
     const goodUpdater = new ForkUpdater()
     globalThis.fetch = async (url) => {
       const s = String(url)
@@ -201,6 +244,7 @@ test('ForkUpdater verifies SHA-256 checksum and fails on mismatch', async () => 
     expect(dmgStat.size).toBe(payload.length)
     await cleanupStaleTempDirs()
   } finally {
+    fake?.restore()
     globalThis.fetch = originalFetch
   }
 })
@@ -278,12 +322,15 @@ const goodRelease = (extra = {}) => ({
   ...extra,
 })
 
-async function withFake(opts, fn) {
+async function withFake(opts, fn, sys = {}) {
   const fake = fakeGithub(opts)
+  const system = installFakeSystem(sys)
+  fake.system = system
   process.env.DI_UPDATE_RELEASES_URL = fake.url
   try {
     await fn(fake)
   } finally {
+    system.restore()
     delete process.env.DI_UPDATE_RELEASES_URL
     fake.server.stop(true)
     await cleanupStaleTempDirs()
@@ -376,26 +423,14 @@ test('e2e: newer release without an arm64 DMG reports an error, network failure 
   }
 })
 
-async function makeInstall() {
+async function makeTarget() {
   const root = await mkdtemp(join(tmpdir(), 'dia-e2e-install-'))
   const target = join(root, 'Design Insaeit Agent.app')
   await mkdir(join(target, 'Contents', 'MacOS'), { recursive: true })
   await writeFile(join(target, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'old')
+  await writeFile(join(target, 'Contents', 'Info.plist'), 'plist')
   mockExePath = join(target, 'Contents', 'MacOS', 'Design Insaeit Agent')
-  const calls = []
-  systemCommands.run = async (cmd, args) => {
-    calls.push([cmd.split('/').pop(), ...args])
-    if (cmd.endsWith('hdiutil') && args[0] === 'attach') {
-      const mount = args[args.indexOf('-mountpoint') + 1]
-      await mkdir(join(mount, 'Design Insaeit Agent.app', 'Contents', 'MacOS'), { recursive: true })
-      await writeFile(join(mount, 'Design Insaeit Agent.app', 'Contents', 'MacOS', 'Design Insaeit Agent'), 'new')
-    }
-    if (cmd.endsWith('defaults')) return { stdout: 'com.designinsaeit.dicoding\n', stderr: '' }
-    if (cmd.endsWith('ditto')) await cp(args[0], args[1], { recursive: true })
-    if (cmd.endsWith('codesign') && systemCommands.failCodesign) throw new Error('invalid signature')
-    return { stdout: '', stderr: '' }
-  }
-  return { root, target, calls }
+  return { root, target }
 }
 
 async function downloadedUpdater() {
@@ -406,19 +441,85 @@ async function downloadedUpdater() {
   return updater
 }
 
-test('e2e: install swaps the bundle, strips quarantine, keeps a backup until the new version runs, then relaunches', async () => {
-  const { root, target, calls } = await makeInstall()
+test('e2e: download verifies the bundle, install swaps it, quarantine is stripped, backup stays until healthy', async () => {
+  const { root, target } = await makeTarget()
   appCalls.relaunch = 0
   try {
-    await withFake({ release: goodRelease(), sums: `${dmgHash}  ${DMG}\n` }, async () => {
+    await withFake({ release: goodRelease(), sums: `${dmgHash}  ${DMG}\n` }, async (fake) => {
       const updater = await downloadedUpdater()
+      // verification already happened at download time, before anything touches the app
+      const calls = fake.system.calls
+      expect(calls.some((c) => c[0] === 'xattr' && c.includes('com.apple.quarantine'))).toBe(true)
+      expect(calls.some((c) => c[0] === 'codesign' && c.includes('--deep') && c.includes('--strict'))).toBe(true)
+      expect(await readFile(join(target, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('old')
+
       await updater.install()
+      expect(await readFile(join(target, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('new')
+      expect(await readFile(join(`${target}.old`, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('old')
+      expect((await stat(join(`${target}.old`, '.pending'))).isFile()).toBe(true)
+      expect(appCalls.relaunch).toBe(1)
+
+      // a detached watchdog is armed with the quoted rollback script
+      expect(fake.system.spawned).toHaveLength(1)
+      const { cmd, args, opts } = fake.system.spawned[0]
+      expect(cmd).toBe('/bin/sh')
+      expect(args[0]).toBe('-c')
+      expect(args[1]).toBe(rollbackScript(target))
+      expect(opts).toMatchObject({ detached: true, stdio: 'ignore' })
+
+      // the backup (and so the rollback) is only released by the healthy signal
+      await stat(`${target}.old`)
+      await updater.confirmHealthy()
+      await expect(stat(`${target}.old`)).rejects.toThrow()
     })
-    expect(await readFile(join(target, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('new')
-    expect(await readFile(join(`${target}.old`, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('old')
-    expect(calls.some((c) => c[0] === 'xattr' && c.includes('com.apple.quarantine'))).toBe(true)
-    expect(calls.some((c) => c[0] === 'codesign' && c.includes('--verify'))).toBe(true)
-    expect(appCalls.relaunch).toBe(1)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('e2e: a bundle that fails codesign is refused at download, before any install or backend stop', async () => {
+  const { root, target } = await makeTarget()
+  appCalls.relaunch = 0
+  try {
+    await withFake(
+      { release: goodRelease(), sums: `${dmgHash}  ${DMG}\n` },
+      async () => {
+        const updater = new ForkUpdater()
+        const err = waitForEvent(updater, 'error')
+        await updater.checkForUpdates()
+        expect((await err).message).toContain('invalid signature')
+        expect(updater.dmg).toBeUndefined()
+        await expect(updater.install()).rejects.toThrow('No downloaded update')
+      },
+      { failCodesign: true },
+    )
+    expect(await readFile(join(target, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('old')
+    await expect(stat(`${target}.old`)).rejects.toThrow()
+    expect(appCalls.relaunch).toBe(0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('rollbackScript quotes every path and restores the old bundle only while .pending exists', () => {
+  const script = rollbackScript("/tmp/it's here/Design Insaeit Agent.app")
+  expect(script).toContain(`T='/tmp/it'\\''s here/Design Insaeit Agent.app'`)
+  expect(script).toContain('sleep 90')
+  expect(script).toContain('[ -e "$T.old/.pending" ]')
+  expect(script).toContain('mv "$T" "$T.failed" && mv "$T.old" "$T" && open "$T"')
+})
+
+test('finalizePreviousUpdate never deletes the backup unless the current bundle is intact', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dia-finalize-'))
+  const target = join(root, 'Design Insaeit Agent.app')
+  try {
+    await mkdir(join(`${target}.old`, 'Contents'), { recursive: true })
+    await writeFile(join(`${target}.old`, '.pending'), '')
+    mockExePath = join(target, 'Contents', 'MacOS', 'Design Insaeit Agent')
+    await finalizePreviousUpdate() // target has no Info.plist: the backup is the only bundle
+    await stat(`${target}.old`)
+    await mkdir(join(target, 'Contents'), { recursive: true })
+    await writeFile(join(target, 'Contents', 'Info.plist'), 'plist')
     await finalizePreviousUpdate()
     await expect(stat(`${target}.old`)).rejects.toThrow()
   } finally {
@@ -426,21 +527,36 @@ test('e2e: install swaps the bundle, strips quarantine, keeps a backup until the
   }
 })
 
-test('e2e: a staged bundle that fails signature verification is refused and the old app stays in place', async () => {
-  const { root, target } = await makeInstall()
-  appCalls.relaunch = 0
-  systemCommands.failCodesign = true
-  try {
-    await withFake({ release: goodRelease(), sums: `${dmgHash}  ${DMG}\n` }, async () => {
-      const updater = await downloadedUpdater()
-      await expect(updater.install()).rejects.toThrow('invalid signature')
-    })
-    expect(await readFile(join(target, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('old')
-    await expect(stat(`${target}.update`)).rejects.toThrow()
-    await expect(stat(`${target}.old`)).rejects.toThrow()
-    expect(appCalls.relaunch).toBe(0)
-  } finally {
-    systemCommands.failCodesign = false
-    await rm(root, { recursive: true, force: true })
+test('DI_UPDATE_RELEASES_URL is ignored in a packaged app', async () => {
+  const originalFetch = globalThis.fetch
+  const urls = []
+  globalThis.fetch = async (url) => {
+    urls.push(String(url))
+    return new Response('{}', { status: 404 })
   }
+  process.env.DI_UPDATE_RELEASES_URL = 'http://localhost:1/releases/latest'
+  mockApp.isPackaged = true
+  try {
+    await new ForkUpdater().checkForUpdates()
+    expect(urls).toEqual(['https://api.github.com/repos/vineeth-arch/di-coding-agent/releases/latest'])
+  } finally {
+    mockApp.isPackaged = false
+    delete process.env.DI_UPDATE_RELEASES_URL
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('e2e: only the exact Design-Insaeit-Agent-<version>-<arch>.dmg asset is accepted', async () => {
+  const release = goodRelease({
+    assets: [
+      { name: `Other-9.9.9-${process.arch}.dmg`, size: 1 },
+      { name: 'SHA256SUMS', size: 1 },
+    ],
+  })
+  await withFake({ release, sums: '' }, async () => {
+    const updater = new ForkUpdater()
+    const err = waitForEvent(updater, 'error')
+    await updater.checkForUpdates()
+    expect((await err).message).toContain(DMG)
+  })
 })

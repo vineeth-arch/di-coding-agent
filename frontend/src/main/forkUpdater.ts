@@ -1,9 +1,9 @@
 import { app } from 'electron'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { access, constants, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
+import { access, constants, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
@@ -16,16 +16,20 @@ import { promisify } from 'node:util'
 // downloaded DMG's app bundle is swapped in directly; switch back to electron-updater once builds
 // carry a Developer ID signature.
 const DEFAULT_RELEASES_URL = 'https://api.github.com/repos/vineeth-arch/di-coding-agent/releases/latest'
-// Tests point this at a local fake GitHub API.
-const releasesUrl = () => process.env.DI_UPDATE_RELEASES_URL || DEFAULT_RELEASES_URL
+// Tests point this at a local fake GitHub API (ignored in a packaged app).
+const releasesUrl = () => (app.isPackaged ? undefined : process.env.DI_UPDATE_RELEASES_URL) || DEFAULT_RELEASES_URL
 const BUNDLE_ID = 'com.designinsaeit.dicoding'
 const HEADERS = { 'user-agent': 'Mozilla/5.0 (Macintosh)', accept: 'application/vnd.github+json' }
 const METADATA_TIMEOUT_MS = 15_000
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 const TEMP_PREFIXES = ['dia-update-', 'dia-mount-']
 // Boundary for hdiutil/ditto/xattr/codesign so tests can fake the swap.
-export const systemCommands = { run: promisify(execFile) as (cmd: string, args: string[]) => Promise<{ stdout: string }> }
+export const systemCommands = {
+  run: promisify(execFile) as (cmd: string, args: string[]) => Promise<{ stdout: string }>,
+  spawn: spawn as (cmd: string, args: string[], opts: { detached: boolean; stdio: 'ignore' }) => { unref(): void },
+}
 const run = (cmd: string, args: string[]) => systemCommands.run(cmd, args)
+const ROLLBACK_AFTER_SECONDS = 90
 
 type ReleaseAsset = { name: string; browser_download_url: string; size: number }
 type Release = { tag_name?: string; draft?: boolean; prerelease?: boolean; assets?: ReleaseAsset[] }
@@ -160,11 +164,27 @@ export function isNewer(latest: string, current: string): boolean {
   return false
 }
 
-// A previous install keeps the old bundle as `<app>.old` until the new version has run for a while.
+const shQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
+
+// Run detached by install(): if the new version never marks itself healthy (which deletes `.pending`),
+// put the old bundle back.
+export function rollbackScript(target: string): string {
+  return (
+    `T=${shQuote(target)}; sleep ${ROLLBACK_AFTER_SECONDS}; ` +
+    `if [ -e "$T.old/.pending" ]; then rm -rf "$T.failed"; mv "$T" "$T.failed" && mv "$T.old" "$T" && open "$T"; fi`
+  )
+}
+
+// The new version calls this once its window loaded and the backend answered: drop the backup and cancel
+// the rollback. It refuses to run unless the current bundle is intact, so it can never delete the only app.
 export async function finalizePreviousUpdate(): Promise<void> {
   const target = resolve(dirname(app.getPath('exe')), '..', '..')
   if (!target.endsWith('.app')) return
-  await rm(`${target}.old`, { recursive: true, force: true }).catch(() => {})
+  const intact = await access(join(target, 'Contents', 'Info.plist')).then(
+    () => true,
+    () => false,
+  )
+  if (intact) await rm(`${target}.old`, { recursive: true, force: true }).catch(() => {})
 }
 
 export class ForkUpdater extends EventEmitter {
@@ -172,6 +192,7 @@ export class ForkUpdater extends EventEmitter {
   autoInstallOnAppQuit = false
   autoRunAppAfterInstall = true
   private dmg?: string
+  private staged?: string
   private fetched?: string
   private checking?: Promise<null>
   private downloading?: Promise<void>
@@ -186,7 +207,6 @@ export class ForkUpdater extends EventEmitter {
 
   private async runCheck(): Promise<null> {
     await cleanupStaleTempDirs(this.dmg ? dirname(this.dmg) : undefined)
-    await finalizePreviousUpdate() // the first check runs well after launch, so the new version is up
     if (process.platform !== 'darwin') {
       this.emit('update-not-available')
       return null
@@ -208,9 +228,10 @@ export class ForkUpdater extends EventEmitter {
       return null
     }
     const assets = release.assets ?? []
-    const asset = assets.find((a) => a.name.endsWith(`${process.arch}.dmg`))
+    const dmgName = `Design-Insaeit-Agent-${version}-${process.arch}.dmg`
+    const asset = assets.find((a) => a.name === dmgName)
     if (!asset) {
-      this.emit('error', new Error(`Release ${version} has no ${process.arch} DMG to install.`))
+      this.emit('error', new Error(`Release ${version} has no ${dmgName} to install.`))
       return null
     }
     const checksumAsset =
@@ -292,6 +313,7 @@ export class ForkUpdater extends EventEmitter {
         throw new Error(`Update checksum mismatch: expected ${expected}, got ${actual}`)
       }
       await rename(part, file)
+      this.staged = await this.stageVerified(file, dir)
       this.dmg = file
       this.fetched = version
       this.emit('update-downloaded', { version })
@@ -301,46 +323,68 @@ export class ForkUpdater extends EventEmitter {
     }
   }
 
-  quitAndInstall(): void {
-    void this.install().catch((err: unknown) => this.emit('error', err))
-  }
-
-  async install(): Promise<void> {
-    if (!this.dmg) throw new Error('No downloaded update')
-    const target = resolve(dirname(app.getPath('exe')), '..', '..') // …/Design Insaeit Agent.app
-    await assertInstallTargetWritable(target)
+  // Mount the DMG, check bundle id, strip quarantine and verify the signature, leaving a verified copy
+  // in the update dir. Nothing touches the installed app or the backend until this has passed.
+  private async stageVerified(file: string, dir: string): Promise<string> {
     const mount = await mkdtemp(join(tmpdir(), 'dia-mount-'))
-    const staged = `${target}.update`
-    const old = `${target}.old`
     try {
-      await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, this.dmg])
+      await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, file])
       const name = (await readdir(mount)).find((n) => n.endsWith('.app'))
       if (!name) throw new Error('Update image contains no app')
       const source = join(mount, name)
       const { stdout } = await run('/usr/bin/defaults', ['read', join(source, 'Contents', 'Info'), 'CFBundleIdentifier'])
       if (stdout.trim() !== BUNDLE_ID) throw new Error(`Update is not ${BUNDLE_ID}`)
-      await rm(staged, { recursive: true, force: true })
-      await rm(old, { recursive: true, force: true })
+      await mkdir(join(dir, 'staged'))
+      const staged = join(dir, 'staged', name)
       await run('/usr/bin/ditto', [source, staged])
       await run('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', staged]).catch(() => {})
-      await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged]) // refuse a corrupt copy
+      await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged])
+      return staged
+    } finally {
+      await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => {})
+      await rm(mount, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+
+  async confirmHealthy(): Promise<void> {
+    await finalizePreviousUpdate()
+  }
+
+  quitAndInstall(): void {
+    void this.install().catch((err: unknown) => this.emit('error', err))
+  }
+
+  async install(): Promise<void> {
+    if (!this.dmg || !this.staged) throw new Error('No downloaded update')
+    const target = resolve(dirname(app.getPath('exe')), '..', '..') // …/Design Insaeit Agent.app
+    await assertInstallTargetWritable(target)
+    const copy = `${target}.update`
+    const old = `${target}.old`
+    try {
+      await rm(copy, { recursive: true, force: true })
+      await rm(old, { recursive: true, force: true })
+      await run('/usr/bin/ditto', [this.staged, copy]) // same volume as the target, so the swap is a rename
       await rename(target, old)
       try {
-        await rename(staged, target)
+        await rename(copy, target)
       } catch (err) {
         await rename(old, target) // keep the running version in place
         throw err
       }
-      // `old` stays as the backup until finalizePreviousUpdate() runs from the new version.
+      // `old` stays as the backup; the watchdog restores it unless the new version calls confirmHealthy().
+      await writeFile(join(old, '.pending'), '').catch(() => {})
+      try {
+        systemCommands.spawn('/bin/sh', ['-c', rollbackScript(target)], { detached: true, stdio: 'ignore' }).unref()
+      } catch {
+        // no watchdog: the backup is still on disk for a manual restore
+      }
       await rm(dirname(this.dmg), { recursive: true, force: true }).catch(() => {})
       this.dmg = undefined
+      this.staged = undefined
       this.fetched = undefined
     } catch (err) {
-      await rm(staged, { recursive: true, force: true }).catch(() => {})
+      await rm(copy, { recursive: true, force: true }).catch(() => {})
       throw err
-    } finally {
-      await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => {})
-      await rm(mount, { recursive: true, force: true }).catch(() => {})
     }
     app.relaunch()
     app.exit(0)

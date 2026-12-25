@@ -19,6 +19,16 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
   let timer: NodeJS.Timeout | null = null
   let status: UpdateStatus = { state: 'idle' }
   let manualCheck = false
+  let windowLoaded = false
+  let backendHealthy = false
+  let confirmed = false
+
+  // After an update the previous bundle is a rollback target; release it only once the new version is usable.
+  function confirmIfHealthy(): void {
+    if (confirmed || !windowLoaded || !backendHealthy) return
+    confirmed = true
+    void autoUpdater.confirmHealthy().catch((err: unknown) => console.error('Jaz update cleanup failed', err))
+  }
 
   function currentVersion(): string | undefined {
     return 'version' in status ? status.version : undefined
@@ -87,6 +97,16 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
   }
 
   return {
+    markWindowLoaded(): void {
+      windowLoaded = true
+      confirmIfHealthy()
+    },
+
+    markBackendHealthy(): void {
+      backendHealthy = true
+      confirmIfHealthy()
+    },
+
     sendStatusTo(win: BrowserWindow): void {
       if (status.state !== 'idle') win.webContents.send('jaz:update-status', status)
     },

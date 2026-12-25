@@ -44,7 +44,17 @@ if ! git rev-parse "${TAG}" >/dev/null 2>&1; then
   run git tag "${TAG}"
 fi
 
-run git push origin main "${TAG}"
+# Push HEAD to main only as a fast-forward (never force); the tag always goes with it.
+run git fetch origin main
+if ! git merge-base --is-ancestor origin/main HEAD; then
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    echo "[dry-run] WARNING: HEAD is not a fast-forward of origin/main; a real run would abort here."
+  else
+    echo "ERROR: HEAD is not a fast-forward of origin/main; rebase or merge first (never forced)." >&2
+    exit 1
+  fi
+fi
+run git push origin HEAD:main "${TAG}"
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "==> gh not installed: tag ${TAG} pushed, but no GitHub Release was created." >&2
@@ -86,12 +96,21 @@ if [[ ! -s "${NOTES_FILE}" ]]; then
   git log -n 10 --pretty=format:"- %s" > "${NOTES_FILE}"
 fi
 
-# CI (release-desktop.yml) may already have opened a draft for this tag. Either way end up published + latest.
-if gh release view "${TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then
+# Publish: upload to an existing release (e.g. an old draft) and make it published + latest, else create it.
+publish_existing() {
   run gh release upload "${TAG}" "${ASSETS[@]}" -R "${GH_REPO}" --clobber
   run gh release edit "${TAG}" -R "${GH_REPO}" --notes-file "${NOTES_FILE}" --draft=false --latest
-else
-  run gh release create "${TAG}" "${ASSETS[@]}" -R "${GH_REPO}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest
+}
+if gh release view "${TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then
+  publish_existing
+elif ! run gh release create "${TAG}" "${ASSETS[@]}" -R "${GH_REPO}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest; then
+  # create can fail after the release was made (for example an asset upload error): finish via upload + edit
+  if gh release view "${TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then
+    publish_existing
+  else
+    echo "ERROR: could not create release ${TAG}" >&2
+    exit 1
+  fi
 fi
 rm -f "${NOTES_FILE}"
 

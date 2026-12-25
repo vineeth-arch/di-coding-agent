@@ -16,9 +16,15 @@ cask "design-insaeit-agent" do
   # Builds are ad-hoc signed (no Apple Developer ID), so drop the quarantine flag Gatekeeper would block on.
   postflight_steps do
     run "/usr/bin/xattr",
-        args:         ["-dr", "com.apple.quarantine", "/Applications/Design Insaeit Agent.app"],
+        args:         ["-dr", "com.apple.quarantine", "Design Insaeit Agent.app"],
+        chdir:        "{{appdir}}",
         must_succeed: false
   end
 
-  zap trash: "~/Library/Application Support/Design Insaeit Agent"
+  zap trash: [
+    "~/Library/Application Support/Design Insaeit Agent",
+    "~/Library/Caches/com.designinsaeit.dicoding",
+    "~/Library/Preferences/com.designinsaeit.dicoding.plist",
+    "~/Library/Saved Application State/com.designinsaeit.dicoding.savedState",
+  ]
 end
