@@ -215,7 +215,11 @@ func (m *Manager) backgroundHandler(server mcpconfig.Server) *oauthHandler {
 	if m.tokens == nil || server.UsesManualAuthorization() || server.Transport == mcpconfig.TransportStdio || server.Transport == mcpconfig.TransportSSE {
 		return nil
 	}
-	return newOAuthHandler(server, m.tokens, http.DefaultClient, &m.oauthGuard)
+	client := http.DefaultClient
+	if p := m.privacy.Load(); p != nil { // token refreshes must not follow redirects off-machine
+		client = &http.Client{CheckRedirect: p.CheckRedirect}
+	}
+	return newOAuthHandler(server, m.tokens, client, &m.oauthGuard)
 }
 
 func (m *Manager) ListMCPServers() ([]mcpconfig.Server, error) {

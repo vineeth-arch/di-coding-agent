@@ -154,7 +154,11 @@ func (m *Manager) recordAuthorizationFailure(id string, status mcpconfig.ServerS
 }
 
 func (m *Manager) runAuthorize(ctx context.Context, server mcpconfig.Server, redirectURL string, fetch codeFetcher, onAuthorized AuthorizationHook) mcpconfig.ServerStatus {
-	handler := newOAuthHandler(server, m.tokens, &http.Client{Timeout: 10 * time.Second}, &m.oauthGuard)
+	oauthClient := &http.Client{Timeout: 10 * time.Second}
+	if p := m.privacy.Load(); p != nil {
+		oauthClient.CheckRedirect = p.CheckRedirect
+	}
+	handler := newOAuthHandler(server, m.tokens, oauthClient, &m.oauthGuard)
 	handler.redirectURL = redirectURL
 	handler.broker = m.broker
 	handler.fetch = fetch
