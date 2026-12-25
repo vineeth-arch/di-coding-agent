@@ -28,11 +28,12 @@ func (s *Service) AddMCPTools(server *mcp.Server) {
 		Description: tool.Description,
 	}, tools.Search)
 	jazmemhttp.AddMCPGetPageTool(server, gatedJazmem{service: s})
+	s.addDecisionTools(server)
 }
 
 func (s *Service) RemoveMCPTools(server *mcp.Server) {
 	if server != nil {
-		server.RemoveTools(PublicSearchToolName)
+		server.RemoveTools(PublicSearchToolName, RecordDecisionToolName, ListDecisionsToolName)
 	}
 	jazmemhttp.RemoveMCPGetPageTool(server)
 }

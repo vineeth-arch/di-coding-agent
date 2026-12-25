@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gluonfield/jaz/backend/internal/mcpsession"
@@ -133,3 +134,123 @@ func (memorySettingsStore) SaveSetting(namespace, key string, value json.RawMess
 func (memorySettingsStore) DeleteSetting(_, _ string) error { return nil }
 
 func (memorySettingsStore) ListSettings(string) ([]storage.Setting, error) { return nil, nil }
+
+type projectResolverFunc func(context.Context, string) (string, error)
+
+func (f projectResolverFunc) ProjectForSession(ctx context.Context, sessionID string) (string, error) {
+	return f(ctx, sessionID)
+}
+
+func decisionToolsFixture(t *testing.T, sessions map[string]string) decisionTools {
+	t.Helper()
+	service := New(nil, memorySettingsStore{}, nil, "")
+	service.SetDecisions(newTestDecisionStore(t), projectResolverFunc(func(_ context.Context, id string) (string, error) {
+		return sessions[id], nil
+	}))
+	return decisionTools{service: service}
+}
+
+func decisionReq(session string) *mcp.CallToolRequest {
+	return &mcp.CallToolRequest{Extra: &mcp.RequestExtra{Header: mcpsession.Header(session)}}
+}
+
+func TestRecordAndListDecisionTools(t *testing.T) {
+	tools := decisionToolsFixture(t, map[string]string{"s1": "prj_a", "s2": "prj_b"})
+	ctx := context.Background()
+	_, rec, err := tools.Record(ctx, decisionReq("s1"), RecordDecisionInput{
+		Title: " Use goose ", Rationale: "already vendored", Files: []string{"a.go"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Decision.Title != "Use goose" || rec.Decision.Status != DecisionProposed || rec.Decision.ProjectID != "prj_a" || rec.Decision.ThreadID != "s1" {
+		t.Fatalf("recorded = %#v", rec.Decision)
+	}
+	_, other, err := tools.List(ctx, decisionReq("s2"), ListDecisionsInput{})
+	if err != nil || len(other.Decisions) != 0 {
+		t.Fatalf("other project saw %#v, %v", other, err)
+	}
+	_, listed, err := tools.List(ctx, decisionReq("s1"), ListDecisionsInput{Status: "proposed"})
+	if err != nil || len(listed.Decisions) != 1 || listed.Decisions[0].ID != rec.Decision.ID {
+		t.Fatalf("listed = %#v, %v", listed, err)
+	}
+}
+
+func TestRecordDecisionSupersedesExisting(t *testing.T) {
+	tools := decisionToolsFixture(t, map[string]string{"s1": "prj_a"})
+	ctx := context.Background()
+	_, first, _ := tools.Record(ctx, decisionReq("s1"), RecordDecisionInput{Title: "old"})
+	_, second, err := tools.Record(ctx, decisionReq("s1"), RecordDecisionInput{Title: "new", SupersedesID: first.Decision.ID})
+	if err != nil || second.Decision.SupersedesID != first.Decision.ID {
+		t.Fatalf("second = %#v, %v", second, err)
+	}
+	_, superseded, _ := tools.List(ctx, decisionReq("s1"), ListDecisionsInput{Status: DecisionSuperseded})
+	if len(superseded.Decisions) != 1 || superseded.Decisions[0].ID != first.Decision.ID {
+		t.Fatalf("superseded = %#v", superseded)
+	}
+}
+
+func TestDecisionToolsRequireProject(t *testing.T) {
+	tools := decisionToolsFixture(t, map[string]string{"s1": "prj_a"})
+	ctx := context.Background()
+	for name, req := range map[string]*mcp.CallToolRequest{
+		"no session":      nil,
+		"unknown session": decisionReq("nope"),
+	} {
+		if _, _, err := tools.Record(ctx, req, RecordDecisionInput{Title: "x"}); err == nil || !strings.Contains(err.Error(), "not in a project") {
+			t.Fatalf("%s record err = %v", name, err)
+		}
+		if _, _, err := tools.List(ctx, req, ListDecisionsInput{}); err == nil || !strings.Contains(err.Error(), "not in a project") {
+			t.Fatalf("%s list err = %v", name, err)
+		}
+	}
+}
+
+func TestDecisionToolsRejectBadInput(t *testing.T) {
+	tools := decisionToolsFixture(t, map[string]string{"s1": "prj_a"})
+	ctx := context.Background()
+	if _, _, err := tools.Record(ctx, decisionReq("s1"), RecordDecisionInput{Title: " "}); err == nil {
+		t.Fatal("blank title accepted")
+	}
+	if _, _, err := tools.Record(ctx, decisionReq("s1"), RecordDecisionInput{Title: "x", SupersedesID: "missing"}); !errors.Is(err, ErrDecisionNotFound) {
+		t.Fatalf("missing supersedes err = %v", err)
+	}
+	if _, _, err := tools.List(ctx, decisionReq("s1"), ListDecisionsInput{Status: "bogus"}); err == nil {
+		t.Fatal("bad status accepted")
+	}
+}
+
+func TestDecisionToolsRegistration(t *testing.T) {
+	names := func(service *Service) map[string]bool {
+		server := mcp.NewServer(&mcp.Implementation{Name: "t", Version: "0"}, nil)
+		service.AddMCPTools(server)
+		ct, st := mcp.NewInMemoryTransports()
+		if _, err := server.Connect(context.Background(), st, nil); err != nil {
+			t.Fatal(err)
+		}
+		client := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "0"}, nil)
+		cs, err := client.Connect(context.Background(), ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cs.Close()
+		res, err := cs.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, tool := range res.Tools {
+			out[tool.Name] = true
+		}
+		return out
+	}
+	bare := New(nil, memorySettingsStore{}, nil, "")
+	if got := names(bare); got["record_decision"] || got["list_decisions"] {
+		t.Fatalf("decision tools registered without a store: %v", got)
+	}
+	wired := New(nil, memorySettingsStore{}, nil, "")
+	wired.SetDecisions(newTestDecisionStore(t), projectResolverFunc(func(context.Context, string) (string, error) { return "", nil }))
+	if got := names(wired); !got["record_decision"] || !got["list_decisions"] {
+		t.Fatalf("decision tools missing: %v", got)
+	}
+}
