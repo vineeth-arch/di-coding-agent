@@ -4,7 +4,11 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  Compass,
   Cpu,
+  FolderKanban,
+  IndianRupee,
+  Lock,
   OctagonX,
   Puzzle,
   RefreshCw,
@@ -15,6 +19,10 @@ import {
 import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { RecoveryPanel } from '@/components/studio/RecoveryPanel'
+import { PrivacyPanel } from '@/components/studio/PrivacyPanel'
+import { SpendPanel } from '@/components/studio/SpendPanel'
+import { DiscoverPanel } from '@/components/studio/DiscoverPanel'
+import { ProjectPanel } from '@/components/studio/ProjectPanel'
 import {
   approveDIProposal,
   collectDIProposal,
@@ -43,7 +51,7 @@ export const Route = createFileRoute('/studio')({
   component: StudioPage,
 })
 
-type StudioTab = 'providers' | 'quota' | 'registry' | 'devstudio' | 'recovery'
+type StudioTab = 'providers' | 'quota' | 'registry' | 'devstudio' | 'recovery' | 'privacy' | 'spend' | 'discover' | 'project'
 
 const ROUTING_MODES = [
   { id: 'manual', label: 'Manual Selection' },
@@ -103,6 +111,10 @@ function StudioPage() {
             { id: 'registry', label: 'Skills & MCP Registry', Icon: Puzzle },
             { id: 'devstudio', label: 'Developer Studio', Icon: Wrench },
             { id: 'recovery', label: 'Recovery & History', Icon: RefreshCw },
+            { id: 'privacy', label: 'Privacy', Icon: Lock },
+            { id: 'spend', label: 'Spend', Icon: IndianRupee },
+            { id: 'discover', label: 'Discover MCP', Icon: Compass },
+            { id: 'project', label: 'Project Tools', Icon: FolderKanban },
           ] as const
         ).map(({ id, label, Icon }) => (
           <Button
@@ -138,6 +150,10 @@ function StudioPage() {
           {tab === 'registry' && <RegistryPanel onNotice={setStatusBanner} />}
           {tab === 'devstudio' && <DevStudioPanel onNotice={setStatusBanner} />}
           {tab === 'recovery' && <RecoveryPanel onNotice={setStatusBanner} />}
+          {tab === 'privacy' && <PrivacyPanel />}
+          {tab === 'spend' && <SpendPanel />}
+          {tab === 'discover' && <DiscoverPanel />}
+          {tab === 'project' && <ProjectPanel />}
         </div>
       </div>
     </div>
