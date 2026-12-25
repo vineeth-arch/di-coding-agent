@@ -52,5 +52,13 @@ codesign --verify --deep --strict "${APP}"
 ELECTRON_RUN_AS_NODE=1 "${APP}/Contents/MacOS/Design Insaeit Agent" -e 'process.exit(0)'
 echo "==> Launch check passed"
 
+# The DMG is what users and the updater install, so verify the app inside it too.
+DMG="$(ls -t "${ROOT_DIR}/frontend/dist/"*.dmg | head -n1)"
+MOUNT="$(mktemp -d)"
+hdiutil attach -nobrowse -readonly -mountpoint "${MOUNT}" "${DMG}" >/dev/null
+trap 'hdiutil detach "${MOUNT}" -force >/dev/null 2>&1 || true; rmdir "${MOUNT}" 2>/dev/null || true' EXIT
+codesign --verify --deep --strict "${MOUNT}/Design Insaeit Agent.app"
+echo "==> DMG signature check passed"
+
 echo "==> Packaged artifacts:"
 ls -lh "${ROOT_DIR}/frontend/dist/"

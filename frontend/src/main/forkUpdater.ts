@@ -15,16 +15,20 @@ import { promisify } from 'node:util'
 // fork's GitHub Releases only (never upstream Jaz). Squirrel.Mac refuses ad-hoc signed apps, so the
 // downloaded DMG's app bundle is swapped in directly; switch back to electron-updater once builds
 // carry a Developer ID signature.
-const RELEASES_URL = 'https://api.github.com/repos/vineeth-arch/di-coding-agent/releases/latest'
+const DEFAULT_RELEASES_URL = 'https://api.github.com/repos/vineeth-arch/di-coding-agent/releases/latest'
+// Tests point this at a local fake GitHub API.
+const releasesUrl = () => process.env.DI_UPDATE_RELEASES_URL || DEFAULT_RELEASES_URL
 const BUNDLE_ID = 'com.designinsaeit.dicoding'
 const HEADERS = { 'user-agent': 'Mozilla/5.0 (Macintosh)', accept: 'application/vnd.github+json' }
 const METADATA_TIMEOUT_MS = 15_000
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 const TEMP_PREFIXES = ['dia-update-', 'dia-mount-']
-const run = promisify(execFile)
+// Boundary for hdiutil/ditto/xattr/codesign so tests can fake the swap.
+export const systemCommands = { run: promisify(execFile) as (cmd: string, args: string[]) => Promise<{ stdout: string }> }
+const run = (cmd: string, args: string[]) => systemCommands.run(cmd, args)
 
 type ReleaseAsset = { name: string; browser_download_url: string; size: number }
-type Release = { tag_name?: string; assets?: ReleaseAsset[] }
+type Release = { tag_name?: string; draft?: boolean; prerelease?: boolean; assets?: ReleaseAsset[] }
 
 export type FetchRetryOptions = {
   timeoutMs?: number
@@ -156,6 +160,13 @@ export function isNewer(latest: string, current: string): boolean {
   return false
 }
 
+// A previous install keeps the old bundle as `<app>.old` until the new version has run for a while.
+export async function finalizePreviousUpdate(): Promise<void> {
+  const target = resolve(dirname(app.getPath('exe')), '..', '..')
+  if (!target.endsWith('.app')) return
+  await rm(`${target}.old`, { recursive: true, force: true }).catch(() => {})
+}
+
 export class ForkUpdater extends EventEmitter {
   autoDownload = true
   autoInstallOnAppQuit = false
@@ -175,22 +186,39 @@ export class ForkUpdater extends EventEmitter {
 
   private async runCheck(): Promise<null> {
     await cleanupStaleTempDirs(this.dmg ? dirname(this.dmg) : undefined)
+    await finalizePreviousUpdate() // the first check runs well after launch, so the new version is up
     if (process.platform !== 'darwin') {
       this.emit('update-not-available')
       return null
     }
-    const res = await fetchWithRetry(RELEASES_URL, { headers: HEADERS }, { timeoutMs: METADATA_TIMEOUT_MS, retries: 2 })
+    const res = await fetchWithRetry(releasesUrl(), { headers: HEADERS }, { timeoutMs: METADATA_TIMEOUT_MS, retries: 2 })
     if (res.status === 404) {
       this.emit('update-not-available') // no releases published yet
       return null
     }
     if (!res.ok) throw new Error(`Update check failed: HTTP ${res.status}`)
-    const release = (await res.json()) as Release
-    const version = (release.tag_name ?? '').replace(/^v/, '')
-    const assets = release.assets ?? []
-    const asset = assets.find((a) => a.name.endsWith(`${process.arch}.dmg`)) ?? assets.find((a) => a.name.endsWith('.dmg'))
-    if (!version || !asset || !isNewer(version, app.getVersion())) {
+    const body = (await res.json()) as Release | Release[]
+    // Drafts and prereleases never count; the list form lets a test API serve several releases.
+    const release = (Array.isArray(body) ? body : [body])
+      .filter((r) => r && !r.draft && !r.prerelease && /^v?\d+\.\d+\.\d+$/.test(r.tag_name ?? ''))
+      .sort((a, b) => (isNewer(a.tag_name!, b.tag_name!) ? -1 : isNewer(b.tag_name!, a.tag_name!) ? 1 : 0))[0]
+    const version = (release?.tag_name ?? '').replace(/^v/, '')
+    if (!release || !isNewer(version, app.getVersion())) {
       this.emit('update-not-available')
+      return null
+    }
+    const assets = release.assets ?? []
+    const asset = assets.find((a) => a.name.endsWith(`${process.arch}.dmg`))
+    if (!asset) {
+      this.emit('error', new Error(`Release ${version} has no ${process.arch} DMG to install.`))
+      return null
+    }
+    const checksumAsset =
+      assets.find((a) => a.name === 'SHA256SUMS') ??
+      assets.find((a) => a.name === 'checksums.txt') ??
+      assets.find((a) => a.name === `${asset.name}.sha256`)
+    if (!checksumAsset) {
+      this.emit('error', new Error(`Release ${version} has no SHA256SUMS; refusing an unverified update.`))
       return null
     }
     this.emit('update-available', { version })
@@ -198,9 +226,7 @@ export class ForkUpdater extends EventEmitter {
       this.emit('update-downloaded', { version })
       return null
     }
-    const checksumAsset =
-      assets.find((a) => a.name === `${asset.name}.sha256`) ?? assets.find((a) => a.name === 'checksums.txt')
-    void this.download(asset.browser_download_url, asset.size, version, asset.name, checksumAsset?.browser_download_url).catch(
+    void this.download(asset.browser_download_url, asset.size, version, asset.name, checksumAsset.browser_download_url).catch(
       (err: unknown) => this.emit('error', err),
     )
     return null
@@ -210,8 +236,8 @@ export class ForkUpdater extends EventEmitter {
     url: string,
     size: number,
     version: string,
-    assetName?: string,
-    checksumUrl?: string,
+    assetName: string,
+    checksumUrl: string,
   ): Promise<void> {
     if (this.downloading) return this.downloading
     this.downloading = this.runDownload(url, size, version, assetName, checksumUrl).finally(() => {
@@ -224,8 +250,8 @@ export class ForkUpdater extends EventEmitter {
     url: string,
     size: number,
     version: string,
-    assetName?: string,
-    checksumUrl?: string,
+    assetName: string,
+    checksumUrl: string,
   ): Promise<void> {
     const res = await fetchWithRetry(
       url,
@@ -253,20 +279,17 @@ export class ForkUpdater extends EventEmitter {
       if (total > 0 && received !== total) {
         throw new Error(`Update download incomplete: received ${received} of ${total} bytes`)
       }
-      if (checksumUrl && assetName) {
-        const csRes = await fetchWithRetry(
-          checksumUrl,
-          { headers: { 'user-agent': HEADERS['user-agent'] } },
-          { timeoutMs: METADATA_TIMEOUT_MS, retries: 2 },
-        )
-        if (!csRes.ok) throw new Error(`Checksum download failed: HTTP ${csRes.status}`)
-        const expected = parseSha256(await csRes.text(), assetName)
-        if (expected) {
-          const actual = await sha256File(part)
-          if (actual !== expected) {
-            throw new Error(`Update checksum mismatch: expected ${expected}, got ${actual}`)
-          }
-        }
+      const csRes = await fetchWithRetry(
+        checksumUrl,
+        { headers: { 'user-agent': HEADERS['user-agent'] } },
+        { timeoutMs: METADATA_TIMEOUT_MS, retries: 2 },
+      )
+      if (!csRes.ok) throw new Error(`SHA256SUMS checksum download failed: HTTP ${csRes.status}`)
+      const expected = parseSha256(await csRes.text(), assetName)
+      if (!expected) throw new Error(`Update has no checksum entry for ${assetName}; refusing it.`)
+      const actual = await sha256File(part)
+      if (actual !== expected) {
+        throw new Error(`Update checksum mismatch: expected ${expected}, got ${actual}`)
       }
       await rename(part, file)
       this.dmg = file
@@ -282,7 +305,7 @@ export class ForkUpdater extends EventEmitter {
     void this.install().catch((err: unknown) => this.emit('error', err))
   }
 
-  private async install(): Promise<void> {
+  async install(): Promise<void> {
     if (!this.dmg) throw new Error('No downloaded update')
     const target = resolve(dirname(app.getPath('exe')), '..', '..') // …/Design Insaeit Agent.app
     await assertInstallTargetWritable(target)
@@ -300,6 +323,7 @@ export class ForkUpdater extends EventEmitter {
       await rm(old, { recursive: true, force: true })
       await run('/usr/bin/ditto', [source, staged])
       await run('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', staged]).catch(() => {})
+      await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged]) // refuse a corrupt copy
       await rename(target, old)
       try {
         await rename(staged, target)
@@ -307,7 +331,7 @@ export class ForkUpdater extends EventEmitter {
         await rename(old, target) // keep the running version in place
         throw err
       }
-      await rm(old, { recursive: true, force: true }).catch(() => {})
+      // `old` stays as the backup until finalizePreviousUpdate() runs from the new version.
       await rm(dirname(this.dmg), { recursive: true, force: true }).catch(() => {})
       this.dmg = undefined
       this.fetched = undefined

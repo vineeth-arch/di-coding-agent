@@ -2,45 +2,124 @@
 set -euo pipefail
 
 # Release script: bumps patch version (+0.0.1), builds macOS .app & DMG,
-# commits version + CHANGELOG.md, tags vX.Y.Z, pushes main + tag, and creates
-# a GitHub Release with notes from CHANGELOG.md (or git log).
+# commits version + CHANGELOG.md, tags vX.Y.Z, pushes main + tag, and publishes a
+# non-draft, latest GitHub Release carrying the DMG, a zip of the .app and SHA256SUMS
+# (the in-app updater and Homebrew both read the release), then bumps the Homebrew cask.
+#
+# --dry-run prints the git/gh/brew commands instead of running them (and skips the build).
+# Any other argument is passed to build-macos.sh (for example --no-bump).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
-./scripts/build-macos.sh "$@"
+DRY_RUN=0
+BUILD_ARGS=()
+for arg in "$@"; do
+  if [[ "${arg}" == "--dry-run" ]]; then DRY_RUN=1; else BUILD_ARGS+=("${arg}"); fi
+done
+
+run() {
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    printf '[dry-run]'; printf ' %q' "$@"; printf '\n'
+  else
+    "$@"
+  fi
+}
+
+TAP_REPO="vineeth-arch/homebrew-tap"
+CASK_FILE="Casks/design-insaeit-agent.rb"
+APP_SLUG="Design-Insaeit-Agent"
+
+run ./scripts/build-macos.sh ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}
 
 VERSION="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("frontend/package.json","utf8")).version)')"
 TAG="v${VERSION}"
 
 if ! git diff --quiet -- frontend/package.json CHANGELOG.md; then
-  git add frontend/package.json CHANGELOG.md
-  git commit -m "release: ${TAG}"
+  run git add frontend/package.json CHANGELOG.md
+  run git commit -m "release: ${TAG}"
 fi
 
 if ! git rev-parse "${TAG}" >/dev/null 2>&1; then
-  git tag "${TAG}"
+  run git tag "${TAG}"
 fi
 
-git push origin main "${TAG}"
+run git push origin main "${TAG}"
 
-if command -v gh >/dev/null 2>&1; then
-  GH_REPO="$(git remote get-url origin | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##')"
-  NOTES_FILE="$(mktemp)"
-  awk -v ver="## ${TAG}" '
-    $0 ~ "^"ver { in_sec=1; next }
-    in_sec && /^## v/ { exit }
-    in_sec { print }
-  ' CHANGELOG.md > "${NOTES_FILE}"
-  if [[ ! -s "${NOTES_FILE}" ]]; then
-    git log -n 10 --pretty=format:"- %s" > "${NOTES_FILE}"
-  fi
-  if gh release view "${TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then
-    gh release edit "${TAG}" -R "${GH_REPO}" --notes-file "${NOTES_FILE}"
+if ! command -v gh >/dev/null 2>&1; then
+  echo "==> gh not installed: tag ${TAG} pushed, but no GitHub Release was created." >&2
+  exit 1
+fi
+
+GH_REPO="$(git remote get-url origin | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##')"
+
+# Release assets use space-free names: GitHub rewrites spaces to dots, which would break SHA256SUMS.
+STAGE="$(mktemp -d)"
+trap 'rm -rf "${STAGE}"' EXIT
+DMG_OUT="${STAGE}/${APP_SLUG}-${VERSION}-arm64.dmg"
+ZIP_OUT="${STAGE}/${APP_SLUG}-${VERSION}-arm64.zip"
+DMG_SRC="$(ls -t frontend/dist/*.dmg 2>/dev/null | head -n1 || true)"
+APP_SRC="frontend/dist/mac-arm64/Design Insaeit Agent.app"
+if [[ "${DRY_RUN}" == "1" && -z "${DMG_SRC}" ]]; then DMG_SRC="frontend/dist/Design Insaeit Agent-${VERSION}-arm64.dmg"; fi
+if [[ "${DRY_RUN}" != "1" && ( -z "${DMG_SRC}" || ! -d "${APP_SRC}" ) ]]; then
+  echo "ERROR: build produced no DMG or .app under frontend/dist" >&2
+  exit 1
+fi
+
+run cp "${DMG_SRC}" "${DMG_OUT}"
+run ditto -c -k --keepParent "${APP_SRC}" "${ZIP_OUT}"
+if [[ "${DRY_RUN}" == "1" ]]; then
+  echo "[dry-run] (cd ${STAGE} && shasum -a 256 ${APP_SLUG}-${VERSION}-arm64.dmg ${APP_SLUG}-${VERSION}-arm64.zip > SHA256SUMS)"
+  echo "[dry-run] cp SHA256SUMS checksums.txt  # same content, read by updaters older than the next release"
+else
+  (cd "${STAGE}" && shasum -a 256 "${APP_SLUG}-${VERSION}-arm64.dmg" "${APP_SLUG}-${VERSION}-arm64.zip" > SHA256SUMS && cp SHA256SUMS checksums.txt)
+fi
+ASSETS=("${DMG_OUT}" "${ZIP_OUT}" "${STAGE}/SHA256SUMS" "${STAGE}/checksums.txt")
+
+NOTES_FILE="$(mktemp)"
+awk -v ver="## ${TAG}" '
+  $0 ~ "^"ver { in_sec=1; next }
+  in_sec && /^## v/ { exit }
+  in_sec { print }
+' CHANGELOG.md > "${NOTES_FILE}"
+if [[ ! -s "${NOTES_FILE}" ]]; then
+  git log -n 10 --pretty=format:"- %s" > "${NOTES_FILE}"
+fi
+
+# CI (release-desktop.yml) may already have opened a draft for this tag. Either way end up published + latest.
+if gh release view "${TAG}" -R "${GH_REPO}" >/dev/null 2>&1; then
+  run gh release upload "${TAG}" "${ASSETS[@]}" -R "${GH_REPO}" --clobber
+  run gh release edit "${TAG}" -R "${GH_REPO}" --notes-file "${NOTES_FILE}" --draft=false --latest
+else
+  run gh release create "${TAG}" "${ASSETS[@]}" -R "${GH_REPO}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest
+fi
+rm -f "${NOTES_FILE}"
+
+[[ "${DRY_RUN}" == "1" ]] && echo "==> (dry-run) nothing was released." || echo "==> Released ${TAG} to GitHub."
+
+# Homebrew cask bump. The tap repo is created by hand once (see packaging/homebrew/README.md); never created here.
+TAP_EXISTS=0
+gh repo view "${TAP_REPO}" >/dev/null 2>&1 && TAP_EXISTS=1
+if [[ "${DRY_RUN}" == "1" ]]; then
+  [[ "${TAP_EXISTS}" == "1" ]] || echo "[dry-run] NOTE: ${TAP_REPO} does not exist yet; a real run would skip the cask bump and print how to create it."
+  echo "[dry-run] gh repo clone ${TAP_REPO} <tmp>; set version \"${VERSION}\" and sha256 <sha256 of ${DMG_OUT##*/}> in ${CASK_FILE}"
+  echo "[dry-run] git -C <tmp> commit -m 'design-insaeit-agent ${VERSION}' && git -C <tmp> push"
+elif [[ "${TAP_EXISTS}" == "1" ]]; then
+  SHA="$(shasum -a 256 "${DMG_OUT}" | awk '{print $1}')"
+  TAP_DIR="$(mktemp -d)"
+  gh repo clone "${TAP_REPO}" "${TAP_DIR}" -- --depth 1
+  mkdir -p "${TAP_DIR}/Casks"
+  cp "packaging/homebrew/${CASK_FILE}" "${TAP_DIR}/${CASK_FILE}"
+  sed -E -i '' -e "s/^( *version )\".*\"/\\1\"${VERSION}\"/" -e "s/^( *sha256 )\".*\"/\\1\"${SHA}\"/" "${TAP_DIR}/${CASK_FILE}"
+  git -C "${TAP_DIR}" add "${CASK_FILE}"
+  if git -C "${TAP_DIR}" diff --cached --quiet; then
+    echo "==> Homebrew cask already at ${VERSION}."
   else
-    gh release create "${TAG}" -R "${GH_REPO}" --title "${TAG}" --notes-file "${NOTES_FILE}"
+    git -C "${TAP_DIR}" commit -m "design-insaeit-agent ${VERSION}"
+    git -C "${TAP_DIR}" push
+    echo "==> Homebrew cask bumped to ${VERSION}."
   fi
-  rm -f "${NOTES_FILE}"
+  rm -rf "${TAP_DIR}"
+else
+  echo "==> Homebrew tap ${TAP_REPO} does not exist; cask not updated. Create it once with: gh repo create ${TAP_REPO} --public (see packaging/homebrew/README.md)."
 fi
-
-echo "==> Released ${TAG} to GitHub."
