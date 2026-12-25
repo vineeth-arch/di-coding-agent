@@ -71,6 +71,7 @@ class FakeWindow extends EventEmitter {
 }
 
 mock.module('electron', () => ({
+  app: { isPackaged: false },
   BrowserWindow: FakeWindow,
   ipcMain,
 }))
