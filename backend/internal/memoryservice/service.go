@@ -44,6 +44,7 @@ type Service struct {
 
 	decisions        *DecisionStore
 	decisionProjects DecisionProjects
+	qaFolders        QAFolders
 
 	mcpOnce sync.Once
 	mcp     http.Handler
@@ -60,6 +61,9 @@ func New(memory *jazmem.Memory, store storage.SettingsStorage, scheduler Schedul
 func (s *Service) SetDecisions(store *DecisionStore, projects DecisionProjects) {
 	s.decisions, s.decisionProjects = store, projects
 }
+
+// SetQA enables the run_qa tool. It also needs SetDecisions for session-to-project lookup.
+func (s *Service) SetQA(folders QAFolders) { s.qaFolders = folders }
 
 func (s *Service) SetSearcher(searcher Searcher) {
 	s.searcher = searcher

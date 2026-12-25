@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gluonfield/jaz/backend/internal/projects"
+	"github.com/gluonfield/jaz/backend/internal/qa"
 )
 
 type fakeFolders map[string]string
@@ -54,16 +55,44 @@ func TestQAHandler(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"go"`) {
 		t.Fatalf("suites: %d %s", rec.Code, rec.Body)
 	}
-	h.running.Store("p1", struct{}{})
+	rel, _ := qa.TryLock("p1")
 	if rec := serve(h, "POST", "/p/p1/run", ""); rec.Code != 409 {
 		t.Fatalf("busy: %d", rec.Code)
 	}
-	h.running.Delete("p1")
+	rel()
 	rec = serve(h, "POST", "/p/p1/run", `{"suites":["go"],"timeout_seconds":120}`)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "TestBad") || !strings.Contains(rec.Body.String(), `"markdown"`) {
 		t.Fatalf("run: %d %.500s", rec.Code, rec.Body)
 	}
-	if _, busy := h.running.Load("p1"); busy {
+	if r2, ok := qa.TryLock("p1"); !ok {
 		t.Fatal("run lock not released")
+	} else {
+		r2()
+	}
+}
+
+func TestDebugPrompt(t *testing.T) {
+	h := &Handler{}
+	do := func(ct, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/x", strings.NewReader(body))
+		if ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		rec := httptest.NewRecorder()
+		h.DebugPrompt(rec, req)
+		return rec
+	}
+	if rec := do("text/plain", `{}`); rec.Code != 415 {
+		t.Fatalf("ct: %d", rec.Code)
+	}
+	if rec := do("application/json", `{bad`); rec.Code != 400 {
+		t.Fatalf("bad: %d", rec.Code)
+	}
+	if rec := do("application/json; charset=utf-8", `{"markdown":"EVIDENCE-X"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "EVIDENCE-X") || !strings.Contains(rec.Body.String(), "run_qa") {
+		t.Fatalf("ok: %d %s", rec.Code, rec.Body)
+	}
+	big := `{"markdown":"` + strings.Repeat("a", 300<<10) + `"}`
+	if rec := do("application/json", big); rec.Code != 413 {
+		t.Fatalf("big: %d", rec.Code)
 	}
 }

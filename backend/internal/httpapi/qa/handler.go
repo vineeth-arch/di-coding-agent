@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/httpapi"
@@ -25,7 +25,6 @@ type ProjectFolders interface {
 // project store, never from the client.
 type Handler struct {
 	Projects ProjectFolders
-	running  sync.Map // project id -> struct{}; one run per project
 }
 
 func (h *Handler) folder(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -80,11 +79,12 @@ func (h *Handler) Run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
-	if _, busy := h.running.LoadOrStore(id, struct{}{}); busy {
+	release, ok := qa.TryLock(id)
+	if !ok {
 		httpapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "qa_run_in_progress"})
 		return
 	}
-	defer h.running.Delete(id)
+	defer release()
 
 	suites, err := qa.Detect(dir)
 	if err != nil {
@@ -122,4 +122,26 @@ func (h *Handler) Run(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
 		"suites": suites, "result": res, "evidence": bundle, "markdown": bundle.Markdown(),
 	})
+}
+
+// DebugPrompt wraps an evidence bundle's markdown in the shared debug-agent
+// prompt so the UI and backend use one source of instructions.
+func (h *Handler) DebugPrompt(w http.ResponseWriter, r *http.Request) {
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		httpapi.WriteJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "content type must be application/json"})
+		return
+	}
+	var body struct {
+		Markdown string `json:"markdown"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			httpapi.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "body too large"})
+			return
+		}
+		httpapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"prompt": qa.DebugPrompt(body.Markdown)})
 }
