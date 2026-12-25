@@ -28,8 +28,8 @@ A nil `*Handler` or nil `Folders` answers 503. A project without a folder answer
 
 ## Contracts
 
-- GET tokens returns `{"tokens":[{name,value,file,line,selector}]}`. `file` is relative to the project folder.
-- PUT tokens body is `{file,name,selector,oldValue,newValue}`. It returns 200 `{"diff":"<unified diff>"}`, 409 when the current value differs from `oldValue`, 404 when the declaration does not exist, and 400 for an invalid value or a path outside the folder. Values are capped at 200 chars and may not contain `; { } \n </ /* */` or `url(javascript:`.
+- GET tokens returns `{"tokens":[{name,value,file,line,selector}],"truncated":bool}` (caps: 50k entries, 5k tokens). `file` is relative to the project folder.
+- PUT tokens body is `{file,name,selector,line,oldValue,newValue}. Content-Type must be application/json (415), unknown fields and trailing data give 400, bodies over 64 KB give 413. `line` must match the token's `line` from GET, otherwise 409`. It returns 200 `{"diff":"<unified diff>"}`, 409 when the current value differs from `oldValue`, 404 when the declaration does not exist, and 400 for an invalid value or a path outside the folder. Values are capped at 200 chars and may not contain `; { } \n </ /* */` or `url(javascript:`.
 - POST inspect body is the element descriptor `{tag,id,classes[],text<=200,dataSource?}`. It returns `{source?:{file,line,column?}, candidates:[{file,line,score,snippet}], truncated?}`. A `dataSource` of `file:line[:col]` (relative or absolute) is validated to resolve inside the folder, and when present no search runs. Otherwise the top 5 candidates come back, searched with a 10s timeout, 2000 files and a 1 MB per-file cap.
 
 ## Capturing the element descriptor in the preview

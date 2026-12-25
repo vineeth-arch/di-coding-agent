@@ -13,19 +13,24 @@ type decl struct {
 // parse walks src once, tracking comments, strings, parentheses and nested
 // blocks, and returns custom properties declared directly inside blocks whose
 // selector looks like a theme root. lineComments enables // comments (SCSS).
+type block struct {
+	sel   string
+	theme bool
+}
+
 func parse(src string, lineComments bool) []decl {
 	var (
 		out      []decl
-		stack    []string // selector of each open block
-		stmt     = -1     // offset of first significant char of the current statement
+		stack    []block
+		stmt     = -1 // offset of first significant char of the current statement
 		stmtLine int
 		line     = 1
 		parens   int
 	)
 	flush := func(end int) {
-		if stmt >= 0 && len(stack) > 0 && themeSelector(stack[len(stack)-1]) {
+		if stmt >= 0 && len(stack) > 0 && stack[len(stack)-1].theme {
 			if d, ok := parseDecl(src, stmt, end, stmtLine); ok {
-				d.selector = stack[len(stack)-1]
+				d.selector = stack[len(stack)-1].sel
 				out = append(out, d)
 			}
 		}
@@ -55,6 +60,26 @@ func parse(src string, lineComments bool) []decl {
 			i-- // let the newline be counted
 			continue
 		case c == ' ' || c == '\t' || c == '\r':
+			continue
+		}
+		if lineComments && c == '#' && i+1 < n && src[i+1] == '{' {
+			// SCSS interpolation, not a block.
+			if stmt < 0 {
+				stmt, stmtLine = i, line
+			}
+			depth := 0
+			for ; i < n; i++ {
+				if src[i] == '\n' {
+					line++
+				}
+				if src[i] == '{' {
+					depth++
+				} else if src[i] == '}' {
+					if depth--; depth == 0 {
+						break
+					}
+				}
+			}
 			continue
 		}
 		if stmt < 0 && c != ';' && c != '{' && c != '}' {
@@ -88,7 +113,7 @@ func parse(src string, lineComments bool) []decl {
 				if stmt >= 0 {
 					sel = normalizeSelector(src[stmt:i])
 				}
-				stack = append(stack, sel)
+				stack = append(stack, block{sel, themeSelector(sel)})
 				stmt = -1
 			}
 		case '}':

@@ -48,7 +48,7 @@ func TestDataSourceRejected(t *testing.T) {
 	outside := t.TempDir()
 	os.WriteFile(filepath.Join(outside, "a.tsx"), []byte("x"), 0o644)
 	os.Symlink(outside, filepath.Join(t.TempDir(), "l"))
-	for _, ds := range []string{"../../etc/passwd:1", filepath.Join(outside, "a.tsx") + ":1", "src/App.tsx", "src/App.tsx:0", "src/App.tsx:x", "src/Nope.tsx:1", "src/App.tsx:1:2:3"} {
+	for _, ds := range []string{"../../etc/passwd:1", filepath.Join(outside, "a.tsx") + ":1", "src/App.tsx", "src/App.tsx:0", "src/App.tsx:x", "src/Nope.tsx:1", "src/App.tsx:1:2:3", "src/App.tsx:+5", "src/App.tsx:-1", "src/App.tsx:10000001", "src/App.tsx:0x5", "node_modules/x/a.html:1", "src/theme.css:1"} {
 		_, err := Locate(context.Background(), dir, Element{DataSource: ds})
 		if err == nil || (!errors.Is(err, ErrOutsideRoot) && !errors.Is(err, ErrInvalid)) {
 			t.Errorf("%q: want rejection, got %v", ds, err)
@@ -117,5 +117,38 @@ func TestContextCancelled(t *testing.T) {
 	}
 	if !r.Truncated {
 		t.Fatal("expected truncated result")
+	}
+}
+
+func TestLimits(t *testing.T) {
+	dir := fixture(t)
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = "c"
+	}
+	for _, el := range []Element{
+		{ID: strings.Repeat("a", 101)}, {Tag: strings.Repeat("a", 33)}, {Classes: many}, {Classes: []string{strings.Repeat("a", 101)}},
+	} {
+		if _, err := Locate(context.Background(), dir, el); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%+v: %v", el, err)
+		}
+	}
+}
+
+func TestLongLinesSkipped(t *testing.T) {
+	dir := t.TempDir()
+	long := "<p id=\"findme\">" + strings.Repeat("x", 11<<10) + "</p>\n<p id=\"findme\">ok</p>\n"
+	os.WriteFile(filepath.Join(dir, "a.html"), []byte(long), 0o644)
+	r, err := Locate(context.Background(), dir, Element{ID: "findme"})
+	if err != nil || len(r.Candidates) != 1 || r.Candidates[0].Line != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestDotDotPrefixedNameAllowed(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "..a.tsx"), []byte("x"), 0o644)
+	if _, err := Locate(context.Background(), dir, Element{DataSource: "..a.tsx:1"}); err != nil {
+		t.Fatal(err)
 	}
 }

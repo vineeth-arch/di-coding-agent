@@ -41,6 +41,7 @@ func setup(t *testing.T) (*Handler, string) {
 
 func do(h http.HandlerFunc, method, body, id string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "/x", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	req.SetPathValue("id", id)
 	rec := httptest.NewRecorder()
 	h(rec, req)
@@ -65,7 +66,7 @@ func TestGetTokens(t *testing.T) {
 func TestPutToken(t *testing.T) {
 	h, dir := setup(t)
 	body := func(old, nv string) string {
-		b, _ := json.Marshal(updateRequest{File: "src/a.css", Name: "--c", Selector: ":root", OldValue: old, NewValue: nv})
+		b, _ := json.Marshal(updateRequest{File: "src/a.css", Name: "--c", Selector: ":root", Line: 2, OldValue: old, NewValue: nv})
 		return string(b)
 	}
 	if rec := do(h.PutToken, "PUT", body("#111", "#222"), "p1"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "diff") {
@@ -80,7 +81,7 @@ func TestPutToken(t *testing.T) {
 	if rec := do(h.PutToken, "PUT", body("#222", "a;b"), "p1"); rec.Code != 400 {
 		t.Fatalf("want 400 got %d", rec.Code)
 	}
-	if rec := do(h.PutToken, "PUT", `{"file":"../a.css","name":"--c","selector":":root","oldValue":"1","newValue":"2"}`, "p1"); rec.Code != 400 {
+	if rec := do(h.PutToken, "PUT", `{"file":"../a.css","name":"--c","selector":":root","line":2,"oldValue":"1","newValue":"2"}`, "p1"); rec.Code != 400 {
 		t.Fatalf("want 400 got %d", rec.Code)
 	}
 	if rec := do(h.PutToken, "PUT", "not json", "p1"); rec.Code != 400 {
@@ -114,5 +115,61 @@ func TestUnavailableAndMissing(t *testing.T) {
 	h.Folders = fakeFolders{err: errors.New("boom")}
 	if rec := do(h.GetTokens, "GET", "", "p1"); rec.Code != 500 {
 		t.Fatalf("want 500 got %d", rec.Code)
+	}
+}
+
+func TestRequestHardening(t *testing.T) {
+	h, dir := setup(t)
+	good := `{"file":"src/a.css","name":"--c","selector":":root","line":2,"oldValue":"#111","newValue":"#222"}`
+	mk := func(ct, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("PUT", "/x", strings.NewReader(body))
+		if ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		req.SetPathValue("id", "p1")
+		rec := httptest.NewRecorder()
+		h.PutToken(rec, req)
+		return rec
+	}
+	if rec := mk("text/plain", good); rec.Code != 415 {
+		t.Fatalf("want 415 got %d", rec.Code)
+	}
+	if rec := mk("", good); rec.Code != 415 {
+		t.Fatalf("want 415 got %d", rec.Code)
+	}
+	if rec := mk("application/json", strings.Replace(good, "}", `,"extra":1}`, 1)); rec.Code != 400 {
+		t.Fatalf("unknown field: got %d", rec.Code)
+	}
+	if rec := mk("application/json", good+`{"x":1}`); rec.Code != 400 {
+		t.Fatalf("trailing: got %d", rec.Code)
+	}
+	if rec := mk("application/json; charset=utf-8", `{"file":"`+strings.Repeat("a", 70<<10)+`"}`); rec.Code != 413 {
+		t.Fatalf("want 413 got %d", rec.Code)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "src/a.css")); strings.Contains(string(b), "#222") {
+		t.Fatal("rejected request modified file")
+	}
+	if rec := mk("application/json", good); rec.Code != 200 {
+		t.Fatalf("good request: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestErrorsAreFixedMessages(t *testing.T) {
+	h, dir := setup(t)
+	rec := do(h.PutToken, "PUT", `{"file":"../../etc/x.css","name":"a","selector":":root","line":1,"oldValue":"1","newValue":"2"}`, "p1")
+	if rec.Code != 400 || strings.Contains(rec.Body.String(), dir) || strings.Contains(rec.Body.String(), "x.css") {
+		t.Fatalf("leaky: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(h.PutToken, "PUT", `{"file":"src/missing.css","name":"a","selector":":root","line":1,"oldValue":"1","newValue":"2"}`, "p1")
+	if rec.Code != 404 || strings.Contains(rec.Body.String(), dir) || strings.Contains(rec.Body.String(), "lstat") {
+		t.Fatalf("leaky: %d %s", rec.Code, rec.Body)
+	}
+	h.Folders = fakeFolders{err: projects.ErrNotFound}
+	if rec := do(h.GetTokens, "GET", "", "zzz"); rec.Code != 404 {
+		t.Fatalf("want 404 got %d", rec.Code)
+	}
+	h.Folders = fakeFolders{err: errors.New("secret /path/detail")}
+	if rec := do(h.GetTokens, "GET", "", "p1"); rec.Code != 500 || strings.Contains(rec.Body.String(), "secret") {
+		t.Fatalf("leaky 500: %s", rec.Body)
 	}
 }
