@@ -62,7 +62,7 @@ export function SidePanel({
   overviewLabel?: string
 }) {
   const projects = useQuery(projectsQuery)
-  const projectId = projectIdForPath(projects.data, session.runtime_ref?.project_path || session.runtime_ref?.cwd)
+  const projectId = projectIdForPath(projects.data, [session.runtime_ref?.project_path, session.runtime_ref?.cwd])
   const isMobile = useIsMobile()
   const isCloudSession = Boolean(cloudRunId)
   return (

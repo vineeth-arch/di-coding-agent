@@ -68,7 +68,11 @@ export function PreviewPanel({
   projectId?: string
 }) {
   const [inspecting, setInspecting] = useState(false)
-  const exitInspect = useCallback(() => setInspecting(false), [])
+  const inspectToggle = useRef<HTMLButtonElement | null>(null)
+  const exitInspect = useCallback(() => {
+    setInspecting(false)
+    requestAnimationFrame(() => inspectToggle.current?.focus())
+  }, [])
   const webviewRef = useRef<PreviewWebviewElement | null>(null)
   const cursorLayer = useRef<HTMLDivElement | null>(null)
   const readyRef = useRef<PreviewWebviewElement | null>(null)
@@ -373,10 +377,11 @@ export function PreviewPanel({
           {annotating ? <SquareStop size={14} /> : <MessageCirclePlus size={15} />}
         </IconButton>
         <IconButton
+          ref={inspectToggle}
           aria-label="Inspect element"
           aria-pressed={inspecting}
           title={canUseWebview ? 'Inspect element' : 'Inspect element (desktop app only)'}
-          disabled={!resolvedSourceUrl || !webviewReady || !canUseWebview}
+          disabled={!inspecting && (!resolvedSourceUrl || !webviewReady || !canUseWebview)}
           onClick={() => setInspecting((on) => !on)}
           size="sm"
           className={`pointer-coarse:size-10 ${inspecting ? 'bg-primary/15 text-primary! hover:bg-primary/20' : 'text-ink-2'}`}

@@ -8,6 +8,7 @@ import {
   parseDebugSource,
   parseInspectMessage,
   projectIdForPath,
+  sanitizeDataSource,
 } from './previewInspectScript'
 
 describe('clampDescriptor', () => {
@@ -65,7 +66,7 @@ describe('buildInspectScript', () => {
     const s = buildInspectScript('abc')
     expect(() => new Function(s)).not.toThrow()
     expect(s).toContain(`${INSPECT_PREFIX}abc:`)
-    expect(s).toContain('__diInspectStop')
+    expect(s).toContain('di.inspect.stop')
   })
 })
 
@@ -83,5 +84,55 @@ describe('projectIdForPath', () => {
     expect(projectIdForPath(projects, '/w/application')).toBeUndefined()
     expect(projectIdForPath(undefined, '/w')).toBeUndefined()
     expect(projectIdForPath(projects, undefined)).toBeUndefined()
+  })
+})
+
+describe('hardening', () => {
+  test('sanitizeDataSource rejects unsafe values', () => {
+    expect(sanitizeDataSource('src/App.tsx:3:4')).toBe('src/App.tsx:3:4')
+    expect(sanitizeDataSource('@/a+b/x-y.tsx:1')).toBe('@/a+b/x-y.tsx:1')
+    for (const bad of ['../x.ts:1', 'a/../b.ts:1', '/etc/x.ts:1', 'C:/x.ts:1', 'a\\b.ts:1', 'a\0b.ts:1', 'a.ts', 'a.ts:1:2:3', 'a b.ts:1', '..:1']) {
+      expect(sanitizeDataSource(bad)).toBe('')
+    }
+    expect(clampDescriptor({ tag: 'a', dataSource: '/abs/x.ts:1' }).dataSource).toBeUndefined()
+  })
+  test('oversized and non-object messages are rejected', () => {
+    const head = `${INSPECT_PREFIX}abc:`
+    expect(parseInspectMessage(`${head}${JSON.stringify({ descriptor: { text: 'x'.repeat(5000) } })}`, 'abc')).toBeNull()
+    expect(parseInspectMessage(`${head}[1]`, 'abc')).toBeNull()
+    expect(parseInspectMessage(`${head}{"descriptor":[1]}`, 'abc')).toBeNull()
+  })
+  test('classes are sliced before filtering', () => {
+    const classes = [...Array.from({ length: 20 }, () => 1), 'late']
+    expect(clampDescriptor({ classes }).classes).toEqual([])
+  })
+  test('script uses a private Symbol slot, never window', () => {
+    const s = buildInspectScript('abc')
+    expect(s).not.toContain('window.__diInspectStop')
+    expect(s).toContain('Symbol.for')
+    expect(s).toContain('isTrusted')
+    expect(s).toContain('focusin')
+  })
+})
+
+describe('projectIdForPath hardening', () => {
+  test('normalises backslashes, dot segments and case', () => {
+    const projects = [{ id: 'a', local_folders: [{ path: 'C:\\Work\\App' }] }]
+    expect(projectIdForPath(projects, 'c:/work/app/./src/../lib', true)).toBe('a')
+    expect(projectIdForPath(projects, 'c:/work/app/x', false)).toBeUndefined()
+    expect(projectIdForPath([{ id: 'a', local_folders: [{ path: '/w/app' }] }], '/w/app/../other')).toBeUndefined()
+  })
+  test('ties between projects are ambiguous; best of several paths wins', () => {
+    const tie = [
+      { id: 'a', local_folders: [{ path: '/w/app' }] },
+      { id: 'b', local_folders: [{ path: '/w/app' }] },
+    ]
+    expect(projectIdForPath(tie, '/w/app/x', false)).toBeUndefined()
+    const nested = [
+      { id: 'a', local_folders: [{ path: '/w' }] },
+      { id: 'b', local_folders: [{ path: '/w/app' }] },
+    ]
+    expect(projectIdForPath(nested, ['/w/x', '/w/app/y'], false)).toBe('b')
+    expect(projectIdForPath(nested, [undefined, '/w/x'], false)).toBe('a')
   })
 })
