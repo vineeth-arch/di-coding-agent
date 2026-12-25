@@ -1,0 +1,351 @@
+package acp
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/gluonfield/jaz/backend/internal/redact"
+	"github.com/gluonfield/jaz/backend/internal/sessionevents"
+)
+
+const (
+	maxWorkStateBytes   = 8 * 1024
+	maxGitFiles         = 40
+	maxGitBytes         = 4 * 1024
+	maxTestOutputLines  = 30
+	maxTestOutputBytes  = 2 * 1024
+	maxDecisions        = 15
+	maxDecisionRunes    = 300
+	decisionLookupLimit = 3 * time.Second
+)
+
+// gitTimeout bounds the git commands that read the working tree.
+var gitTimeout = 3 * time.Second
+
+// HandoverDecision is a project decision as the model-switch handover shows it.
+type HandoverDecision struct {
+	Title     string
+	Status    string
+	Rationale string
+}
+
+// DecisionLister supplies a session's project decisions to the handover.
+type DecisionLister interface {
+	ListForSession(ctx context.Context, sessionID string) ([]HandoverDecision, error)
+}
+
+// SetDecisionLister sets the source of project decisions for model-switch
+// handovers. With none set, the handover has no decisions part.
+func (m *Manager) SetDecisionLister(l DecisionLister) {
+	m.mu.Lock()
+	m.decisionLister = l
+	m.mu.Unlock()
+}
+
+// switchWorkState describes what the session's work looks like right now: git
+// changes, the last test run and project decisions. Each part is dropped
+// silently when it can't be read, so a model switch never fails on it.
+func (m *Manager) switchWorkState(ctx context.Context, id string, events []sessionevents.Event) string {
+	var cwd string
+	if session, err := m.store.LoadSession(id); err == nil && session.RuntimeRef != nil {
+		cwd = session.RuntimeRef.Cwd
+	}
+	if cwd == "" {
+		cwd, _ = m.resolveCwd("")
+	}
+	m.mu.RLock()
+	lister := m.decisionLister
+	m.mu.RUnlock()
+	return assembleWorkState(gitWorkState(ctx, cwd), lastTestRun(events), decisionsState(ctx, lister, id))
+}
+
+func assembleWorkState(parts ...string) string {
+	var out strings.Builder
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			out.WriteString(part + "\n\n")
+		}
+	}
+	if out.Len() == 0 {
+		return ""
+	}
+	text := "Work state when the model was changed (read from the working directory and thread, so it may be newer than the conversation above):\n\n" + out.String()
+	return truncateBytes(redact.Text(text), maxWorkStateBytes)
+}
+
+func gitWorkState(ctx context.Context, cwd string) string {
+	if cwd == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	status, err := runGit(ctx, cwd, "status", "--porcelain")
+	if err != nil {
+		return ""
+	}
+	// A repository with no commit has no HEAD to diff against; status alone stands.
+	stat, _ := runGit(ctx, cwd, "diff", "--stat", "HEAD")
+	if ctx.Err() != nil {
+		return ""
+	}
+	return formatGitState(status, stat)
+}
+
+func runGit(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks"}, args...)...)
+	cmd.Dir = dir
+	cmd.WaitDelay = 500 * time.Millisecond
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+func formatGitState(status, stat string) string {
+	var out strings.Builder
+	out.WriteString("Git changes in the working directory:\n")
+	files := nonEmptyLines(status)
+	if len(files) == 0 {
+		out.WriteString("working tree clean")
+		return out.String()
+	}
+	out.WriteString("status:\n" + joinCapped(files, maxGitFiles, "files"))
+	if lines := nonEmptyLines(stat); len(lines) > 0 {
+		// The last line is the summary; keep it when the per-file lines are cut.
+		body, summary := lines[:len(lines)-1], lines[len(lines)-1]
+		out.WriteString("\ndiff --stat HEAD:\n" + joinCapped(body, maxGitFiles, "files"))
+		out.WriteString("\n" + summary)
+	}
+	text := out.String()
+	if len(text) > maxGitBytes {
+		text = truncateBytes(text, maxGitBytes-32) + "\n... (truncated)"
+	}
+	return text
+}
+
+func joinCapped(lines []string, limit int, noun string) string {
+	if len(lines) <= limit {
+		return strings.Join(lines, "\n")
+	}
+	return strings.Join(lines[:limit], "\n") + fmt.Sprintf("\n... and %d more %s", len(lines)-limit, noun)
+}
+
+func nonEmptyLines(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = append(out, strings.TrimRight(line, "\r"))
+		}
+	}
+	return out
+}
+
+// truncateBytes cuts s to at most limit bytes on a rune boundary.
+func truncateBytes(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+var testCommandPattern = regexp.MustCompile(`(?:^|[\s;&|(])(?:go\s+test|npm\s+(?:run\s+)?test|bun\s+test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|vitest|jest|playwright\s+test|pytest|cargo\s+test)(?:[\s:;&|)]|$)`)
+
+func isTestCommand(command string) bool {
+	return testCommandPattern.MatchString(command)
+}
+
+type testCall struct {
+	command string
+	status  string
+	text    string
+	exit    *int
+	seq     int
+}
+
+// lastTestRun reports the most recent shell call that looked like a test run.
+func lastTestRun(events []sessionevents.Event) string {
+	calls := map[string]*testCall{}
+	seq := 0
+	for _, event := range events {
+		if event.Type != "acp_tool" || event.ACP == nil {
+			continue
+		}
+		for i, call := range event.ACP.ToolCalls {
+			key := cmp.Or(call.ID, fmt.Sprintf("anon-%d-%d", seq, i))
+			c := calls[key]
+			if c == nil {
+				c = &testCall{}
+				calls[key] = c
+			}
+			seq++
+			c.seq = seq
+			if command := toolCommand(call); command != "" {
+				c.command = command
+			}
+			c.status = cmp.Or(call.Status, c.status)
+			if text := toolOutputText(call); text != "" {
+				c.text = text
+			}
+			if exit := toolExitCode(call.RawOutput); exit != nil {
+				c.exit = exit
+			}
+		}
+	}
+	var last *testCall
+	for _, c := range calls {
+		if isTestCommand(c.command) && (last == nil || c.seq > last.seq) {
+			last = c
+		}
+	}
+	if last == nil {
+		return ""
+	}
+	verdict := "result unknown"
+	switch {
+	case last.exit != nil && *last.exit != 0, last.exit == nil && last.status == "failed":
+		verdict = "failed"
+	case last.exit != nil && *last.exit == 0, last.status == "completed":
+		verdict = "passed"
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "Last test run: %s (%s)", truncateBytes(strings.TrimSpace(last.command), 300), verdict)
+	if verdict == "failed" && last.text != "" {
+		out.WriteString("\nfailure output:\n" + tailLines(redact.Text(last.text), maxTestOutputLines, maxTestOutputBytes))
+	}
+	return out.String()
+}
+
+func toolCommand(call sessionevents.ACPToolCall) string {
+	for _, key := range []string{"command", "cmd"} {
+		switch v := call.RawInput[key].(type) {
+		case string:
+			return strings.TrimSpace(v)
+		case []any:
+			parts := make([]string, 0, len(v))
+			for _, p := range v {
+				parts = append(parts, fmt.Sprint(p))
+			}
+			return strings.Join(parts, " ")
+		}
+	}
+	if call.Kind == "execute" {
+		return strings.TrimSpace(call.Title)
+	}
+	return ""
+}
+
+func toolOutputText(call sessionevents.ACPToolCall) string {
+	var out strings.Builder
+	for _, content := range call.Content {
+		if content.Text != "" {
+			out.WriteString(content.Text + "\n")
+		}
+	}
+	text := strings.TrimSpace(out.String())
+	if text == "" && len(call.RawOutput) > 0 {
+		var fields map[string]any
+		if json.Unmarshal(call.RawOutput, &fields) == nil {
+			for _, key := range []string{"output", "stdout", "stderr"} {
+				if s, ok := fields[key].(string); ok {
+					text += s + "\n"
+				}
+			}
+			text = strings.TrimSpace(text)
+		} else {
+			var s string
+			if json.Unmarshal(call.RawOutput, &s) == nil {
+				text = strings.TrimSpace(s)
+			}
+		}
+	}
+	return text
+}
+
+func toolExitCode(raw json.RawMessage) *int {
+	var fields map[string]any
+	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil {
+		return nil
+	}
+	for _, key := range []string{"exit_code", "exitCode", "code"} {
+		if n, ok := fields[key].(float64); ok {
+			code := int(n)
+			return &code
+		}
+	}
+	if meta, ok := fields["metadata"].(map[string]any); ok {
+		for _, key := range []string{"exit_code", "exitCode"} {
+			if n, ok := meta[key].(float64); ok {
+				code := int(n)
+				return &code
+			}
+		}
+	}
+	return nil
+}
+
+// tailLines keeps the end of text, where a test run reports what failed.
+func tailLines(text string, maxLines, maxBytes int) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	out := strings.Join(lines, "\n")
+	if len(out) > maxBytes {
+		cut := len(out) - maxBytes
+		for cut < len(out) && !utf8.RuneStart(out[cut]) {
+			cut++
+		}
+		out = out[cut:]
+	}
+	return out
+}
+
+func decisionsState(ctx context.Context, lister DecisionLister, sessionID string) string {
+	if lister == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, decisionLookupLimit)
+	defer cancel()
+	decisions, err := lister.ListForSession(ctx, sessionID)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for _, status := range []string{"approved", "proposed"} {
+		for _, d := range decisions {
+			if len(lines) >= maxDecisions {
+				break
+			}
+			if !strings.EqualFold(strings.TrimSpace(d.Status), status) {
+				continue
+			}
+			line := fmt.Sprintf("- [%s] %s", status, strings.TrimSpace(d.Title))
+			if why := strings.TrimSpace(d.Rationale); why != "" {
+				line += ": " + why
+			}
+			line = strings.Join(strings.Fields(line), " ")
+			if runes := []rune(line); len(runes) > maxDecisionRunes {
+				line = string(runes[:maxDecisionRunes])
+			}
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Project decisions (approved first):\n" + strings.Join(lines, "\n")
+}
