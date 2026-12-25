@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -58,16 +59,22 @@ func (m *Manager) switchWorkState(ctx context.Context, id string, events []sessi
 	if session, err := m.store.LoadSession(id); err == nil && session.RuntimeRef != nil {
 		cwd = session.RuntimeRef.Cwd
 	}
-	if cwd == "" {
-		cwd, _ = m.resolveCwd("")
-	}
 	m.mu.RLock()
 	lister := m.decisionLister
 	m.mu.RUnlock()
 	return assembleWorkState(gitWorkState(ctx, cwd), lastTestRun(events), decisionsState(ctx, lister, id))
 }
 
+const (
+	gitCleanText  = "Git changes in the working directory:\nworking tree clean"
+	truncatedNote = "\n... (truncated)"
+)
+
 func assembleWorkState(parts ...string) string {
+	// A clean tree says nothing on its own; it only adds context to other parts.
+	if len(parts) > 0 && parts[0] == gitCleanText && strings.TrimSpace(strings.Join(parts[1:], "")) == "" {
+		return ""
+	}
 	var out strings.Builder
 	for _, part := range parts {
 		if part = strings.TrimSpace(part); part != "" {
@@ -78,7 +85,11 @@ func assembleWorkState(parts ...string) string {
 		return ""
 	}
 	text := "Work state when the model was changed (read from the working directory and thread, so it may be newer than the conversation above):\n\n" + out.String()
-	return truncateBytes(redact.Text(text), maxWorkStateBytes)
+	text = redact.Text(text)
+	if len(text) > maxWorkStateBytes {
+		text = truncateBytes(text, maxWorkStateBytes-len(truncatedNote)) + truncatedNote
+	}
+	return text
 }
 
 func gitWorkState(ctx context.Context, cwd string) string {
@@ -87,12 +98,12 @@ func gitWorkState(ctx context.Context, cwd string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	status, err := runGit(ctx, cwd, "status", "--porcelain")
+	status, err := runGit(ctx, cwd, "status", "--porcelain", "--no-renames", "--untracked-files=normal")
 	if err != nil {
 		return ""
 	}
 	// A repository with no commit has no HEAD to diff against; status alone stands.
-	stat, _ := runGit(ctx, cwd, "diff", "--stat", "HEAD")
+	stat, _ := runGit(ctx, cwd, "diff", "--no-ext-diff", "--no-textconv", "--stat", "HEAD")
 	if ctx.Err() != nil {
 		return ""
 	}
@@ -100,8 +111,14 @@ func gitWorkState(ctx context.Context, cwd string) string {
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks"}, args...)...)
+	// The repository is untrusted input: switch off every config-driven way for
+	// git to run a program (fsmonitor, hooks, external diff, pager).
+	safe := []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "diff.external=", "-c", "core.pager=cat"}
+	cmd := exec.CommandContext(ctx, "git", append(safe, args...)...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_OPTIONAL_LOCKS=0",
+		"GIT_CONFIG_NOSYSTEM=1", "GCM_INTERACTIVE=never", "GIT_ASKPASS=true")
+	isolateProcess(cmd)
 	cmd.WaitDelay = 500 * time.Millisecond
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -116,8 +133,7 @@ func formatGitState(status, stat string) string {
 	out.WriteString("Git changes in the working directory:\n")
 	files := nonEmptyLines(status)
 	if len(files) == 0 {
-		out.WriteString("working tree clean")
-		return out.String()
+		return gitCleanText
 	}
 	out.WriteString("status:\n" + joinCapped(files, maxGitFiles, "files"))
 	if lines := nonEmptyLines(stat); len(lines) > 0 {
@@ -162,10 +178,69 @@ func truncateBytes(s string, limit int) string {
 	return s[:cut]
 }
 
-var testCommandPattern = regexp.MustCompile(`(?:^|[\s;&|(])(?:go\s+test|npm\s+(?:run\s+)?test|bun\s+test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|vitest|jest|playwright\s+test|pytest|cargo\s+test)(?:[\s:;&|)]|$)`)
+var testCommandPattern = regexp.MustCompile(`^(?:(?:npx|bunx|pnpm\s+exec|pnpm\s+dlx|python3?\s+-m|uv\s+run|poetry\s+run)\s+)?(?:go\s+test|npm\s+(?:run\s+)?test|bun\s+test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|vitest|jest|playwright\s+test|pytest|cargo\s+test|make\s+test)(?:[\s:]|$)`)
 
-func isTestCommand(command string) bool {
-	return testCommandPattern.MatchString(command)
+var (
+	shellWrapperPattern = regexp.MustCompile(`(?s)^(?:\S*/)?(?:bash|sh|zsh)\s+(?:-\w+\s+)*-\w*c\s+(?:"(.*)"|'(.*)')\s*$`)
+	envAssignPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
+)
+
+// isTestCommand reports whether any command in a shell line runs a test suite.
+// A test runner only counts at the start of a command, so text that merely
+// mentions one (echo, grep, a commit message) does not.
+func isTestCommand(command string) bool { return hasTestCommand(command, 0) }
+
+func hasTestCommand(line string, depth int) bool {
+	for _, segment := range splitShellCommands(line) {
+		fields := strings.Fields(segment)
+		for len(fields) > 0 && (fields[0] == "env" || envAssignPattern.MatchString(fields[0])) {
+			fields = fields[1:]
+		}
+		segment = strings.Join(fields, " ")
+		if segment == "" {
+			continue
+		}
+		if m := shellWrapperPattern.FindStringSubmatch(segment); m != nil {
+			if depth < 3 && hasTestCommand(m[1]+m[2], depth+1) {
+				return true
+			}
+			continue
+		}
+		if testCommandPattern.MatchString(segment) {
+			return true
+		}
+	}
+	return false
+}
+
+// splitShellCommands cuts a line at ; && || | & newlines and ( ) that sit
+// outside quotes.
+func splitShellCommands(line string) []string {
+	var parts []string
+	var cur strings.Builder
+	var quote rune
+	flush := func() {
+		parts = append(parts, cur.String())
+		cur.Reset()
+	}
+	for _, r := range line {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+			cur.WriteRune(r)
+		case r == '"' || r == '\'':
+			quote = r
+			cur.WriteRune(r)
+		case strings.ContainsRune(";&|()\n{}", r):
+			flush()
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	flush()
+	return parts
 }
 
 type testCall struct {

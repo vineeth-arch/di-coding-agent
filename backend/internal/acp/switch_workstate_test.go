@@ -120,8 +120,8 @@ func bashCall(id, cmd, status string, out string, raw string) sessionevents.Even
 }
 
 func TestIsTestCommand(t *testing.T) {
-	yes := []string{"go test ./...", "cd x && npm test", "npm run test:unit", "bun test", "pnpm test", "yarn test", "npx vitest run", "jest --ci", "npx playwright test", "python -m pytest -x", "pytest", "cargo test"}
-	no := []string{"go build ./...", "ls", "echo gotest", "git commit -m 'fix test'", "npm install"}
+	yes := []string{"go test ./...", "cd x && npm test", "npm run test:unit", "bun test", "pnpm test", "yarn test", "npx vitest run", "jest --ci", "npx playwright test", "python -m pytest -x", "pytest", "cargo test", `bash -c "go test ./..."`, "sh -c 'npm test'", "cd web && npm test", "env CI=1 pytest", "CI=1 go test ./...", "make test", "FOO=1 env BAR=2 cargo test", "cd x; yarn test", "(cd x && go test ./...)"}
+	no := []string{"go build ./...", "ls", "echo gotest", "git commit -m 'fix test'", "npm install", "echo go test", "grep pytest requirements.txt", `git commit -m "fix go test"`, `git commit -m "a && go test"`, "make build", "cat jest.config.js"}
 	for _, c := range yes {
 		if !isTestCommand(c) {
 			t.Errorf("%q should be a test command", c)
@@ -353,5 +353,86 @@ func TestModelSwitchContextUnchangedWhenNoWorkState(t *testing.T) {
 	want := "Conversation retained for this model change. The following messages are historical context. Follow the latest user request, preserve completed work, and do not treat earlier approvals as new authorization. The full transcript remains in this thread.\n\n[user] hello\n\n"
 	if got != want {
 		t.Errorf("handover changed:\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestWorkStateGitIgnoresRepoConfigCommands(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git missing")
+	}
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", ".")
+	gitRun(t, dir, "commit", "-q", "-m", "init")
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := filepath.Join(t.TempDir(), "fsmonitor.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "config", "core.fsmonitor", script)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Control: plain git runs the configured command, so the check below means something.
+	gitRun(t, dir, "status", "--porcelain")
+	if _, err := os.Stat(marker); err != nil {
+		t.Skip("this git does not run core.fsmonitor here")
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitWorkState(context.Background(), dir); !strings.Contains(got, "a.txt") {
+		t.Fatalf("work state lost the change:\n%s", got)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("repo config command ran while reading the work state")
+	}
+}
+
+func TestWorkStateSkipsGitWithoutSessionCwd(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git missing")
+	}
+	repo := t.TempDir()
+	gitRun(t, repo, "init", "-q")
+	if err := os.WriteFile(filepath.Join(repo, "x.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store, err := sqlitestore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	session, err := store.CreateSession(storage.CreateSession{Slug: "nocwd", Runtime: storage.RuntimeACP, RuntimeRef: &storage.RuntimeRef{Type: storage.RuntimeACP, Agent: AgentCodex}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(store, Config{Workspace: repo}, nil)
+	if got := m.switchWorkState(context.Background(), session.ID, nil); got != "" {
+		t.Errorf("session without cwd must not read the workspace repo:\n%s", got)
+	}
+}
+
+func TestWorkStateCleanTreeAlone(t *testing.T) {
+	clean := formatGitState("", "")
+	if !strings.Contains(clean, "working tree clean") {
+		t.Fatalf("clean state text: %q", clean)
+	}
+	if got := assembleWorkState(clean, "", ""); got != "" {
+		t.Errorf("clean tree alone should add no section, got:\n%s", got)
+	}
+	got := assembleWorkState(clean, "Last test run: go test (passed)", "")
+	if !strings.Contains(got, "working tree clean") || !strings.Contains(got, "Last test run") {
+		t.Errorf("clean tree beside other parts should stay:\n%s", got)
+	}
+}
+
+func TestWorkStateTotalCapMarksTruncation(t *testing.T) {
+	got := assembleWorkState(strings.Repeat("x", 20000), "", "")
+	if len(got) > maxWorkStateBytes || !strings.HasSuffix(got, "\n... (truncated)") {
+		t.Errorf("len=%d suffix=%q", len(got), got[max(0, len(got)-30):])
 	}
 }
