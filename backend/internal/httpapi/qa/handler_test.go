@@ -90,6 +90,11 @@ func TestRunSuiteFilter(t *testing.T) {
 	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"no_matching_suite"`) {
 		t.Fatalf("no match: %d %s", rec.Code, rec.Body)
 	}
+	rel, _ := qa.TryLock("p1") // unknown names must be rejected before the lock
+	if rec := serve(h, "POST", "/p/p1/run", `{"suites":["gp"]}`); rec.Code != 400 {
+		t.Fatalf("unknown while busy: %d", rec.Code)
+	}
+	rel()
 	if r2, ok := qa.TryLock("p1"); !ok {
 		t.Fatal("lock leaked on rejected filter")
 	} else {

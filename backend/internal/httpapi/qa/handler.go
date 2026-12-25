@@ -78,6 +78,10 @@ func (h *Handler) Run(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := qa.ValidateSuiteNames(body.Suites); err != nil {
+		httpapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown_suite", "message": err.Error()})
+		return
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	release, ok := qa.TryLock(id)
 	if !ok {
@@ -92,11 +96,7 @@ func (h *Handler) Run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if suites, err = qa.FilterSuites(body.Suites, suites); err != nil {
-		code, status := "no_matching_suite", http.StatusUnprocessableEntity
-		if errors.Is(err, qa.ErrUnknownSuite) {
-			code, status = "unknown_suite", http.StatusBadRequest
-		}
-		httpapi.WriteJSON(w, status, map[string]string{"error": code, "message": err.Error()})
+		httpapi.WriteJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "no_matching_suite", "message": err.Error()})
 		return
 	}
 	timeout := body.TimeoutSeconds

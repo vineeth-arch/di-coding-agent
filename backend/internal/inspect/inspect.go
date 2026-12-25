@@ -148,18 +148,22 @@ func resolveSource(root, ds string) (*Location, error) {
 	if len(nums) == 0 || nums[0] < 1 || file == "" || !isSourceFile(file) {
 		return nil, fmt.Errorf("%w: dataSource must be file:line[:col] of a source file", ErrInvalid)
 	}
+	if v := filepath.VolumeName(file); v != "" && (len(v) != 2 || v[1] != ':') {
+		return nil, ErrOutsideRoot // UNC and other non-drive volumes
+	}
 	if !filepath.IsAbs(file) {
 		if c := filepath.Clean(filepath.FromSlash(file)); escapes(c) {
 			return nil, ErrOutsideRoot
 		}
 		file = filepath.Join(root, filepath.FromSlash(file))
 	}
+	// Lexical confinement first, so nothing outside the root is ever probed.
+	if rel, rerr := filepath.Rel(root, filepath.Clean(file)); rerr != nil || escapes(rel) {
+		return nil, ErrOutsideRoot
+	}
 	real, err := filepath.EvalSymlinks(file)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			if rel, rerr := filepath.Rel(root, filepath.Clean(file)); rerr != nil || escapes(rel) {
-				return nil, ErrOutsideRoot
-			}
 			return nil, fmt.Errorf("%w: file not found", ErrInvalid)
 		}
 		return nil, fmt.Errorf("%w: unreadable file", ErrInvalid)
@@ -176,8 +180,12 @@ func resolveSource(root, ds string) (*Location, error) {
 		return nil, fmt.Errorf("%w: unreadable file", ErrInvalid)
 	}
 	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%w: not a file", ErrInvalid)
+	}
+	if si, err := os.Stat(real); err != nil || !os.SameFile(fi, si) {
+		return nil, ErrOutsideRoot // swapped between check and open
 	}
 	loc := &Location{File: filepath.ToSlash(rel), Line: nums[0]}
 	if len(nums) == 2 {

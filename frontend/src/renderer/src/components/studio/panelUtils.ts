@@ -61,6 +61,8 @@ export function alertAmount(a: { state: string; partial?: boolean; spent_inr: nu
 }
 
 const SERVER_CODES: Record<string, string> = {
+  unknown_suite: 'Unknown QA suite. Valid suites: go, vitest, playwright.',
+  no_matching_suite: 'None of the requested QA suites were found in this project.',
   qa_run_in_progress: 'A QA run is already in progress for this project.',
   project_not_found: 'This project could not be found.',
   projects_unavailable: 'Projects are unavailable right now.',

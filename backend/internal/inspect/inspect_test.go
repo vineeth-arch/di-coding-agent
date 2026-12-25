@@ -77,6 +77,8 @@ func TestDataSourceAbsoluteConfinement(t *testing.T) {
 		t.Fatalf("inside absolute: %+v %v", r, err)
 	}
 	for name, ds := range map[string]string{
+		"outside missing":  filepath.Join(outside, "Missing.tsx") + ":1",
+		"unc-style":        "//host/share/x.tsx:1",
 		"outside absolute": filepath.Join(outside, "Out.tsx") + ":1",
 		"symlink escape":   filepath.Join(root, "src", "Link.tsx") + ":1",
 	} {

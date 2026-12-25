@@ -17,12 +17,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-const DATA_SOURCE_RE = /^(?:[A-Za-z]:)?[\w./@+-]+(:\d+){1,2}$/
+const DATA_SOURCE_RE = /^(?:[A-Za-z]:(?=\/))?[\w./@+-]+(:\d+){1,2}$/
 
 /** Accepts only `[/ or C:]path/file.ext:line[:col]` (React gives absolute paths; the backend confines them to the project root); anything else is dropped so the backend falls back to search. */
 export function sanitizeDataSource(value: unknown): string {
   const ds = str(value).slice(0, INSPECT_LIMITS.dataSource)
-  if (!ds || ds.includes('\0') || !DATA_SOURCE_RE.test(ds)) return ''
+  if (!ds || ds.includes('\0') || !DATA_SOURCE_RE.test(ds) || ds.startsWith('//')) return ''
   const file = ds.replace(/(:\d+){1,2}$/, '')
   if (file.split('/').some((seg) => seg === '..')) return ''
   return ds

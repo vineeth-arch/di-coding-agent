@@ -91,7 +91,7 @@ describe('hardening', () => {
   test('sanitizeDataSource rejects unsafe values', () => {
     expect(sanitizeDataSource('src/App.tsx:3:4')).toBe('src/App.tsx:3:4')
     expect(sanitizeDataSource('@/a+b/x-y.tsx:1')).toBe('@/a+b/x-y.tsx:1')
-    for (const bad of ['../x.ts:1', 'a/../b.ts:1', '/a/../x.ts:1', 'C:/../x.ts:1', 'a\\b.ts:1', 'a\0b.ts:1', 'a.ts', 'a.ts:1:2:3', 'a b.ts:1', '..:1']) {
+    for (const bad of ['../x.ts:1', 'a/../b.ts:1', '/a/../x.ts:1', '//host/share/x.ts:1', 'C:x.ts:1', 'C:/../x.ts:1', 'a\\b.ts:1', 'a\0b.ts:1', 'a.ts', 'a.ts:1:2:3', 'a b.ts:1', '..:1']) {
       expect(sanitizeDataSource(bad)).toBe('')
     }
     expect(sanitizeDataSource('/Users/me/app/src/App.tsx:3:4')).toBe('/Users/me/app/src/App.tsx:3:4')
