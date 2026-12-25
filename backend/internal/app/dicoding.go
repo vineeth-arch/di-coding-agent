@@ -17,6 +17,7 @@ import (
 	devstudioapi "github.com/gluonfield/jaz/backend/internal/httpapi/devstudio"
 	failoverapi "github.com/gluonfield/jaz/backend/internal/httpapi/failover"
 	providershubapi "github.com/gluonfield/jaz/backend/internal/httpapi/providershub"
+	qaapi "github.com/gluonfield/jaz/backend/internal/httpapi/qa"
 	quotaapi "github.com/gluonfield/jaz/backend/internal/httpapi/quota"
 	registryapi "github.com/gluonfield/jaz/backend/internal/httpapi/registry"
 	"github.com/gluonfield/jaz/backend/internal/memoryservice"
@@ -177,9 +178,14 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		fh.Sessions = di.Store
 	}
 	dech := decisionsapi.Handler{Store: di.Decisions}
-	rh := registryapi.Handler{Service: di.Registry, Remote: di.RemoteRegistry, Projects: di.Projects}
+	rh := registryapi.Handler{Service: di.Registry, Remote: di.RemoteRegistry}
 	if di.Store != nil {
 		rh.MCPServers = di.Store
+	}
+	qah := &qaapi.Handler{}
+	if di.Projects != nil { // a nil *Service in an interface would panic on use
+		rh.Projects = di.Projects
+		qah.Projects = di.Projects
 	}
 	dh := devstudioapi.Handler{
 		Service: di.DevStudio,
@@ -217,6 +223,8 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "GET /v1/di/registry/remote/servers", Handler: http.HandlerFunc(rh.RemoteServers)},
 		{Pattern: "POST /v1/di/registry/mcp/{id}/health", Handler: http.HandlerFunc(rh.MCPHealth)},
 		{Pattern: "GET /v1/di/registry/recommendations", Handler: http.HandlerFunc(rh.Recommendations)},
+		{Pattern: "GET /v1/di/projects/{id}/qa/suites", Handler: http.HandlerFunc(qah.Suites)},
+		{Pattern: "POST /v1/di/projects/{id}/qa/run", Handler: http.HandlerFunc(qah.Run)},
 		{Pattern: "GET /v1/di/projects/{id}/decisions", Handler: http.HandlerFunc(dech.List)},
 		{Pattern: "POST /v1/di/projects/{id}/decisions/{decisionID}/approve", Handler: http.HandlerFunc(dech.Approve)},
 
