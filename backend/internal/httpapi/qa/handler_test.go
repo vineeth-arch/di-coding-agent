@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,6 +35,7 @@ func serve(h *Handler, method, path, body string) *httptest.ResponseRecorder {
 }
 
 func TestQAHandler(t *testing.T) {
+	skipWithoutGo(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/x\n\ngo 1.22\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "x_test.go"), []byte("package x\nimport \"testing\"\nfunc TestBad(t *testing.T){ t.Fatal(\"boom\") }\n"), 0o644)
@@ -91,8 +93,23 @@ func TestDebugPrompt(t *testing.T) {
 	if rec := do("application/json; charset=utf-8", `{"markdown":"EVIDENCE-X"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), "EVIDENCE-X") || !strings.Contains(rec.Body.String(), "run_qa") {
 		t.Fatalf("ok: %d %s", rec.Code, rec.Body)
 	}
+	for _, b := range []string{`{}`, `{"markdown":"  \n\t "}`} {
+		if rec := do("application/json", b); rec.Code != 400 {
+			t.Fatalf("empty markdown %s: %d", b, rec.Code)
+		}
+	}
 	big := `{"markdown":"` + strings.Repeat("a", 300<<10) + `"}`
 	if rec := do("application/json", big); rec.Code != 413 {
 		t.Fatalf("big: %d", rec.Code)
+	}
+}
+
+func skipWithoutGo(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("shells out to go test")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not on PATH")
 	}
 }

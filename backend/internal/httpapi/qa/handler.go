@@ -143,5 +143,9 @@ func (h *Handler) DebugPrompt(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
 		return
 	}
+	if strings.TrimSpace(body.Markdown) == "" {
+		httpapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "markdown is required"})
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"prompt": qa.DebugPrompt(body.Markdown)})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +20,37 @@ const (
 	qaDefaultTimeout = 600
 	qaMaxTimeout     = 1800
 	qaMaxMarkdown    = 24 << 10
+	qaOverallTimeout = 30 * time.Minute
 )
+
+var qaSuiteKinds = []string{qa.KindGo, qa.KindVitest, qa.KindPlaywright}
+
+func clampQATimeout(seconds int) time.Duration {
+	if seconds <= 0 {
+		seconds = qaDefaultTimeout
+	}
+	return time.Duration(min(seconds, qaMaxTimeout)) * time.Second
+}
+
+// truncateQAMarkdown caps md at qaMaxMarkdown on a rune and line boundary and
+// closes any code fence the cut left open.
+func truncateQAMarkdown(md string) string {
+	if len(md) <= qaMaxMarkdown {
+		return md
+	}
+	cut := qaMaxMarkdown
+	for cut > 0 && md[cut]&0xC0 == 0x80 { // do not split a UTF-8 rune
+		cut--
+	}
+	head := md[:cut]
+	if i := strings.LastIndex(head, "\n"); i >= 0 {
+		head = head[:i]
+	}
+	if strings.Count(head, "```")%2 == 1 {
+		head += "\n```"
+	}
+	return head + "\n\n[truncated: output exceeded 24KB]\n"
+}
 
 // QAFolders resolves a project id to the folder its chats run in.
 type QAFolders interface {
@@ -75,6 +106,9 @@ func (t qaTools) Run(ctx context.Context, req *mcp.CallToolRequest, in RunQAInpu
 	}
 	dir := folder.Path
 
+	ctx, cancel := context.WithTimeout(ctx, qaOverallTimeout)
+	defer cancel()
+
 	release, ok := qa.TryLock(projectID)
 	if !ok {
 		return nil, RunQAOutput{}, errors.New("a QA run is already in progress for this project; wait for it to finish and call run_qa again")
@@ -88,22 +122,25 @@ func (t qaTools) Run(ctx context.Context, req *mcp.CallToolRequest, in RunQAInpu
 	if len(in.Suites) > 0 {
 		want := map[string]bool{}
 		for _, k := range in.Suites {
-			want[strings.TrimSpace(k)] = true
+			k = strings.TrimSpace(k)
+			if !slices.Contains(qaSuiteKinds, k) {
+				return nil, RunQAOutput{}, fmt.Errorf("unknown suite %q; valid suites: %s", k, strings.Join(qaSuiteKinds, ", "))
+			}
+			want[k] = true
 		}
-		kept := suites[:0]
+		var kept []qa.Suite
 		for _, su := range suites {
 			if want[su.Kind] {
 				kept = append(kept, su)
 			}
 		}
+		if len(kept) == 0 {
+			return nil, RunQAOutput{}, fmt.Errorf("none of the requested suites (%s) were detected in this project", strings.Join(in.Suites, ", "))
+		}
 		suites = kept
 	}
-	timeout := in.TimeoutSeconds
-	if timeout <= 0 {
-		timeout = qaDefaultTimeout
-	}
-	timeout = min(max(timeout, 1), qaMaxTimeout)
-	res, err := qa.Run(ctx, dir, suites, qa.Options{Timeout: time.Duration(timeout) * time.Second})
+	timeout := clampQATimeout(in.TimeoutSeconds)
+	res, err := qa.Run(ctx, dir, suites, qa.Options{Timeout: timeout})
 	if err != nil {
 		return nil, RunQAOutput{}, err
 	}
@@ -117,13 +154,6 @@ func (t qaTools) Run(ctx context.Context, req *mcp.CallToolRequest, in RunQAInpu
 			passed = false
 		}
 	}
-	md := bundle.Markdown()
-	if len(md) > qaMaxMarkdown {
-		cut := qaMaxMarkdown
-		for cut > 0 && md[cut]&0xC0 == 0x80 { // do not split a UTF-8 rune
-			cut--
-		}
-		md = md[:cut] + "\n\n[truncated]\n"
-	}
+	md := truncateQAMarkdown(bundle.Markdown())
 	return nil, RunQAOutput{Passed: passed, Totals: bundle.Totals, Markdown: md}, nil
 }

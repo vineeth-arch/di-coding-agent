@@ -63,6 +63,7 @@ func (s *Service) SetDecisions(store *DecisionStore, projects DecisionProjects) 
 }
 
 // SetQA enables the run_qa tool. It also needs SetDecisions for session-to-project lookup.
+// It must be called before the MCP server starts serving; it is not safe to call concurrently with tool calls.
 func (s *Service) SetQA(folders QAFolders) { s.qaFolders = folders }
 
 func (s *Service) SetSearcher(searcher Searcher) {
