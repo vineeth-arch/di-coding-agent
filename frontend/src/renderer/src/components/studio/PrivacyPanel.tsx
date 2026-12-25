@@ -14,6 +14,7 @@ export function PrivacyPanel() {
       qc.setQueryData(['di-privacy'], p)
       qc.invalidateQueries({ queryKey: ['di-privacy-audit'] })
     },
+    onError: () => qc.invalidateQueries({ queryKey: ['di-privacy'] }),
   })
   const entries = audit.data?.entries ?? []
 
@@ -24,16 +25,19 @@ export function PrivacyPanel() {
       {policy.error && <p role="alert" className="text-sm text-danger">{errorMessage(policy.error)}</p>}
       {policy.data && (
         <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
-          <label className="flex items-center gap-2 text-[13px]">
-            <input
-              type="checkbox"
-              className={FOCUS}
-              checked={policy.data.enabled}
-              disabled={toggle.isPending}
-              onChange={(e) => toggle.mutate(e.target.checked)}
-            />
-            <span>Private Mode {policy.data.enabled ? 'is on' : 'is off'}</span>
-          </label>
+          <div className="flex items-center gap-2 text-[13px]">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className={FOCUS}
+                checked={policy.data.enabled}
+                disabled={toggle.isPending}
+                onChange={(e) => toggle.mutate(e.target.checked)}
+              />
+              <span>Private Mode</span>
+            </label>
+            <span role="status" className="text-ink-2">{policy.data.enabled ? 'On' : 'Off'}</span>
+          </div>
           <p className="text-[12px] text-ink-2">{policy.data.limitation}</p>
           {toggle.error && <p role="alert" className="text-[12px] text-danger">{errorMessage(toggle.error)}</p>}
         </div>

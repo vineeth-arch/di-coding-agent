@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { projectsQuery } from '@/lib/api/projects'
 import {
@@ -11,13 +11,17 @@ import {
   updateDesignToken,
   type DesignToken,
 } from '@/lib/api/dicoding'
-import { errorMessage, isConflict, suiteCounts } from './panelUtils'
+import { friendlyError, isNoFolder, suiteCounts, tokenSaveOutcome, tokenUpdateBody, validProjectId } from './panelUtils'
 
 const INPUT = 'rounded-lg border border-border bg-bg px-3 py-2 text-[13px] text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary'
 
 export function ProjectPanel() {
   const projects = useQuery(projectsQuery)
   const [projectId, setProjectId] = useState('')
+  useEffect(() => {
+    const valid = validProjectId(projectId, projects.data)
+    if (valid !== projectId) setProjectId(valid)
+  }, [projectId, projects.data])
   return (
     <section className="space-y-5" aria-labelledby="project-heading">
       <h2 id="project-heading" className="text-sm font-semibold">Project tools</h2>
@@ -29,7 +33,7 @@ export function ProjectPanel() {
         </select>
       </label>
       {projects.isPending && <p className="text-sm text-ink-2">Loading projects…</p>}
-      {projects.error && <p role="alert" className="text-sm text-danger">{errorMessage(projects.error)}</p>}
+      {projects.error && <p role="alert" className="text-sm text-danger">{friendlyError(projects.error)}</p>}
       {projects.data?.length === 0 && <p className="text-sm text-ink-2">No projects yet.</p>}
       {projectId && (
         <>
@@ -55,9 +59,9 @@ function Decisions({ projectId }: { projectId: string }) {
     <div className="space-y-2">
       <h3 className="text-[13px] font-semibold">Decisions</h3>
       {list.isPending && <p className="text-sm text-ink-2">Loading decisions…</p>}
-      {list.error && <p role="alert" className="text-sm text-danger">{errorMessage(list.error)}</p>}
+      {list.error && <p role="alert" className="text-sm text-danger">{friendlyError(list.error)}</p>}
       {list.data && items.length === 0 && <p className="text-sm text-ink-2">No decisions recorded.</p>}
-      {approve.error && <p role="alert" className="text-sm text-danger">{errorMessage(approve.error)}</p>}
+      {approve.error && <p role="alert" className="text-sm text-danger">{friendlyError(approve.error)}</p>}
       <ul className="space-y-2">
         {items.map((d) => (
           <li key={d.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-border bg-panel p-3 text-[12px]">
@@ -65,6 +69,12 @@ function Decisions({ projectId }: { projectId: string }) {
               <span className="text-[13px] font-medium">{d.title}</span>
               <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-ink-2">{d.status}</span>
               <p className="mt-1 text-ink-2">{d.rationale}</p>
+              {d.approved_by && <p className="text-ink-2">Approved by {d.approved_by}</p>}
+              {(d.files ?? []).length > 0 && (
+                <ul className="mt-1 list-disc pl-4 font-mono text-ink-2">
+                  {(d.files ?? []).map((f) => <li key={f}>{f}</li>)}
+                </ul>
+              )}
             </div>
             {d.status === 'proposed' && (
               <Button size="sm" variant="soft" disabled={approve.isPending} onClick={() => approve.mutate(d.id)}>
@@ -82,11 +92,10 @@ function QA({ projectId }: { projectId: string }) {
   const suites = useQuery({ queryKey: ['di-qa-suites', projectId], queryFn: () => fetchQASuites(projectId) })
   const run = useMutation({ mutationFn: () => runQA(projectId) })
   const list = suites.data?.suites ?? []
-  const runError = run.error
-    ? isConflict(run.error) ? 'A QA run is already in progress for this project.' : errorMessage(run.error)
-    : null
+  const noFolder = isNoFolder(suites.error) || isNoFolder(run.error)
+  const runError = run.error && !noFolder ? friendlyError(run.error) : null
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" aria-busy={run.isPending}>
       <div className="flex items-center justify-between">
         <h3 className="text-[13px] font-semibold">QA</h3>
         <Button size="sm" variant="soft" disabled={run.isPending || list.length === 0} onClick={() => run.mutate()}>
@@ -94,7 +103,9 @@ function QA({ projectId }: { projectId: string }) {
         </Button>
       </div>
       {suites.isPending && <p className="text-sm text-ink-2">Detecting suites…</p>}
-      {suites.error && <p role="alert" className="text-sm text-danger">{errorMessage(suites.error)}</p>}
+      {noFolder && <p className="text-sm text-ink-2">This project has no folder yet.</p>}
+      {suites.error && !noFolder && <p role="alert" className="text-sm text-danger">{friendlyError(suites.error)}</p>}
+      <p role="status" className="text-[12px] text-ink-2 empty:hidden">{run.isPending ? 'QA running…' : ''}</p>
       {suites.data && list.length === 0 && <p className="text-sm text-ink-2">No test suites detected.</p>}
       <ul className="space-y-1 text-[12px]">
         {list.map((s) => {
@@ -121,27 +132,44 @@ function QA({ projectId }: { projectId: string }) {
 function Tokens({ projectId }: { projectId: string }) {
   const qc = useQueryClient()
   const key = ['di-tokens', projectId]
-  const tokens = useQuery({ queryKey: key, queryFn: () => fetchDesignTokens(projectId) })
   const [editing, setEditing] = useState<DesignToken | null>(null)
+  const tokens = useQuery({
+    queryKey: key,
+    queryFn: () => fetchDesignTokens(projectId),
+    refetchOnWindowFocus: editing === null,
+  })
   const [value, setValue] = useState('')
   const [diff, setDiff] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const buttons = useRef(new Map<string, HTMLButtonElement>())
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const rowId = (t: DesignToken) => `${t.file}:${t.line}:${t.name}`
+
+  useEffect(() => {
+    if (editing === null && focusId) {
+      buttons.current.get(focusId)?.focus()
+      setFocusId(null)
+    }
+  }, [editing, focusId])
+
+  const finish = (t: DesignToken) => {
+    setEditing(null)
+    setFocusId(rowId(t))
+  }
   const save = useMutation({
-    mutationFn: (t: DesignToken) =>
-      updateDesignToken(projectId, {
-        file: t.file, name: t.name, selector: t.selector, line: t.line, oldValue: t.value, newValue: value,
-      }),
-    onSuccess: (res) => {
+    mutationFn: (snapshot: DesignToken) => updateDesignToken(projectId, tokenUpdateBody(snapshot, value)),
+    onSuccess: (res, snapshot) => {
       setDiff(res.diff)
       setNotice(null)
-      setEditing(null)
+      finish(snapshot)
       qc.invalidateQueries({ queryKey: key })
     },
-    onError: (err) => {
-      if (isConflict(err)) {
-        setEditing(null)
+    onError: (err, snapshot) => {
+      const outcome = tokenSaveOutcome(err)
+      if (outcome.reload) {
         setDiff(null)
-        setNotice('That value changed on disk since it was loaded. The table has been reloaded; try again.')
+        setNotice(outcome.notice)
+        finish(snapshot)
         qc.invalidateQueries({ queryKey: key })
       }
     },
@@ -151,35 +179,47 @@ function Tokens({ projectId }: { projectId: string }) {
     <div className="space-y-2">
       <h3 className="text-[13px] font-semibold">Design tokens</h3>
       {tokens.isPending && <p className="text-sm text-ink-2">Loading tokens…</p>}
-      {tokens.error && <p role="alert" className="text-sm text-danger">{errorMessage(tokens.error)}</p>}
+      {tokens.error && <p role="alert" className="text-sm text-danger">{friendlyError(tokens.error)}</p>}
       {tokens.data && list.length === 0 && <p className="text-sm text-ink-2">No CSS custom properties found.</p>}
       {tokens.data?.truncated && <p className="text-[12px] text-ink-2">Showing a truncated list.</p>}
       {notice && <p role="status" className="text-[12px] text-ink">{notice}</p>}
-      {save.error && !isConflict(save.error) && <p role="alert" className="text-[12px] text-danger">{errorMessage(save.error)}</p>}
+      {save.error && !tokenSaveOutcome(save.error).reload && <p role="alert" className="text-[12px] text-danger">{friendlyError(save.error)}</p>}
       {list.length > 0 && (
         <table className="w-full text-left text-[12px]">
           <caption className="sr-only">Design tokens</caption>
           <thead className="text-ink-2"><tr><th scope="col">Token</th><th scope="col">Value</th><th scope="col">Source</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {list.map((t) => {
-              const id = `${t.file}:${t.line}:${t.name}`
-              const isEditing = editing && `${editing.file}:${editing.line}:${editing.name}` === id
+              const id = rowId(t)
+              const isEditing = editing !== null && rowId(editing) === id
               return (
                 <tr key={id} className="border-t border-border">
                   <td className="py-1.5 pr-2 font-mono">{t.name}</td>
                   <td className="pr-2">
-                    {isEditing ? (
-                      <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); save.mutate(t) }}>
-                        <input className={`${INPUT} py-1`} aria-label={`New value for ${t.name}`} value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-                        <Button type="submit" size="sm" variant="soft" disabled={save.isPending || value === t.value}>Save</Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+                    {isEditing && editing ? (
+                      <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); save.mutate(editing) }}>
+                        <input
+                          className={`${INPUT} py-1`}
+                          aria-label={`New value for ${t.name}`}
+                          value={value}
+                          onChange={(e) => setValue(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Escape') finish(editing) }}
+                          autoFocus
+                        />
+                        <Button type="submit" size="sm" variant="soft" disabled={save.isPending || value === editing.value}>Save</Button>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => finish(editing)}>Cancel</Button>
                       </form>
                     ) : t.value}
                   </td>
                   <td className="pr-2 text-ink-2">{t.file}:{t.line}</td>
                   <td>
                     {!isEditing && (
-                      <Button size="sm" variant="ghost" onClick={() => { setEditing(t); setValue(t.value); setDiff(null); setNotice(null) }}>
+                      <Button
+                        ref={(el: HTMLButtonElement | null) => { if (el) buttons.current.set(id, el); else buttons.current.delete(id) }}
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => { save.reset(); setEditing({ ...t }); setValue(t.value); setDiff(null); setNotice(null) }}
+                      >
                         Edit<span className="sr-only"> {t.name}</span>
                       </Button>
                     )}

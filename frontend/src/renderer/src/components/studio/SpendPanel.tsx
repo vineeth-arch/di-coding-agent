@@ -9,13 +9,14 @@ import {
   type SpendAlert,
   type SpendRange,
 } from '@/lib/api/dicoding'
-import { alertTone, costLabel, errorMessage, formatINR, parseLimit } from './panelUtils'
+import { alertAmount, alertTone, buildLimitsPatch, costLabel, errorMessage, formatINR } from './panelUtils'
 
 const RANGES: Array<{ id: SpendRange; label: string }> = [
   { id: 'today', label: 'Today' },
   { id: '7d', label: '7 days' },
   { id: '30d', label: '30 days' },
 ]
+const rateFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 })
 const INPUT = 'w-36 rounded-lg border border-border bg-bg px-3 py-2 text-[13px] text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary'
 
 export function SpendPanel() {
@@ -40,7 +41,8 @@ export function SpendPanel() {
         <div className="space-y-2 rounded-xl border border-border bg-panel p-4">
           <p className="text-[20px] font-semibold">{formatINR(cost.data.total.inr)}</p>
           <p className="text-[12px] text-ink-2">
-            {costLabel(cost.data.total)} · rate ₹{cost.data.rate.usd_inr} per USD ({cost.data.rate.source})
+            {costLabel(cost.data.total)} · rate ₹{rateFormat.format(cost.data.rate.usd_inr)} per USD ({cost.data.rate.source}
+            {cost.data.rate.as_of ? `, as of ${cost.data.rate.as_of}` : ''})
           </p>
           {!cost.data.complete && unknown.length > 0 && (
             <p className="text-[12px] text-ink-2">Partial: no price for {unknown.join(', ')}.</p>
@@ -83,7 +85,8 @@ function AlertCard({ alert, title }: { alert: SpendAlert; title: string }) {
         <span className={`rounded-full px-2 py-0.5 ${alertTone(alert.state)}`}>{alert.state}</span>
       </div>
       <p className="mt-1 text-ink-2">
-        {formatINR(alert.spent_inr)} of {alert.state === 'none' ? 'no limit' : formatINR(alert.limit_inr)} ({alert.label})
+        {alertAmount(alert)} of {alert.state === 'none' ? 'no limit' : formatINR(alert.limit_inr)} ({alert.label})
+        {alert.state !== 'none' && alert.state !== 'unknown' ? `, ${alert.percent}%` : ''}
       </p>
       {alert.partial && alert.unknown_models && alert.unknown_models.length > 0 && (
         <p className="text-ink-2">Unpriced: {alert.unknown_models.join(', ')}</p>
@@ -100,6 +103,7 @@ function LimitsForm() {
   const [formError, setFormError] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: saveSpendLimits,
+    onMutate: () => setFormError(null),
     onSuccess: (l) => {
       qc.setQueryData(['di-spend-limits'], l)
       qc.invalidateQueries({ queryKey: ['di-spend-alerts'] })
@@ -111,15 +115,9 @@ function LimitsForm() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
-    const body: { daily_inr?: number; monthly_inr?: number } = {}
-    for (const [key, raw] of [['daily_inr', daily], ['monthly_inr', monthly]] as const) {
-      if (raw === null) continue // untouched: merge semantics leave it as is
-      const v = parseLimit(raw)
-      if (v === 'invalid') return setFormError('Limits must be a number of rupees, 0 or more.')
-      body[key] = v ?? 0 // blank clears the limit (0 = none)
-    }
-    if (Object.keys(body).length === 0) return setFormError('Change a limit before saving.')
-    save.mutate(body)
+    const patch = buildLimitsPatch(daily, monthly)
+    if ('error' in patch) return setFormError(patch.error)
+    save.mutate(patch.body)
   }
 
   return (
@@ -141,6 +139,7 @@ function LimitsForm() {
           <Button type="submit" size="sm" variant="soft" disabled={save.isPending}>Save limits</Button>
         </div>
       )}
+      <p role="status" className="text-[12px] text-ink-2">{save.isSuccess && !formError ? 'Saved' : ''}</p>
       {(formError || save.error) && (
         <p role="alert" className="text-[12px] text-danger">{formError ?? errorMessage(save.error)}</p>
       )}
