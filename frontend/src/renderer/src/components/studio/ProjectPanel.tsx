@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { projectsQuery } from '@/lib/api/projects'
@@ -6,12 +7,13 @@ import {
   approveProjectDecision,
   fetchDesignTokens,
   fetchProjectDecisions,
+  fetchQADebugPrompt,
   fetchQASuites,
   runQA,
   updateDesignToken,
   type DesignToken,
 } from '@/lib/api/dicoding'
-import { friendlyError, isNoFolder, suiteCounts, tokenSaveOutcome, tokenUpdateBody, validProjectId } from './panelUtils'
+import { friendlyError, hasQAFailures, isNoFolder, suiteCounts, tokenSaveOutcome, tokenUpdateBody, validProjectId } from './panelUtils'
 
 const INPUT = 'rounded-lg border border-border bg-bg px-3 py-2 text-[13px] text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary'
 
@@ -91,6 +93,14 @@ function Decisions({ projectId }: { projectId: string }) {
 function QA({ projectId }: { projectId: string }) {
   const suites = useQuery({ queryKey: ['di-qa-suites', projectId], queryFn: () => fetchQASuites(projectId) })
   const run = useMutation({ mutationFn: () => runQA(projectId) })
+  const navigate = useNavigate()
+  // Starts a fresh thread in this project on the new-thread page, with the debug prompt as its first message.
+  const debug = useMutation({
+    mutationFn: async (markdown: string) => {
+      const { prompt } = await fetchQADebugPrompt(projectId, markdown)
+      await navigate({ to: '/new', search: { space: projectId }, state: { newThreadPrompt: { text: prompt, mode: 'send' } } })
+    },
+  })
   const list = suites.data?.suites ?? []
   const noFolder = isNoFolder(suites.error) || isNoFolder(run.error)
   const runError = run.error && !noFolder ? friendlyError(run.error) : null
@@ -120,6 +130,14 @@ function QA({ projectId }: { projectId: string }) {
         })}
       </ul>
       {runError && <p role="alert" className="text-[12px] text-danger">{runError}</p>}
+      {run.data && hasQAFailures(run.data.result) && (
+        <div className="space-y-1">
+          <Button size="sm" variant="soft" disabled={debug.isPending} onClick={() => debug.mutate(run.data.markdown)}>
+            {debug.isPending ? 'Starting…' : 'Debug with an independent agent'}
+          </Button>
+          {debug.error && <p role="alert" className="text-[12px] text-danger">{friendlyError(debug.error)}</p>}
+        </div>
+      )}
       {run.data && (
         <pre tabIndex={0} aria-label="QA evidence" className="max-h-80 overflow-auto whitespace-pre-wrap rounded-xl border border-border bg-panel p-3 text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
           {run.data.markdown}

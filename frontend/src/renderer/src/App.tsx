@@ -5,6 +5,7 @@ import { BackendTransition } from '@/components/connection/BackendTransition'
 import { Horizon, HorizonStatus, bootEntrance } from '@/components/launch/Horizon'
 import { LaunchScreen, ReconnectingBanner } from '@/components/launch/LaunchScreen'
 import { OnboardingGate } from '@/components/onboarding/OnboardingGate'
+import { SpendAlertWatcher } from '@/components/studio/SpendAlertWatcher'
 import { SidePanelStateProvider } from '@/components/session/SidePanelState'
 import { apiRequestRevision } from '@/lib/api/client'
 import { AssistantTriggers } from '@/lib/assistant/AssistantTriggers'
@@ -51,6 +52,7 @@ export function App({ router }: { router: RegisteredRouter }) {
                   </OnboardingGate>
                 ) : <RouterProvider router={router} />}
                 <ReconnectingBanner show={status === 'reconnecting'} />
+                {main && <SpendAlertWatcher />}
               </>
             ) : (
               <LaunchScreen />

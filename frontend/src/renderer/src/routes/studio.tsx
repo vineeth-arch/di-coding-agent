@@ -7,6 +7,7 @@ import {
   Compass,
   Cpu,
   FolderKanban,
+  GitBranch,
   IndianRupee,
   Lock,
   OctagonX,
@@ -23,6 +24,7 @@ import { PrivacyPanel } from '@/components/studio/PrivacyPanel'
 import { SpendPanel } from '@/components/studio/SpendPanel'
 import { DiscoverPanel } from '@/components/studio/DiscoverPanel'
 import { ProjectPanel } from '@/components/studio/ProjectPanel'
+import { GitHubPanel } from '@/components/studio/GitHubPanel'
 import {
   approveDIProposal,
   collectDIProposal,
@@ -51,7 +53,7 @@ export const Route = createFileRoute('/studio')({
   component: StudioPage,
 })
 
-type StudioTab = 'providers' | 'quota' | 'registry' | 'devstudio' | 'recovery' | 'privacy' | 'spend' | 'discover' | 'project'
+type StudioTab = 'providers' | 'quota' | 'registry' | 'devstudio' | 'recovery' | 'privacy' | 'spend' | 'discover' | 'project' | 'github'
 
 const ROUTING_MODES = [
   { id: 'manual', label: 'Manual Selection' },
@@ -115,6 +117,7 @@ function StudioPage() {
             { id: 'spend', label: 'Spend', Icon: IndianRupee },
             { id: 'discover', label: 'Discover MCP', Icon: Compass },
             { id: 'project', label: 'Project Tools', Icon: FolderKanban },
+            { id: 'github', label: 'GitHub', Icon: GitBranch },
           ] as const
         ).map(({ id, label, Icon }) => (
           <Button
@@ -154,6 +157,7 @@ function StudioPage() {
           {tab === 'spend' && <SpendPanel />}
           {tab === 'discover' && <DiscoverPanel />}
           {tab === 'project' && <ProjectPanel />}
+          {tab === 'github' && <GitHubPanel />}
         </div>
       </div>
     </div>

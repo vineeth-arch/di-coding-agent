@@ -456,3 +456,7 @@ export const fetchDesignTokens = (id: string) =>
   get<{ tokens: DesignToken[]; truncated: boolean }>(projectDI(id, '/design/tokens'))
 export const updateDesignToken = (id: string, body: DesignTokenUpdate) =>
   put<{ diff: string }>(projectDI(id, '/design/tokens'), body)
+
+// Prompt for an independent debugging agent, built from a QA run's markdown evidence.
+export const fetchQADebugPrompt = (id: string, markdown: string) =>
+  post<{ prompt: string }>(projectDI(id, '/qa/debug-prompt'), { markdown })
