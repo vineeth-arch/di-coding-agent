@@ -68,6 +68,7 @@ function BrowserSessionPanel({ entry, idleMs, controlled }: { entry: BrowserSess
         onClose={entry.presentation?.onClose}
         onAddBrowserAnnotation={entry.presentation?.onAddBrowserAnnotation}
         onUploadAttachment={entry.presentation?.onUploadAttachment}
+        projectId={entry.presentation?.projectId}
       />}
     </div>
   )
@@ -75,14 +76,14 @@ function BrowserSessionPanel({ entry, idleMs, controlled }: { entry: BrowserSess
 
 export function BrowserPanelSlot({ sessionId, visible, ...presentation }: BrowserPresentation & { sessionId: string; visible: boolean }) {
   const sessions = useBrowserSessions()
-  const { onClose, onOpenTab, onAddBrowserAnnotation, onUploadAttachment } = presentation
+  const { onClose, onOpenTab, onAddBrowserAnnotation, onUploadAttachment, projectId } = presentation
   const getEntry = useCallback(() => sessions.getSnapshot().find((entry) => entry.id === sessionId), [sessions, sessionId])
   const entry = useSyncExternalStore(sessions.subscribe, getEntry)
   const update = useCallback((target: PreviewTarget) => sessions.update(sessionId, { target }), [sessions, sessionId])
   useLayoutEffect(() => {
     if (!visible) return
-    return sessions.present(sessionId, { onClose, onOpenTab, onAddBrowserAnnotation, onUploadAttachment })
-  }, [sessions, sessionId, visible, onClose, onOpenTab, onAddBrowserAnnotation, onUploadAttachment])
+    return sessions.present(sessionId, { onClose, onOpenTab, onAddBrowserAnnotation, onUploadAttachment, projectId })
+  }, [sessions, sessionId, visible, onClose, onOpenTab, onAddBrowserAnnotation, onUploadAttachment, projectId])
   if (!clientRuntime.capabilities.previewWebview) {
     return entry ? <PreviewPanel {...presentation} visible={visible} target={entry.target} reloads={entry.reloads} onTargetChange={update} /> : null
   }
