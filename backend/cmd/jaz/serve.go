@@ -168,6 +168,7 @@ func serveOptions(args []string) []fx.Option {
 			app.DeclareMCPServers,
 			app.StartCloudSync,
 			app.MigrateLegacyProjects,
+			wireHandoverDecisions,
 			startServer,
 		),
 	}
@@ -255,6 +256,38 @@ func (d decisionProjects) ProjectForSession(_ context.Context, id string) (strin
 		return "", err
 	}
 	return d.projects.ProjectOf(session)
+}
+
+// wireHandoverDecisions lets model-switch handovers carry the project's
+// approved and proposed decisions.
+func wireHandoverDecisions(manager *acp.Manager, store *sqlitestore.Store, localProjects *projects.Service) {
+	manager.SetDecisionLister(handoverDecisions{
+		store:    memoryservice.NewDecisionStore(store.DB()),
+		projects: decisionProjects{sessions: store, projects: localProjects},
+	})
+}
+
+type handoverDecisions struct {
+	store    *memoryservice.DecisionStore
+	projects decisionProjects
+}
+
+func (h handoverDecisions) ListForSession(ctx context.Context, sessionID string) ([]acp.HandoverDecision, error) {
+	projectID, err := h.projects.ProjectForSession(ctx, sessionID)
+	if err != nil || projectID == "" {
+		return nil, err
+	}
+	var out []acp.HandoverDecision
+	for _, status := range []string{memoryservice.DecisionApproved, memoryservice.DecisionProposed} {
+		ds, err := h.store.List(ctx, projectID, status, 20)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range ds {
+			out = append(out, acp.HandoverDecision{Title: d.Title, Status: d.Status, Rationale: d.Rationale})
+		}
+	}
+	return out, nil
 }
 
 func conciseError(err error) error {
