@@ -29,6 +29,9 @@ export const systemCommands = {
   spawn: spawn as (cmd: string, args: string[], opts: { detached: boolean; stdio: 'ignore' }) => { unref(): void },
 }
 const run = (cmd: string, args: string[]) => systemCommands.run(cmd, args)
+// ponytail: Electron's fs treats app.asar as an archive, so fs.rm on an app bundle stops at it (ENOTEMPTY)
+// and leaves a broken half-bundle. Anything that may hold an .app is removed with /bin/rm instead.
+const removeTree = (path: string) => run('/bin/rm', ['-rf', path]).then(() => undefined)
 const ROLLBACK_AFTER_SECONDS = 90
 
 type ReleaseAsset = { name: string; browser_download_url: string; size: number }
@@ -132,7 +135,7 @@ export async function cleanupStaleTempDirs(keepDir?: string): Promise<void> {
         .filter((name) => TEMP_PREFIXES.some((prefix) => name.startsWith(prefix)))
         .map((name) => join(tmpdir(), name))
         .filter((fullPath) => fullPath !== keepDir)
-        .map((fullPath) => rm(fullPath, { recursive: true, force: true }).catch(() => {})),
+        .map((fullPath) => removeTree(fullPath).catch(() => {})),
     )
   } catch {
     // Best-effort cleanup; never block updates
@@ -171,7 +174,7 @@ const shQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
 export function rollbackScript(target: string): string {
   return (
     `T=${shQuote(target)}; sleep ${ROLLBACK_AFTER_SECONDS}; ` +
-    `if [ -e "$T.old/.pending" ]; then rm -rf "$T.failed"; mv "$T" "$T.failed" && mv "$T.old" "$T" && open "$T"; fi`
+    `if [ -e "$T.old/.pending" ] && [ -e "$T.old/Contents/Info.plist" ]; then rm -rf "$T.failed"; mv "$T" "$T.failed" && mv "$T.old" "$T" && open "$T"; fi`
   )
 }
 
@@ -184,7 +187,10 @@ export async function finalizePreviousUpdate(): Promise<void> {
     () => true,
     () => false,
   )
-  if (intact) await rm(`${target}.old`, { recursive: true, force: true }).catch(() => {})
+  if (!intact) return
+  const old = `${target}.old`
+  await rm(join(old, '.pending'), { force: true }).catch(() => {}) // cancel the rollback before anything else
+  await removeTree(old).catch(() => {})
 }
 
 export class ForkUpdater extends EventEmitter {
@@ -318,7 +324,7 @@ export class ForkUpdater extends EventEmitter {
       this.fetched = version
       this.emit('update-downloaded', { version })
     } catch (err) {
-      await rm(dir, { recursive: true, force: true }).catch(() => {})
+      await removeTree(dir).catch(() => {})
       throw err
     }
   }
@@ -361,8 +367,9 @@ export class ForkUpdater extends EventEmitter {
     const copy = `${target}.update`
     const old = `${target}.old`
     try {
-      await rm(copy, { recursive: true, force: true })
-      await rm(old, { recursive: true, force: true })
+      await removeTree(copy)
+      await removeTree(old)
+      if (await access(old).then(() => true, () => false)) throw new Error(`Could not remove old backup ${old}`)
       await run('/usr/bin/ditto', [this.staged, copy]) // same volume as the target, so the swap is a rename
       await rename(target, old)
       try {
@@ -378,12 +385,12 @@ export class ForkUpdater extends EventEmitter {
       } catch {
         // no watchdog: the backup is still on disk for a manual restore
       }
-      await rm(dirname(this.dmg), { recursive: true, force: true }).catch(() => {})
+      await removeTree(dirname(this.dmg)).catch(() => {})
       this.dmg = undefined
       this.staged = undefined
       this.fetched = undefined
     } catch (err) {
-      await rm(copy, { recursive: true, force: true }).catch(() => {})
+      await removeTree(copy).catch(() => {})
       throw err
     }
     app.relaunch()

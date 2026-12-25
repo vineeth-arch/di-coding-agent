@@ -37,7 +37,7 @@ const realRun = systemCommands.run
 const realSpawn = systemCommands.spawn
 
 // Fakes hdiutil/defaults/ditto/xattr/codesign. codesign must be asked for --deep --strict.
-function installFakeSystem({ failCodesign = false } = {}) {
+function installFakeSystem({ failCodesign = false, failRm = false } = {}) {
   const calls = []
   systemCommands.run = async (cmd, args) => {
     calls.push([cmd.split('/').pop(), ...args])
@@ -46,6 +46,10 @@ function installFakeSystem({ failCodesign = false } = {}) {
       await mkdir(join(mount, 'Design Insaeit Agent.app', 'Contents', 'MacOS'), { recursive: true })
       await writeFile(join(mount, 'Design Insaeit Agent.app', 'Contents', 'MacOS', 'Design Insaeit Agent'), 'new')
       await writeFile(join(mount, 'Design Insaeit Agent.app', 'Contents', 'Info.plist'), 'plist')
+    }
+    if (cmd === '/bin/rm') {
+      if (failRm) throw new Error('rm failed')
+      await rm(args[args.length - 1], { recursive: true, force: true })
     }
     if (cmd.endsWith('defaults')) return { stdout: 'com.designinsaeit.dicoding\n', stderr: '' }
     if (cmd.endsWith('ditto')) await cp(args[0], args[1], { recursive: true })
@@ -559,4 +563,50 @@ test('e2e: only the exact Design-Insaeit-Agent-<version>-<arch>.dmg asset is acc
     await updater.checkForUpdates()
     expect((await err).message).toContain(DMG)
   })
+})
+
+// Electron's fs treats app.asar as an archive: fs.rm on a bundle stops at it (ENOTEMPTY) and leaves
+// Contents/Resources/app.asar behind. Bundles must be removed with /bin/rm, never fs.rm.
+test('e2e: a half-deleted backup left by an older updater does not block the next install', async () => {
+  const { root, target } = await makeTarget()
+  appCalls.relaunch = 0
+  try {
+    await mkdir(join(`${target}.old`, 'Contents', 'Resources'), { recursive: true })
+    await writeFile(join(`${target}.old`, 'Contents', 'Resources', 'app.asar'), 'remnant')
+    await withFake({ release: goodRelease(), sums: `${dmgHash}  ${DMG}\n` }, async (fake) => {
+      const updater = await downloadedUpdater()
+      await updater.install()
+      expect(fake.system.calls).toContainEqual(['rm', '-rf', `${target}.old`])
+      expect(await readFile(join(target, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('new')
+      expect(await readFile(join(`${target}.old`, 'Contents', 'MacOS', 'Design Insaeit Agent'), 'utf8')).toBe('old')
+      await updater.confirmHealthy()
+      expect(fake.system.calls).toContainEqual(['rm', '-rf', `${target}.old`])
+      await expect(stat(`${target}.old`)).rejects.toThrow()
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('rollbackScript never restores an incomplete backup', () => {
+  const script = rollbackScript('/Applications/Design Insaeit Agent.app')
+  expect(script).toContain('[ -e "$T.old/.pending" ] && [ -e "$T.old/Contents/Info.plist" ]')
+})
+
+test('finalizePreviousUpdate cancels the rollback even when removing the backup fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dia-finalize-'))
+  const target = join(root, 'Design Insaeit Agent.app')
+  const fake = installFakeSystem({ failRm: true })
+  try {
+    await mkdir(join(target, 'Contents'), { recursive: true })
+    await writeFile(join(target, 'Contents', 'Info.plist'), 'plist')
+    await mkdir(join(`${target}.old`, 'Contents'), { recursive: true })
+    await writeFile(join(`${target}.old`, '.pending'), '')
+    mockExePath = join(target, 'Contents', 'MacOS', 'Design Insaeit Agent')
+    await finalizePreviousUpdate()
+    await expect(stat(join(`${target}.old`, '.pending'))).rejects.toThrow()
+  } finally {
+    fake.restore()
+    await rm(root, { recursive: true, force: true })
+  }
 })
