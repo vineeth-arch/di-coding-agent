@@ -41,17 +41,7 @@ type Service struct{}
 func NewService() *Service { return &Service{} }
 
 func gh(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	switch {
-	case errors.Is(err, exec.ErrNotFound):
-		return nil, ErrNotInstalled
-	case err != nil:
-		return nil, fmt.Errorf("gh %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return out, nil
+	return run(ctx, "", "gh", args...)
 }
 
 // Login returns the signed-in GitHub login, or ErrNotInstalled / ErrNotLoggedIn.
