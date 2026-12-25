@@ -24,6 +24,10 @@ const (
 	DefaultRemoteTTL     = 10 * time.Minute
 	defaultRemoteLimit   = 30
 	maxRemoteBody        = 4 << 20
+	maxRemoteLimit       = 100
+	maxRemotePages       = 50
+	maxRemoteCacheItems  = 256
+	maxRemoteErrBody     = 4 << 10
 )
 
 // ErrRemoteSchema is matched by errors.Is for any RemoteSchemaError.
@@ -92,7 +96,9 @@ type RemotePage struct {
 }
 
 type RemoteOptions struct {
-	BaseURL    string
+	BaseURL string
+	// HTTPClient, if supplied, must set its own Timeout (or the caller must
+	// pass a ctx with a deadline); the default client has a 20 s timeout.
 	HTTPClient *http.Client
 	TTL        time.Duration
 	Now        func() time.Time
@@ -144,6 +150,7 @@ func (c *RemoteClient) Search(ctx context.Context, query, cursor string, limit i
 	if limit <= 0 {
 		limit = defaultRemoteLimit
 	}
+	limit = min(limit, maxRemoteLimit)
 	params := url.Values{"limit": {strconv.Itoa(limit)}, "version": {"latest"}}
 	if query = strings.TrimSpace(query); query != "" {
 		params.Set("search", query)
@@ -165,16 +172,39 @@ func (c *RemoteClient) Search(ctx context.Context, query, cursor string, limit i
 		return RemotePage{}, err
 	}
 	c.mu.Lock()
-	c.cache[endpoint] = cachedPage{page: clonePage(page), expires: c.now().Add(c.ttl)}
+	c.store(endpoint, page)
 	c.mu.Unlock()
 	return page, nil
 }
 
-// SearchAll follows cursors for at most maxPages pages (minimum 1).
+// store sweeps expired entries and evicts oldest-first beyond the cap. Caller holds c.mu.
+func (c *RemoteClient) store(endpoint string, page RemotePage) {
+	now := c.now()
+	for key, item := range c.cache {
+		if !now.Before(item.expires) {
+			delete(c.cache, key)
+		}
+	}
+	c.cache[endpoint] = cachedPage{page: clonePage(page), expires: now.Add(c.ttl)}
+	for len(c.cache) > maxRemoteCacheItems {
+		oldest, first := "", true
+		var oldestAt time.Time
+		for key, item := range c.cache {
+			if first || item.expires.Before(oldestAt) {
+				oldest, oldestAt, first = key, item.expires, false
+			}
+		}
+		delete(c.cache, oldest)
+	}
+}
+
+// SearchAll follows cursors for at most maxPages pages (1..50). A cursor that
+// repeats is a RemoteSchemaError.
 func (c *RemoteClient) SearchAll(ctx context.Context, query string, maxPages int) ([]RemoteServer, error) {
 	var all []RemoteServer
 	cursor := ""
-	for range max(maxPages, 1) {
+	seen := map[string]bool{"": true}
+	for range min(max(maxPages, 1), maxRemotePages) {
 		page, err := c.Search(ctx, query, cursor, 0)
 		if err != nil {
 			return nil, err
@@ -183,6 +213,10 @@ func (c *RemoteClient) SearchAll(ctx context.Context, query string, maxPages int
 		if cursor = page.NextCursor; cursor == "" {
 			break
 		}
+		if seen[cursor] {
+			return nil, &RemoteSchemaError{Reason: "cursor did not advance"}
+		}
+		seen[cursor] = true
 	}
 	return all, nil
 }
@@ -199,12 +233,13 @@ func (c *RemoteClient) fetch(ctx context.Context, endpoint string) (RemotePage, 
 		return RemotePage{}, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxRemoteErrBody))
+		return RemotePage{}, &RemoteHTTPError{Status: resp.StatusCode, Body: truncate(string(errBody), 200)}
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody+1))
 	if err != nil {
 		return RemotePage{}, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return RemotePage{}, &RemoteHTTPError{Status: resp.StatusCode, Body: truncate(string(body), 200)}
 	}
 	if len(body) > maxRemoteBody {
 		return RemotePage{}, &RemoteSchemaError{Reason: "response too large"}

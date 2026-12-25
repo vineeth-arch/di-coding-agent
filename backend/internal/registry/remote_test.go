@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -176,5 +178,93 @@ func TestRemoteCacheReturnsIndependentCopies(t *testing.T) {
 	second, _ := client.Search(context.Background(), "x", "", 0)
 	if second.Servers[0].Name == "mutated" {
 		t.Fatal("cache leaked caller mutation")
+	}
+}
+
+func TestRemoteCacheSweepsExpiredAndCapsEntries(t *testing.T) {
+	var hits atomic.Int32
+	srv := fixtureServer(t, &hits, nil)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	client := NewRemoteClient(RemoteOptions{BaseURL: srv.URL, TTL: time.Minute, Now: func() time.Time { return now }})
+	ctx := context.Background()
+	_, _ = client.Search(ctx, "old", "", 0)
+	now = now.Add(2 * time.Minute)
+	_, _ = client.Search(ctx, "new", "", 0)
+	if len(client.cache) != 1 {
+		t.Fatalf("expired entry not swept, cache has %d", len(client.cache))
+	}
+	for i := range 300 {
+		now = now.Add(time.Millisecond)
+		_, _ = client.Search(ctx, "q"+strconv.Itoa(i), "", 0)
+	}
+	if len(client.cache) > 256 {
+		t.Fatalf("cache grew to %d", len(client.cache))
+	}
+	before := hits.Load()
+	_, _ = client.Search(ctx, "q0", "", 0) // oldest was evicted
+	if hits.Load() != before+1 {
+		t.Fatal("oldest entry should have been evicted")
+	}
+	before = hits.Load()
+	_, _ = client.Search(ctx, "q299", "", 0) // newest survives
+	if hits.Load() != before {
+		t.Fatal("newest entry should still be cached")
+	}
+}
+
+func TestRemoteSearchAllStopsOnRepeatedCursor(t *testing.T) {
+	page := fixture(t, "registry_servers.json")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Replace(string(page), "page2-cursor", "same", 1)))
+	}))
+	defer srv.Close()
+	_, err := NewRemoteClient(RemoteOptions{BaseURL: srv.URL}).SearchAll(context.Background(), "", 10)
+	var schemaErr *RemoteSchemaError
+	if !errors.As(err, &schemaErr) || !strings.Contains(err.Error(), "cursor did not advance") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRemoteSearchAllClampsMaxPagesAndLimit(t *testing.T) {
+	page := fixture(t, "registry_servers.json")
+	var hits atomic.Int32
+	var lastQuery atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hits.Add(1)
+		lastQuery.Store(r.URL.RawQuery)
+		_, _ = w.Write([]byte(strings.Replace(string(page), "page2-cursor", "c"+strconv.Itoa(int(n)), 1)))
+	}))
+	defer srv.Close()
+	client := NewRemoteClient(RemoteOptions{BaseURL: srv.URL})
+	if _, err := client.SearchAll(context.Background(), "", 1000); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 50 {
+		t.Fatalf("hits = %d, want 50", hits.Load())
+	}
+	_, _ = client.Search(context.Background(), "z", "", 5000)
+	if !strings.Contains(lastQuery.Load().(string), "limit=100") {
+		t.Fatalf("query = %v", lastQuery.Load())
+	}
+}
+
+func TestRemoteHTTPErrorBodyIsBounded(t *testing.T) {
+	var sent atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(500)
+		chunk := []byte(strings.Repeat("x", 1024))
+		for range 512 {
+			n, err := w.Write(chunk)
+			sent.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	_, err := NewRemoteClient(RemoteOptions{BaseURL: srv.URL}).Search(context.Background(), "", "", 0)
+	var httpErr *RemoteHTTPError
+	if !errors.As(err, &httpErr) || len(httpErr.Body) > 200 {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -6,8 +6,12 @@ Branch wave1/track-c-registry. Everything is in package `registry`; no existing 
 
 - `NewRemoteClient(RemoteOptions{}) *RemoteClient` with `Search(ctx, query, cursor, limit) (RemotePage, error)` and `SearchAll(ctx, query, maxPages) ([]RemoteServer, error)`.
   Defaults: base https://registry.modelcontextprotocol.io, TTL 10 min, page size 30, sends `version=latest`.
-  Errors: `*RemoteSchemaError` (matches `errors.Is(err, ErrRemoteSchema)`), `*RemoteHTTPError{Status}`. Errors are never cached.
-- `CheckHealth(ctx, mcpconfig.Server, timeout) HealthReport`. Reuses `mcp.Manager.Test`. Classes: spawn_failed, auth_required, timeout, protocol_error.
+  Errors: `*RemoteSchemaError` (matches `errors.Is(err, ErrRemoteSchema)`), `*RemoteHTTPError{Status}`. Errors are never cached. Limit clamps to 100, SearchAll to 50 pages and errors on a repeated cursor, cache holds at most 256 entries. A caller-supplied HTTPClient must set a Timeout.
+- `CheckHealth(ctx, mcpconfig.Server, timeout, registry.HealthOptions{Installed bool}) HealthReport`. Reuses `mcp.Manager.Test`.
+  Classes: spawn_failed, auth_required, timeout, protocol_error, install_required, cancelled.
+  Timeout <= 0 means 20 s; anything above 25 s is clamped (internal/mcp's cap).
+  `Installed: true` runs the config's command as-is (the app already does that on every connect). `Installed: false` (a config built from a registry listing) refuses stdio commands whose basename is npx, pnpx, pnpm, bunx, yarn, npm, uvx, pipx, pip, pip3, docker, podman, go, cargo, curl, wget, sh, bash or zsh, without spawning, class install_required.
+  The installed-server route passes `Installed: true`.
 
 ## Wiring to add (owner of httpapi / app composition does this)
 
@@ -23,7 +27,7 @@ Branch wave1/track-c-registry. Everything is in package `registry`; no existing 
             *registry.RemoteHTTPError / network error -> 502 {"error":"registry_unavailable"}
        POST /api/registry/mcp/{id}/health
             -> find the installed server via the MCP store (ListMCPServers, match ID),
-               report := registry.CheckHealth(r.Context(), server, 0); JSON(report)
+               report := registry.CheckHealth(r.Context(), server, 0, registry.HealthOptions{Installed: true}); JSON(report)
 
 3. HealthReport.Latency is a time.Duration (nanoseconds in JSON). Convert to ms in the handler if the UI wants ms.
 
