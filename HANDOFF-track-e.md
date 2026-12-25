@@ -9,7 +9,7 @@ bundle, _ := qa.Evidence(ctx, projectDir, res)           // <=50 failures, <=64K
 md := bundle.Markdown()                                  // for the debugging agent
 ```
 
-Suite statuses from Detect: `available`, `unavailable` (Reason "dependencies not installed"), `present` (axe, informational, never run). Run reports unavailable suites as `status: "unavailable"`. Suite result statuses: passed, failed, timeout, error, canceled, unavailable.
+Suite statuses from Detect: `available`, `unavailable` (Reason "dependencies not installed"), `present` (axe, informational, never run). Run reports unavailable suites as `status: "unavailable"`. Suite result statuses: passed, failed, timeout (our own per-suite deadline only), cancelled (caller context), error, unavailable. Vitest and Playwright run from the project node_modules/.bin binary (never npx); Run rebuilds every command from the suite kind and ignores any caller-supplied Command.
 
 ## Route to add (httpapi, not mine)
 
@@ -34,7 +34,7 @@ When `bundle.Failures` is non-empty, pass `bundle.Markdown()` as the first messa
 
 ## Notes
 
-- Suites run sequentially with a minimal env allowlist (PATH, HOME, TMPDIR, Go vars, CI=1, `npm_config_yes=false`). Parent secrets are not inherited.
-- Timeouts kill the whole process group (Unix), so the `go test` child binary cannot hang Run. Windows builds compile but kill only the direct child.
+- Suites run sequentially with a minimal env allowlist (PATH, HOME, TMPDIR, Go and Node vars; GOTOOLCHAIN=local and GOFLAGS=-mod=readonly unless set; GOPROXY userinfo stripped; CI=1). Parent secrets are not inherited.
+- Timeouts and cancels send SIGTERM to the whole process group, then SIGKILL after 5 s; the group is also killed after a normal exit (Unix), so the `go test` child binary cannot hang Run. Windows builds compile but kill only the direct child.
 - Secrets are masked via `internal/redact` plus AWS key ids (AKIA/ASIA), which `redact` lacks. Consider adding AKIA to `redact` itself later.
 - `testdata/` fixtures contain nested go.mod files, so `./...` ignores them.

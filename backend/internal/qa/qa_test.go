@@ -43,7 +43,7 @@ func TestDetectVitestWithoutNodeModules(t *testing.T) {
 
 func TestDetectVitestInstalledAndConfigOnly(t *testing.T) {
 	ss, _ := Detect("testdata/vitest-installed")
-	if v := find(t, ss, "vitest"); v.Status != StatusAvailable || v.Command[0] != "npx" {
+	if v := find(t, ss, "vitest"); v.Status != StatusAvailable || !strings.HasSuffix(v.Command[0], "vitest") {
 		t.Fatalf("vitest = %+v", v)
 	}
 	dir := t.TempDir()
@@ -66,7 +66,7 @@ func TestDetectPlaywrightAndAxe(t *testing.T) {
 	}
 	ss, _ = Detect("testdata/playwright-axe")
 	p := find(t, ss, "playwright")
-	if p.Status != StatusAvailable || strings.Join(p.Command, " ") != "npx playwright test --reporter=json" {
+	if p.Status != StatusAvailable || !strings.HasSuffix(strings.Join(p.Command, " "), "playwright test --reporter=json") {
 		t.Fatalf("playwright = %+v", p)
 	}
 	if a := find(t, ss, "axe"); a.Status != StatusPresent {
@@ -98,7 +98,7 @@ func TestRunGoFixture(t *testing.T) {
 		t.Fatalf("failures = %+v", sr.Failures)
 	}
 	f := sr.Failures[0]
-	if f.Test != "TestAddBroken" || f.File != "a_test.go" || f.Line != 14 {
+	if f.Test != "TestAddBroken" || f.File != "a_test.go" || f.Line != 12 {
 		t.Fatalf("failure = %+v", f)
 	}
 	if !strings.Contains(f.Output, "Add(2,2) = 4, want 5") || !strings.Contains(f.Output, "about to fail") {

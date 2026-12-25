@@ -1,13 +1,13 @@
 package qa
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -22,15 +22,24 @@ var (
 
 func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
 
-// relPath makes p relative to dir when it lives under it.
+// relPath makes p relative to dir (already symlink-resolved) when it lives
+// under it.
 func relPath(dir, p string) string {
 	if p == "" || !filepath.IsAbs(p) {
 		return filepath.ToSlash(p)
 	}
-	if r, err := filepath.Rel(dir, p); err == nil && !strings.HasPrefix(r, "..") {
+	if within(dir, p) {
+		r, _ := filepath.Rel(dir, p)
 		return filepath.ToSlash(r)
 	}
 	return filepath.ToSlash(p)
+}
+
+func resolveDir(dir string) string {
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		return r
+	}
+	return dir
 }
 
 type goEvent struct {
@@ -40,8 +49,12 @@ type goEvent struct {
 	Output  string
 }
 
+const maxEventLine = 1 << 20
+
 // parseGoJSON parses `go test -json` output. Lines that are not JSON events
-// (a killed run can leave a partial last line) are ignored.
+// (a killed run can leave a partial last line) and oversized lines are
+// skipped without losing later events. Only leaf failures are reported: a
+// parent test that fails merely because a subtest failed is not counted.
 func parseGoJSON(data []byte, dir, module string) ([]Failure, Counts) {
 	var (
 		counts  Counts
@@ -51,11 +64,18 @@ func parseGoJSON(data []byte, dir, module string) ([]Failure, Counts) {
 		pkgFail = map[string]bool{}
 		pkgTest = map[string]bool{} // packages with at least one failed test
 	)
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for sc.Scan() {
+	for len(data) > 0 {
+		line := data
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			line, data = data[:i], data[i+1:]
+		} else {
+			data = nil
+		}
+		if len(line) > maxEventLine || len(line) == 0 {
+			continue
+		}
 		var ev goEvent
-		if json.Unmarshal(sc.Bytes(), &ev) != nil {
+		if json.Unmarshal(line, &ev) != nil {
 			continue
 		}
 		key := ev.Package + "\x00" + ev.Test
@@ -74,7 +94,6 @@ func parseGoJSON(data []byte, dir, module string) ([]Failure, Counts) {
 			}
 		case "fail":
 			if ev.Test != "" {
-				counts.Failed++
 				if _, dup := failed[key]; !dup {
 					order = append(order, key)
 				}
@@ -88,7 +107,11 @@ func parseGoJSON(data []byte, dir, module string) ([]Failure, Counts) {
 	var out []Failure
 	for _, key := range order {
 		ev := failed[key]
-		out = append(out, goFailure(ev, output[key], dir, module))
+		if hasFailedSubtest(failed, ev) {
+			continue
+		}
+		counts.Failed++
+		out = append(out, goFailure(ev, output[key], module))
 	}
 	// Package failed without any failing test: build error, panic, or timeout.
 	var pkgs []string
@@ -97,26 +120,40 @@ func parseGoJSON(data []byte, dir, module string) ([]Failure, Counts) {
 			pkgs = append(pkgs, p)
 		}
 	}
-	sortStrings(pkgs)
+	sort.Strings(pkgs)
 	for _, p := range pkgs {
 		lines := output[p+"\x00"]
-		f := Failure{Suite: KindGo, Test: "(package) " + p, Output: strings.Join(lines, "\n"), Message: lastMeaningful(lines)}
-		out = append(out, f)
+		out = append(out, Failure{Suite: KindGo, Test: "(package) " + p, Output: strings.Join(lines, "\n"), Message: lastMeaningful(lines)})
 		counts.Failed++
 	}
 	return out, counts
 }
 
-func goFailure(ev goEvent, lines []string, dir, module string) Failure {
+func hasFailedSubtest(failed map[string]goEvent, ev goEvent) bool {
+	prefix := ev.Package + "\x00" + ev.Test + "/"
+	for k := range failed {
+		if strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// goFailure uses the first file:line in the output as the location and the
+// last one's text as the message.
+func goFailure(ev goEvent, lines []string, module string) Failure {
 	f := Failure{Suite: KindGo, Test: ev.Test, Output: strings.Join(lines, "\n")}
 	pkgDir := ""
-	if module != "" && strings.HasPrefix(ev.Package, module) {
-		pkgDir = strings.TrimPrefix(strings.TrimPrefix(ev.Package, module), "/")
+	if module != "" && strings.HasPrefix(ev.Package, module+"/") {
+		pkgDir = strings.TrimPrefix(ev.Package, module+"/")
 	}
 	for _, l := range lines {
 		if m := goFileLine.FindStringSubmatch(l); m != nil {
-			n, _ := strconv.Atoi(m[2])
-			f.File, f.Line, f.Message = filepath.ToSlash(filepath.Join(pkgDir, m[1])), n, strings.TrimSpace(m[3])
+			if f.File == "" {
+				n, _ := strconv.Atoi(m[2])
+				f.File, f.Line = filepath.ToSlash(filepath.Join(pkgDir, m[1])), n
+			}
+			f.Message = strings.TrimSpace(m[3])
 		}
 	}
 	if f.Message == "" {
@@ -134,14 +171,6 @@ func lastMeaningful(lines []string) string {
 		return l
 	}
 	return ""
-}
-
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
 }
 
 // ---- Vitest (Jest-compatible JSON reporter) ----
@@ -168,6 +197,7 @@ func parseVitest(data []byte, dir string) ([]Failure, Counts, error) {
 	if err := json.Unmarshal(data, &rep); err != nil {
 		return nil, Counts{}, err
 	}
+	dir = resolveDir(dir)
 	var (
 		out []Failure
 		c   Counts
@@ -276,6 +306,7 @@ func parsePlaywright(data []byte, dir string) ([]Failure, Counts, error) {
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		return nil, Counts{}, err
 	}
+	dir = resolveDir(dir)
 	var (
 		out []Failure
 		c   Counts
@@ -320,7 +351,7 @@ func parsePlaywright(data []byte, dir string) ([]Failure, Counts, error) {
 func playwrightFailure(t pwTest, name string, sp pwSpec, dir string) Failure {
 	f := Failure{Suite: KindPlaywright, Test: name, File: relPath(dir, sp.File), Line: sp.Line}
 	var consoleSeen = map[string]bool{}
-	resolvedDir, _ := filepath.EvalSymlinks(dir)
+	resolvedDir := dir
 	for _, r := range t.Results {
 		errs := r.Errors
 		if len(errs) == 0 && r.Error != nil {
@@ -375,7 +406,7 @@ func joinNonEmpty(a, b string) string {
 }
 
 // existingUnder returns the resolved absolute path when p is an existing
-// regular file inside dir.
+// regular file inside dir (dir must already be symlink-resolved).
 func existingUnder(dir, resolvedDir, p string) (string, bool) {
 	if p == "" {
 		return "", false
@@ -384,17 +415,10 @@ func existingUnder(dir, resolvedDir, p string) (string, bool) {
 		p = filepath.Join(dir, p)
 	}
 	rp, err := filepath.EvalSymlinks(p)
-	if err != nil {
+	if err != nil || !within(resolvedDir, rp) {
 		return "", false
 	}
-	if resolvedDir == "" {
-		resolvedDir = dir
-	}
-	rel, err := filepath.Rel(resolvedDir, rp)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return "", false
-	}
-	if st, err := os.Stat(rp); err != nil || st.IsDir() {
+	if st, err := os.Stat(rp); err != nil || !st.Mode().IsRegular() {
 		return "", false
 	}
 	return rp, true

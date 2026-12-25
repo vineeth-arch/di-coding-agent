@@ -21,6 +21,7 @@ const (
 	gitTimeout     = 3 * time.Second
 	maxSideLines   = 20
 	maxChanged     = 200
+	maxGitOutput   = 256 << 10
 )
 
 // EvidenceBundle is what a debugging agent receives instead of "tests failed".
@@ -76,11 +77,11 @@ func Evidence(ctx context.Context, projectDir string, res *Result) (*EvidenceBun
 	var all []BundleFailure
 	for _, sr := range res.Suites {
 		b.Totals = append(b.Totals, SuiteTotals{
-			Suite: sr.Kind, Status: sr.Status, Command: scrub(sr.Command), Error: scrub(clip(sr.Error, 2000)),
+			Suite: cleanClip(sr.Kind, maxLine), Status: sr.Status, Command: cleanClip(sr.Command, 1000), Error: cleanClip(sr.Error, 2000),
 			Passed: sr.Passed, Failed: sr.Failed, Skipped: sr.Skipped, DurationMS: sr.DurationMS,
 		})
 		fs := sr.Failures
-		if len(fs) == 0 && (sr.Status == "timeout" || sr.Status == "error" || sr.Status == "canceled") {
+		if len(fs) == 0 && (sr.Status == "timeout" || sr.Status == "error" || sr.Status == "cancelled") {
 			fs = []Failure{{Suite: sr.Kind, Test: "(suite " + sr.Status + ")", Message: sr.Error, Output: sr.Error}}
 		}
 		for _, f := range fs {
@@ -89,18 +90,23 @@ func Evidence(ctx context.Context, projectDir string, res *Result) (*EvidenceBun
 				b.Truncated = true
 				continue
 			}
-			ex := excerpt(f.Output, maxExcerpt)
-			all = append(all, BundleFailure{
-				Suite: f.Suite, Test: scrub(clip(f.Test, maxLine)), File: f.File, Line: f.Line,
-				Message: scrub(clip(f.Message, maxMessage)), Excerpt: scrub(ex),
-				Attachments: f.Attachments,
-			})
-			for _, l := range f.Console {
-				console = append(console, scrub(clip(l, maxLine)))
+			ex := excerpt(scrub(f.Output), maxExcerpt) // scrub first: secrets can span lines
+			bf := BundleFailure{
+				Suite: cleanClip(f.Suite, maxLine), Test: cleanClip(f.Test, maxLine), File: cleanClip(f.File, 1000), Line: f.Line,
+				Message: cleanClip(f.Message, maxMessage), Excerpt: ex,
 			}
-			for _, l := range append(append([]string{f.Message}, f.Console...), strings.Split(ex, "\n")...) {
+			for _, a := range f.Attachments {
+				bf.Attachments = append(bf.Attachments, Attachment{
+					Name: cleanClip(a.Name, maxLine), ContentType: cleanClip(a.ContentType, maxLine), Path: cleanClip(a.Path, 2000),
+				})
+			}
+			all = append(all, bf)
+			for _, l := range f.Console {
+				console = append(console, cleanClip(l, maxLine))
+			}
+			for _, l := range append(append([]string{bf.Message}, console...), strings.Split(ex, "\n")...) {
 				if netErrRe.MatchString(l) {
-					network = append(network, scrub(clip(strings.TrimSpace(l), maxLine)))
+					network = append(network, clip(strings.TrimSpace(l), maxLine))
 				}
 			}
 		}
@@ -142,37 +148,61 @@ func (b *EvidenceBundle) fit() {
 func gitEvidence(ctx context.Context, dir string) *GitEvidence {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	run := func(args ...string) (string, bool) {
-		cmd := exec.CommandContext(ctx, "git", args...)
+	run := func(max int, args ...string) (string, bool) {
+		full := append([]string{"-c", "core.fsmonitor=false"}, args...)
+		cmd := exec.CommandContext(ctx, "git", full...)
 		cmd.Dir = dir
-		cmd.Env = minimalEnv()
-		out, err := cmd.Output()
-		return strings.TrimSpace(string(out)), err == nil
+		cmd.Env = append(minimalEnv(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
+		out := capBuffer{max: max}
+		cmd.Stdout = &out
+		err := cmd.Run()
+		return out.String(), err == nil
 	}
-	if out, ok := run("rev-parse", "--is-inside-work-tree"); !ok || out != "true" {
+	if out, ok := run(64, "rev-parse", "--is-inside-work-tree"); !ok || strings.TrimSpace(out) != "true" {
 		return nil
 	}
-	stat, ok := run("diff", "--stat", "HEAD")
+	stat, ok := run(maxGitOutput, "diff", "--no-ext-diff", "--no-textconv", "--stat", "HEAD")
 	if !ok {
 		return nil
 	}
-	names, ok := run("diff", "--name-only", "HEAD")
+	names, ok := run(maxGitOutput, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD")
 	if !ok {
 		return nil
 	}
-	g := &GitEvidence{DiffStat: scrub(clip(stat, 8000)), ChangedFiles: []string{}}
-	for _, n := range strings.Split(names, "\n") {
-		if n = strings.TrimSpace(n); n != "" && len(g.ChangedFiles) < maxChanged {
-			g.ChangedFiles = append(g.ChangedFiles, scrub(n))
+	g := &GitEvidence{DiffStat: cleanClip(strings.TrimSpace(stat), 8000), ChangedFiles: []string{}}
+	for _, n := range strings.Split(names, "\x00") {
+		if n != "" && len(g.ChangedFiles) < maxChanged {
+			g.ChangedFiles = append(g.ChangedFiles, cleanClip(n, 500))
 		}
 	}
 	return g
 }
 
-var akiaRe = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
+var scrubbers = []struct {
+	re   *regexp.Regexp
+	repl string
+}{
+	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`), "[REDACTED PRIVATE KEY]"},
+	{regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*`), "[REDACTED PRIVATE KEY]"}, // clipped block
+	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`), "[REDACTED]"},
+	{regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]+:[^\s/@]+@`), "${1}[REDACTED]@"},
+	{regexp.MustCompile(`(?i)("?secret_?access_?key"?\s*[:=]\s*"?)[A-Za-z0-9/+=]{40}`), "${1}[REDACTED]"},
+	{regexp.MustCompile(`\b([A-Z][A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|KEY)[A-Z0-9_]*\s*=\s*)("[^"\n]*"|'[^'\n]*'|[^\s"']+)`), "${1}[REDACTED]"},
+	{regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), "[REDACTED]"},
+}
 
-// scrub masks credentials using the shared redact patterns plus AWS key ids.
-func scrub(s string) string { return akiaRe.ReplaceAllString(redact.Text(s), "[REDACTED]") }
+// scrub masks credentials: the shared redact patterns plus PEM blocks, JWTs,
+// URL userinfo, AWS keys and env-style secret assignments. Always scrub the
+// whole string before clipping or splitting it into lines.
+func scrub(s string) string {
+	for _, sc := range scrubbers[:6] {
+		s = sc.re.ReplaceAllString(s, sc.repl)
+	}
+	s = redact.Text(s)
+	return scrubbers[6].re.ReplaceAllString(s, scrubbers[6].repl)
+}
+
+func cleanClip(s string, n int) string { return clip(scrub(s), n) }
 
 // excerpt keeps at most n lines: the head and, mostly, the tail, where
 // failure detail usually lives. Long lines are clipped.

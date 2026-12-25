@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -43,21 +44,23 @@ const outputPlaceholder = "<tmp>"
 
 // Detect reports the suites present in projectDir without running anything.
 func Detect(projectDir string) ([]Suite, error) {
-	if _, err := os.Stat(projectDir); err != nil {
+	dir, err := filepath.Abs(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(dir); err != nil {
 		return nil, err
 	}
 	var out []Suite
-	if exists(filepath.Join(projectDir, "go.mod")) {
-		out = append(out, Suite{Kind: KindGo, Status: StatusAvailable, Command: []string{"go", "test", "-json", "./..."}})
+	if exists(filepath.Join(dir, "go.mod")) {
+		out = append(out, makeSuite(KindGo, dir))
 	}
-	deps := packageDeps(projectDir)
-	if deps["vitest"] || hasConfig(projectDir, "vitest.config") {
-		out = append(out, nodeSuite(projectDir, KindVitest, "vitest",
-			[]string{"npx", "vitest", "run", "--reporter=json", "--outputFile=" + outputPlaceholder}))
+	deps := packageDeps(dir)
+	if deps["vitest"] || hasConfig(dir, "vitest.config") {
+		out = append(out, makeSuite(KindVitest, dir))
 	}
-	if hasConfig(projectDir, "playwright.config") {
-		out = append(out, nodeSuite(projectDir, KindPlaywright, "playwright",
-			[]string{"npx", "playwright", "test", "--reporter=json"}))
+	if hasConfig(dir, "playwright.config") {
+		out = append(out, makeSuite(KindPlaywright, dir))
 	}
 	if deps["@axe-core/playwright"] || deps["axe-core"] {
 		out = append(out, Suite{Kind: KindAxe, Status: StatusPresent, Reason: "runs inside Playwright tests"})
@@ -65,12 +68,71 @@ func Detect(projectDir string) ([]Suite, error) {
 	return out, nil
 }
 
-func nodeSuite(dir, kind, bin string, cmd []string) Suite {
-	s := Suite{Kind: kind, Status: StatusAvailable, Command: cmd}
-	if !exists(filepath.Join(dir, "node_modules", ".bin", bin)) {
-		s.Status, s.Reason = StatusUnavailable, reasonNoDeps
+func makeSuite(kind, dir string) Suite {
+	cmd, reason := canonicalCommand(kind, dir)
+	if reason != "" {
+		return Suite{Kind: kind, Status: StatusUnavailable, Reason: reason}
 	}
-	return s
+	return Suite{Kind: kind, Status: StatusAvailable, Command: cmd}
+}
+
+// canonicalCommand is the only place commands are defined. Run rebuilds the
+// command from the suite kind and never trusts a caller-supplied one. Node
+// tools run from the project's own node_modules/.bin, never through npx, so
+// nothing can be downloaded.
+func canonicalCommand(kind, dir string) ([]string, string) {
+	switch kind {
+	case KindGo:
+		return []string{"go", "test", "-json", "./..."}, ""
+	case KindVitest:
+		bin, reason := localBin(dir, "vitest")
+		if reason != "" {
+			return nil, reason
+		}
+		return []string{bin, "run", "--reporter=json", "--outputFile=" + outputPlaceholder}, ""
+	case KindPlaywright:
+		bin, reason := localBin(dir, "playwright")
+		if reason != "" {
+			return nil, reason
+		}
+		return []string{bin, "test", "--reporter=json"}, ""
+	}
+	return nil, "suite kind is not runnable"
+}
+
+// localBin returns node_modules/.bin/<name> if it is a regular file, or a
+// symlink resolving to one inside the project's node_modules.
+func localBin(dir, name string) (string, string) {
+	if runtime.GOOS == "windows" {
+		name += ".cmd"
+	}
+	nm := filepath.Join(dir, "node_modules")
+	p := filepath.Join(nm, ".bin", name)
+	if _, err := os.Lstat(p); err != nil {
+		return "", reasonNoDeps
+	}
+	const bad = "binary is not a regular file inside node_modules"
+	rp, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", bad
+	}
+	rnm, err := filepath.EvalSymlinks(nm)
+	if err != nil || !within(rnm, rp) {
+		return "", bad
+	}
+	if st, err := os.Stat(rp); err != nil || !st.Mode().IsRegular() {
+		return "", bad
+	}
+	return p, ""
+}
+
+// within reports whether p is strictly inside base.
+func within(base, p string) bool {
+	rel, err := filepath.Rel(base, p)
+	if err != nil || rel == "." || rel == ".." {
+		return false
+	}
+	return !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
 func exists(p string) bool {

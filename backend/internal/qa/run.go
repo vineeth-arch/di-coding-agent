@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -15,6 +17,7 @@ import (
 const (
 	defaultTimeout   = 10 * time.Minute
 	defaultMaxOutput = 16 << 20
+	killGrace        = 5 * time.Second
 )
 
 // Options tunes Run.
@@ -82,6 +85,9 @@ func Run(ctx context.Context, projectDir string, suites []Suite, opts Options) (
 	if err != nil {
 		return nil, err
 	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	start := time.Now()
 	res := &Result{}
 	for _, s := range suites {
@@ -96,10 +102,18 @@ func Run(ctx context.Context, projectDir string, suites []Suite, opts Options) (
 	return res, nil
 }
 
-func runSuite(ctx context.Context, dir string, s Suite, opts Options) SuiteResult {
-	sr := SuiteResult{Kind: s.Kind, Command: strings.Join(s.Command, " ")}
+func runSuite(ctx context.Context, dir string, s Suite, opts Options) (sr SuiteResult) {
+	sr = SuiteResult{Kind: s.Kind}
 	start := time.Now()
 	defer func() { sr.DurationMS = time.Since(start).Milliseconds() }()
+
+	// Rebuild the command and re-verify binaries right before exec.
+	command, reason := canonicalCommand(s.Kind, dir)
+	if reason != "" {
+		sr.Status, sr.Error = "unavailable", reason
+		return sr
+	}
+	sr.Command = strings.Join(command, " ")
 
 	tmp, err := os.MkdirTemp("", "di-qa-")
 	if err != nil {
@@ -108,8 +122,8 @@ func runSuite(ctx context.Context, dir string, s Suite, opts Options) SuiteResul
 	}
 	defer os.RemoveAll(tmp)
 	outFile := filepath.Join(tmp, "report.json")
-	args := make([]string, len(s.Command))
-	for i, a := range s.Command {
+	args := make([]string, len(command))
+	for i, a := range command {
 		args[i] = strings.ReplaceAll(a, outputPlaceholder, outFile)
 	}
 
@@ -121,16 +135,17 @@ func runSuite(ctx context.Context, dir string, s Suite, opts Options) SuiteResul
 	var stdout, stderr capBuffer
 	stdout.max, stderr.max = opts.MaxOutput, opts.MaxOutput/4
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	setProcessGroup(cmd)
-	cmd.WaitDelay = 3 * time.Second
+	setProcessGroup(cmd, killGrace)
 
 	runErr := cmd.Run()
+	killGroup(cmd) // webServer/worker children must not outlive the run
 	switch {
+	case ctx.Err() != nil:
+		sr.Status, sr.Error = "cancelled", ctx.Err().Error()
 	case errors.Is(rctx.Err(), context.DeadlineExceeded):
+		// Only our own per-suite deadline counts as a timeout.
 		sr.Status = "timeout"
 		sr.Error = fmt.Sprintf("suite timed out after %s", opts.Timeout)
-	case ctx.Err() != nil:
-		sr.Status, sr.Error = "canceled", ctx.Err().Error()
 	}
 
 	var (
@@ -143,7 +158,7 @@ func runSuite(ctx context.Context, dir string, s Suite, opts Options) SuiteResul
 		failures, counts = parseGoJSON(stdout.Bytes(), dir, goModule(dir))
 	case KindVitest:
 		var raw []byte
-		if raw, perr = os.ReadFile(outFile); perr == nil {
+		if raw, perr = readLimited(outFile, opts.MaxOutput); perr == nil {
 			failures, counts, perr = parseVitest(raw, dir)
 		}
 	case KindPlaywright:
@@ -177,12 +192,16 @@ func runSuite(ctx context.Context, dir string, s Suite, opts Options) SuiteResul
 
 var envAllow = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "SystemRoot",
-	"GOPATH", "GOCACHE", "GOMODCACHE", "GOROOT", "GOFLAGS", "GOPROXY", "GONOSUMDB", "GOTOOLCHAIN", "GOENV",
-	"XDG_CACHE_HOME", "XDG_CONFIG_HOME", "PLAYWRIGHT_BROWSERS_PATH",
+	"GOPATH", "GOCACHE", "GOMODCACHE", "GOROOT", "GOENV", "GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOSUMDB",
+	"CGO_ENABLED", "CC", "NODE_PATH", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "PLAYWRIGHT_BROWSERS_PATH",
 }
 
+var proxyUserinfo = regexp.MustCompile(`(://)[^/@,|\s]*@`)
+
 // minimalEnv passes through only what toolchains need; secrets in the parent
-// environment never reach project test code.
+// environment never reach project test code. GOTOOLCHAIN=local and
+// GOFLAGS=-mod=readonly (unless set) stop the runner downloading a toolchain
+// or rewriting go.mod.
 func minimalEnv() []string {
 	var env []string
 	for _, k := range envAllow {
@@ -190,7 +209,37 @@ func minimalEnv() []string {
 			env = append(env, k+"="+v)
 		}
 	}
+	if v, ok := os.LookupEnv("GOPROXY"); ok {
+		env = append(env, "GOPROXY="+proxyUserinfo.ReplaceAllString(v, "$1"))
+	}
+	if v, ok := os.LookupEnv("GOTOOLCHAIN"); ok {
+		env = append(env, "GOTOOLCHAIN="+v)
+	} else {
+		env = append(env, "GOTOOLCHAIN=local")
+	}
+	if v, ok := os.LookupEnv("GOFLAGS"); ok {
+		env = append(env, "GOFLAGS="+v)
+	} else {
+		env = append(env, "GOFLAGS=-mod=readonly")
+	}
 	return append(env, "CI=1", "FORCE_COLOR=0", "NO_COLOR=1", "TERM=dumb", "npm_config_yes=false")
+}
+
+// readLimited reads a report file, refusing anything larger than max bytes.
+func readLimited(path string, max int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > max {
+		return nil, fmt.Errorf("report larger than %d bytes", max)
+	}
+	return b, nil
 }
 
 // capBuffer keeps the first max bytes and drops the rest.
