@@ -438,6 +438,8 @@ export function buildTimeline(
       return true
     })
 
+  // resolveInactivePermissions (lib/sessionPermissions) is the single source of truth for settling
+  // requests; it emits the cancel responses this loop relies on, so add no second rule here.
   const pendingPermissionIds = new Set<string>()
   for (const event of events) {
     if (event.type === 'permission_request' && event.permission?.id) {

@@ -82,28 +82,36 @@ export function activePermissionIDs(events: SessionEvent[], permissions: ACPPerm
 
 export function resolveInactivePermissions(events: SessionEvent[], active: Set<string>): SessionEvent[] {
   const resolved = new Set<string>()
-  for (const event of events) {
+  const lastPlanIndex = new Map<string, number>()
+  const planOwner = (event: SessionEvent) => event.acp?.id ?? event.session_id
+  events.forEach((event, index) => {
     if (event.type === 'permission_response' && event.permission?.id) {
       resolved.add(event.permission.id)
     }
-  }
-  return events.flatMap((event) => {
+    if (event.type === 'permission_request' && isPlanApprovalPermission(event.permission)) {
+      lastPlanIndex.set(planOwner(event), index)
+    }
+  })
+  return events.flatMap((event, index) => {
     const permission = event.permission
-    if (
-      event.type !== 'permission_request' ||
-      permission?.questions?.length ||
-      !permission?.id ||
-      active.has(permission.id) ||
-      resolved.has(permission.id) ||
-      !isPermissionAwaitingResponse(permission)
-    ) {
+    if (event.type !== 'permission_request' || permission?.questions?.length || !permission?.id) {
       return [event]
     }
+    // A later plan request means this one can no longer be the one being answered.
+    const superseded = isPlanApprovalPermission(permission) &&
+      (lastPlanIndex.get(planOwner(event)) ?? index) > index
+    if (resolved.has(permission.id) || !isPermissionAwaitingResponse(permission)) return [event]
+    if (!superseded && active.has(permission.id)) return [event]
     resolved.add(permission.id)
+    // No seq/first_seq/projection_key/projection_op: coalescing would otherwise drop or merge
+    // the synthetic cancel into the request. It sorts by time, so land just after the request.
+    const { seq: _seq, first_seq: _first, projection_key: _key, projection_op: _op, ...rest } = event
+    const requestAt = Date.parse(event.at)
     return [
       event,
       {
-        ...event,
+        ...rest,
+        at: Number.isNaN(requestAt) ? event.at : new Date(requestAt + 1).toISOString(),
         type: 'permission_response',
         permission: { ...permission, status: 'cancelled' },
       },
