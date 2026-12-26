@@ -469,7 +469,8 @@ async function run() {
   await evaluate('Array.from(document.querySelectorAll("button")).find(button => button.innerText === "Retry").click()')
   await until(() => evaluate('document.querySelector("iframe")?.clientHeight === 181'))
   const retried = window.webContents.mainFrame.frames.find((frame) => frame.url.startsWith(`${MCP_WIDGET_SCHEME}:`))!
-  assert.equal(await retried.executeJavaScript('document.body.textContent'), '1/2/3')
+  // The frame sizes before set_globals delivers the tool result; wait for the text, not the height.
+  await until(async () => (await retried.executeJavaScript('document.body.textContent')) === '1/2/3')
   assert.deepEqual(widgetRequests, ['GET /v1/mcp/apps/test/resource'])
   await evaluate('removeWidgets()')
 
