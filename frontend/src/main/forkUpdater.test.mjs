@@ -1,3 +1,4 @@
+/* global Bun */
 import { expect, mock, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
