@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gluonfield/jaz/backend/internal/execpath"
 	"github.com/gluonfield/jaz/backend/internal/managedtool"
 	modelprovider "github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/runtimeenv"
@@ -440,6 +441,7 @@ func TestProcessEnvFindsClaudeCodeFromLoginShell(t *testing.T) {
 
 func TestProcessEnvUsesHostHomeForClaude(t *testing.T) {
 	clearHostEnv(t)
+	noLoginShell(t)
 	configuredHome := t.TempDir()
 	hostHome := t.TempDir()
 	t.Setenv("PATH", "/bin")
@@ -1002,6 +1004,7 @@ func TestProbeReadinessRequiresClaudeExecutable(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CLAUDE_CODE_EXECUTABLE", "")
 	t.Setenv("PATH", filepath.Dir(exe))
+	noLoginShell(t)
 
 	ready := ProbeReadiness(AgentClaude, AgentConfig{Command: exe}, t.TempDir(), nil)
 	if ready.Available || !strings.Contains(ready.Reason, "Claude Code executable") {
@@ -1181,6 +1184,17 @@ func writeACPTestSkill(t *testing.T, root, name string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// noLoginShell resolves executables from PATH only, so a claude installed on
+// the developer's machine (found via the login shell) cannot leak into tests.
+func noLoginShell(t *testing.T) {
+	t.Helper()
+	orig := resolveExecutable
+	resolveExecutable = func(name string) (string, error) {
+		return execpath.ResolveInPath(name, os.Getenv("PATH"))
+	}
+	t.Cleanup(func() { resolveExecutable = orig })
 }
 
 func clearHostEnv(t *testing.T) {

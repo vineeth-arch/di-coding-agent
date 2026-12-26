@@ -6,8 +6,12 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/execpath"
 )
 
+// resolveExecutable is a seam so tests can skip the login-shell fallback,
+// which finds whatever the developer has installed.
+var resolveExecutable = execpath.Resolve
+
 func ResolveExecutable(executable string) (string, error) {
-	return execpath.Resolve(executable)
+	return resolveExecutable(executable)
 }
 
 // resolveLoginExecutable prefers managed bundle/tool dirs before PATH.

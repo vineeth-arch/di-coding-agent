@@ -12,6 +12,7 @@ import (
 
 	"github.com/gluonfield/jaz/backend/internal/quota"
 	"github.com/gluonfield/jaz/backend/internal/runtimefiles"
+	"github.com/gluonfield/jaz/backend/internal/storage"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 	usagecore "github.com/gluonfield/jaz/backend/internal/usage"
 )
@@ -68,13 +69,23 @@ func TestDICodingRoutesEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Export reads the thread itself (57fe4c341), so the session must exist.
+	sess, err := store.CreateSession(storage.CreateSession{Slug: "sess-e2e"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.AppendMessageRecords(sess.ID, storage.Message{Role: "user", Content: "Finish Work()"}); err != nil {
+		t.Fatal(err)
+	}
+
 	handoffBody, _ := json.Marshal(map[string]any{
-		"session_id":      "sess_e2e",
+		"session_id":      sess.ID,
 		"project_dir":     repo,
 		"target_provider": "claude",
 		"trigger_error":   "insufficient_quota",
 		"checkpoint": map[string]any{
-			"session_id":         "sess_e2e",
+			"session_id":         sess.ID,
 			"original_objective": "Finish Work()",
 			"current_provider":   "codex",
 			"next_action":        "Add test for Work()",
@@ -87,7 +98,7 @@ func TestDICodingRoutesEndToEnd(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/di/checkpoints/sess_e2e/export", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/di/checkpoints/"+sess.ID+"/export", nil))
 	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte("Finish Work()")) {
 		t.Fatalf("GET export status=%d body=%s", rec.Code, rec.Body.String())
 	}

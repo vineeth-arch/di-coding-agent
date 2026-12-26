@@ -253,18 +253,22 @@ func TestClaudeStylePlanExitPermissionPublishesRequest(t *testing.T) {
 }
 
 // Approving the plan ends Plan mode for the turn, so resuming it after a
-// restart implements the plan instead of planning and asking again.
+// restart implements the plan instead of planning and asking again. Since
+// f0d14014a an explicit deny with no revision also ends it; only a revision
+// (PlanRequested on the answer) keeps planning.
 func TestApprovedPlanClearsTurnPlanIntent(t *testing.T) {
 	for _, tc := range []struct {
+		name     string
 		option   string
+		revise   bool
 		wantPlan bool
-	}{{"default", false}, {"plan", true}} {
-		t.Run(tc.option, func(t *testing.T) {
+	}{{"default", "default", false, false}, {"plan", "plan", false, false}, {"plan-revise", "plan", true, true}} {
+		t.Run(tc.name, func(t *testing.T) {
 			store, err := jsonstore.New(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
-			session, err := store.CreateSession(storage.CreateSession{Slug: "plan-approve-" + tc.option, Runtime: storage.RuntimeACP})
+			session, err := store.CreateSession(storage.CreateSession{Slug: "plan-approve-" + tc.name, Runtime: storage.RuntimeACP})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -315,7 +319,7 @@ func TestApprovedPlanClearsTurnPlanIntent(t *testing.T) {
 					t.Fatal(ctx.Err())
 				}
 			}
-			if err := manager.AnswerInteractive(ctx, InteractiveAnswer{Session: session.ID, RequestID: requestID, OptionID: tc.option}); err != nil {
+			if err := manager.AnswerInteractive(ctx, InteractiveAnswer{Session: session.ID, RequestID: requestID, OptionID: tc.option, PlanRequested: tc.revise}); err != nil {
 				t.Fatal(err)
 			}
 			<-done
