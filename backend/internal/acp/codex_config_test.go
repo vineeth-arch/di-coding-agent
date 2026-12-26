@@ -298,7 +298,7 @@ func TestConfigureCodexEnvKeepsALocalModelsPromptSmall(t *testing.T) {
 		features := config["features"].(map[string]any)
 		want := map[string]any{"existing": true}
 		if tc.lean {
-			want["apps"], want["memories"] = false, false
+			want["apps"], want["memories"], want["multi_agent"] = false, false, false
 		}
 		if !reflect.DeepEqual(features, want) {
 			t.Fatalf("%s features = %#v", tc.provider, features)
