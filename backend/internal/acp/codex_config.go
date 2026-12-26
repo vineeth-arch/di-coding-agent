@@ -96,6 +96,9 @@ func configureCodexEnv(
 		features := nestedMap(config, "features")
 		features["apps"] = false
 		features["memories"] = false
+		// The multi-agent tool schema alone is about 2.4k tokens, over half
+		// of what Ollama reads for a fresh Codex thread.
+		features["multi_agent"] = false
 	}
 
 	file, err := os.CreateTemp("", "jaz-codex-config-*.json")
