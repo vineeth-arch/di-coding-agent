@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { CLAUDE_VOICE_CHANNEL } from '../shared/claudeVoice.ts'
@@ -71,12 +71,12 @@ class FakeWindow extends EventEmitter {
 }
 
 mock.module('electron', () => ({
+  app: { isPackaged: false },
   BrowserWindow: FakeWindow,
   ipcMain,
 }))
 
 const prevRendererURL = process.env['ELECTRON_RENDERER_URL']
-process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173'
 
 const { installClaudeVoice } = await import('./claudeVoice.ts')
 
@@ -91,18 +91,23 @@ function makeOwnerEvent(id) {
   return { sender: ownerWindow.webContents, senderFrame: mainFrame }
 }
 
+// Per test, not at load: bun loads every test file into one process, so a load-time value leaks into the others.
 beforeEach(() => {
+  process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173'
   windows.length = 0
   handlers.clear()
   failNextLoad = false
 })
 
-afterAll(() => {
+afterEach(() => {
   if (prevRendererURL === undefined) {
     delete process.env['ELECTRON_RENDERER_URL']
   } else {
     process.env['ELECTRON_RENDERER_URL'] = prevRendererURL
   }
+})
+
+afterAll(() => {
   mock.restore()
 })
 

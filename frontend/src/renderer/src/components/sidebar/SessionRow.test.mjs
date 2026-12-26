@@ -11,6 +11,7 @@ const stubs = {
   '@tanstack/react-query': {
     ...require('@tanstack/react-query'),
     useMutation: () => ({ mutate() {} }),
+    useQuery: () => ({ data: undefined }),
     useQueryClient: () => ({}),
   },
   '@tanstack/react-router': {
@@ -55,13 +56,15 @@ function trailing(html) {
 }
 
 const actions = ['Pin thread', 'Archive thread']
+// Local threads can be marked; Cloud threads cannot.
+const markable = ['Set status', ...actions]
 
 test('only a thread that runs in Jaz Cloud carries an execution icon', () => {
   expect(trailing(row({ backend: 'cloud' }))).toEqual(['Cloud thread', ...actions])
   expect(trailing(row({ backend: 'cloud', unread: true }))).toEqual(['Cloud thread', 'Unread reply', ...actions])
   expect(trailing(row({ backend: 'cloud', status: 'running' }))).toEqual(['Cloud thread', 'Running', ...actions])
-  expect(trailing(row({ backend: 'local', status: 'error' }))).toEqual(['Failed', ...actions])
-  expect(trailing(row({ backend: 'local' }))).toEqual(actions)
+  expect(trailing(row({ backend: 'local', status: 'error' }))).toEqual(['Set status', 'Failed', ...actions])
+  expect(trailing(row({ backend: 'local' }))).toEqual(markable)
 })
 
 test('a held shortcut shows its badge in place of the indicators and actions', () => {
@@ -71,5 +74,5 @@ test('a held shortcut shows its badge in place of the indicators and actions', (
 test('a Cloud viewer sees the indicators without pin or archive', () => {
   viewer = true
   expect(trailing(row({ backend: 'cloud', unread: true }))).toEqual(['Cloud thread', 'Unread reply'])
-  expect(trailing(row({ backend: 'local' }))).toEqual(actions)
+  expect(trailing(row({ backend: 'local' }))).toEqual(markable)
 })

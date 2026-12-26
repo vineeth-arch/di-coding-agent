@@ -1,9 +1,13 @@
 import { expect, mock, test } from 'bun:test'
 
-mock.module('@/components/ui/toast', () => ({ useToast: () => () => {} }))
+// Bun keeps module mocks for the rest of the run, so each one keeps the real exports other files import.
+const toast = await import('@/components/ui/toast')
+const sessions = await import('@/lib/api/sessions')
+const invalidate = await import('@/lib/query/invalidate')
+mock.module('@/components/ui/toast', () => ({ ...toast, useToast: () => () => {} }))
 let echo = (_id, mark) => ({ user_mark: mark })
-mock.module('@/lib/api/sessions', () => ({ setSessionMark: async (id, mark) => echo(id, mark) }))
-mock.module('@/lib/query/invalidate', () => ({ invalidateSessionLists: () => {} }))
+mock.module('@/lib/api/sessions', () => ({ ...sessions, setSessionMark: async (id, mark) => echo(id, mark) }))
+mock.module('@/lib/query/invalidate', () => ({ ...invalidate, invalidateSessionLists: () => {} }))
 
 const store = new Map()
 globalThis.localStorage = {
