@@ -8,6 +8,9 @@ const appCalls = { relaunch: 0, exit: 0 }
 const mockApp = { isPackaged: false }
 let mockExePath = join(tmpdir(), 'dia-nonexistent', 'Design Insaeit Agent.app', 'Contents', 'MacOS', 'Design Insaeit Agent')
 mock.module('electron', () => ({
+  // Superset of what other main-process test files import: Bun shares module mocks across files.
+  BrowserWindow: class {},
+  ipcMain: { handle() {}, on() {}, removeHandler() {} },
   app: {
     get isPackaged() {
       return mockApp.isPackaged

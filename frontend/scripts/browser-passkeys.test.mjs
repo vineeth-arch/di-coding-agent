@@ -2,9 +2,14 @@ import { expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { browserPasskeyBuild } from '../electron-builder.browser-passkeys.mjs'
-import { browserPasskeySigning } from './sign-browser-passkeys.mjs'
-import { electron } from './test-electron.mjs'
+
+// These modules pull in electron-builder, whose builder-util installs source-map-support globally
+// on import. Bun runs every test file in one process, so restore Bun's own stack formatter.
+const bunPrepareStackTrace = Error.prepareStackTrace
+const { browserPasskeyBuild } = await import('../electron-builder.browser-passkeys.mjs')
+const { browserPasskeySigning } = await import('./sign-browser-passkeys.mjs')
+const { electron } = await import('./test-electron.mjs')
+Error.prepareStackTrace = bunPrepareStackTrace
 
 const frontend = fileURLToPath(new URL('../', import.meta.url))
 const native = process.platform === 'darwin' ? test : test.skip
