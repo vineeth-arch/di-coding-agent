@@ -8,9 +8,12 @@ package qa
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -168,4 +171,58 @@ func packageDeps(dir string) map[string]bool {
 		}
 	}
 	return deps
+}
+
+// RunnableKinds are the suite kinds a caller may request by name.
+var RunnableKinds = []string{KindGo, KindVitest, KindPlaywright}
+
+// ErrUnknownSuite and ErrNoMatchingSuite are matched with errors.Is.
+var (
+	ErrUnknownSuite    = errors.New("unknown suite")
+	ErrNoMatchingSuite = errors.New("no matching suite")
+)
+
+// suiteError carries a caller-facing message and unwraps to a sentinel.
+type suiteError struct {
+	msg      string
+	sentinel error
+}
+
+func (e *suiteError) Error() string { return e.msg }
+func (e *suiteError) Unwrap() error { return e.sentinel }
+
+// ValidateSuiteNames errors on any requested kind that is not runnable. It
+// needs no detection, so callers can reject bad input before doing work.
+func ValidateSuiteNames(requested []string) error {
+	for _, k := range requested {
+		if k = strings.TrimSpace(k); !slices.Contains(RunnableKinds, k) {
+			return &suiteError{fmt.Sprintf("unknown suite %q; valid suites: %s", k, strings.Join(RunnableKinds, ", ")), ErrUnknownSuite}
+		}
+	}
+	return nil
+}
+
+// FilterSuites narrows detected to the requested kinds. An empty request keeps
+// everything. It errors on an unknown kind, or when nothing detected matches.
+func FilterSuites(requested []string, detected []Suite) ([]Suite, error) {
+	if len(requested) == 0 {
+		return detected, nil
+	}
+	if err := ValidateSuiteNames(requested); err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, k := range requested {
+		want[strings.TrimSpace(k)] = true
+	}
+	var kept []Suite
+	for _, s := range detected {
+		if want[s.Kind] {
+			kept = append(kept, s)
+		}
+	}
+	if len(kept) == 0 {
+		return nil, &suiteError{fmt.Sprintf("none of the requested suites (%s) were detected in this project", strings.Join(requested, ", ")), ErrNoMatchingSuite}
+	}
+	return kept, nil
 }

@@ -73,6 +73,35 @@ func TestQAHandler(t *testing.T) {
 	}
 }
 
+func TestRunSuiteFilter(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/x\n\ngo 1.22\n"), 0o644)
+	h := &Handler{Projects: fakeFolders{"p1": dir}}
+
+	rec := serve(h, "POST", "/p/p1/run", `{"suites":["gp"]}`)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"unknown_suite"`) || !strings.Contains(rec.Body.String(), "valid suites: go, vitest, playwright") {
+		t.Fatalf("unknown: %d %s", rec.Code, rec.Body)
+	}
+	rec = serve(h, "POST", "/p/p1/run", `{"suites":["go","nope"]}`)
+	if rec.Code != 400 {
+		t.Fatalf("mixed unknown: %d %s", rec.Code, rec.Body)
+	}
+	rec = serve(h, "POST", "/p/p1/run", `{"suites":["vitest"]}`)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"no_matching_suite"`) {
+		t.Fatalf("no match: %d %s", rec.Code, rec.Body)
+	}
+	rel, _ := qa.TryLock("p1") // unknown names must be rejected before the lock
+	if rec := serve(h, "POST", "/p/p1/run", `{"suites":["gp"]}`); rec.Code != 400 {
+		t.Fatalf("unknown while busy: %d", rec.Code)
+	}
+	rel()
+	if r2, ok := qa.TryLock("p1"); !ok {
+		t.Fatal("lock leaked on rejected filter")
+	} else {
+		r2()
+	}
+}
+
 func TestDebugPrompt(t *testing.T) {
 	h := &Handler{}
 	do := func(ct, body string) *httptest.ResponseRecorder {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,8 +21,6 @@ const (
 	qaMaxMarkdown    = 24 << 10
 	qaOverallTimeout = 30 * time.Minute
 )
-
-var qaSuiteKinds = []string{qa.KindGo, qa.KindVitest, qa.KindPlaywright}
 
 func clampQATimeout(seconds int) time.Duration {
 	if seconds <= 0 {
@@ -119,25 +116,8 @@ func (t qaTools) Run(ctx context.Context, req *mcp.CallToolRequest, in RunQAInpu
 	if err != nil {
 		return nil, RunQAOutput{}, err
 	}
-	if len(in.Suites) > 0 {
-		want := map[string]bool{}
-		for _, k := range in.Suites {
-			k = strings.TrimSpace(k)
-			if !slices.Contains(qaSuiteKinds, k) {
-				return nil, RunQAOutput{}, fmt.Errorf("unknown suite %q; valid suites: %s", k, strings.Join(qaSuiteKinds, ", "))
-			}
-			want[k] = true
-		}
-		var kept []qa.Suite
-		for _, su := range suites {
-			if want[su.Kind] {
-				kept = append(kept, su)
-			}
-		}
-		if len(kept) == 0 {
-			return nil, RunQAOutput{}, fmt.Errorf("none of the requested suites (%s) were detected in this project", strings.Join(in.Suites, ", "))
-		}
-		suites = kept
+	if suites, err = qa.FilterSuites(in.Suites, suites); err != nil {
+		return nil, RunQAOutput{}, err
 	}
 	timeout := clampQATimeout(in.TimeoutSeconds)
 	res, err := qa.Run(ctx, dir, suites, qa.Options{Timeout: timeout})
