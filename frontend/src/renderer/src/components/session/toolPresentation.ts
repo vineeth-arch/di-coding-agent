@@ -316,9 +316,15 @@ export function toolCallPresentation(call: DisplayToolCall): ToolPresentation {
   }
 }
 
-// `rawOutput` is the same expression toolCallPresentation exposes as `output`,
-// evaluated last so the cheap field checks short-circuit before it concatenates
-// every content block.
+function hasValue(value: unknown): boolean {
+  if (value === undefined || value === null) return false
+  if (typeof value === 'string') return value.trim() !== ''
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return true
+}
+
+// Legacy grouped-run check (ActivityBlock): any header-worthy field counts.
 export function hasToolCallDetail(call: DisplayToolCall): boolean {
   return Boolean(
     call.mcp ||
@@ -327,6 +333,16 @@ export function hasToolCallDetail(call: DisplayToolCall): boolean {
       call.status ||
       call.raw_input !== undefined ||
       rawOutput(call) !== undefined,
+  )
+}
+
+// Transcript rows expand only when expanding reveals something: input,
+// non-empty output, or an inline diff. A title or status is already on the row.
+export function hasExpandableToolDetail(call: DisplayToolCall): boolean {
+  return (
+    hasValue(call.raw_input) ||
+    (call.content ?? []).some((block) => block.type === 'diff' && (block.old_text ?? '') !== (block.new_text ?? '')) ||
+    hasValue(rawOutput(call))
   )
 }
 
@@ -345,4 +361,158 @@ export function toolRunLabel(calls: DisplayToolCall[]): string {
     .join(', ')
   const sentence = label.slice(0, 1).toUpperCase() + label.slice(1)
   return failed ? `${sentence}, ${failed} failed` : sentence
+}
+
+// ---- Claude Code style transcript rows ------------------------------------
+
+// 32951 -> "32.9k". Truncates (never rounds up) so the label matches what
+// Claude Code prints for the same counts.
+export function compactTokens(value: number): string {
+  if (value < 1_000) return String(Math.max(0, Math.round(value)))
+  const [unit, suffix] = value < 1_000_000 ? [1_000, 'k'] : [1_000_000, 'M']
+  const scaled = Math.floor((value / unit) * 10) / 10
+  return `${scaled.toFixed(1).replace(/\.0$/, '')}${suffix}`
+}
+
+export function compactionLabel(compaction?: { pre_tokens?: number; post_tokens?: number }): string {
+  const pre = compaction?.pre_tokens
+  const post = compaction?.post_tokens
+  if (!pre) return 'Conversation compacted'
+  if (post === undefined) return `Conversation compacted · ${compactTokens(pre)} tokens`
+  return `Conversation compacted · ${compactTokens(pre)} → ${compactTokens(post)} tokens`
+}
+
+export function compactionOf(call?: Pick<DisplayToolCall, 'compaction'>) {
+  return call?.compaction
+}
+
+export function stripAnsi(text: string): string {
+  /* eslint-disable no-control-regex */
+  return text
+    // DCS / SOS / PM / APC strings (ESC P, X, ^, _ or 8-bit forms): drop the payload up to ST, or to the end if unterminated.
+    .replace(/(?:\u001b[PX^_]|[\u0090\u0098\u009e\u009f])[\s\S]*?(?:\u001b\\|\u009c|$)/g, '')
+    // OSC strings end at BEL or ST; an unterminated one runs to the end of its line.
+    .replace(/(?:\u001b\]|\u009d)[^\u0007\u001b\u009c\n]*(?:\u0007|\u001b\\|\u009c)?/g, '')
+    // CSI, 7-bit and 8-bit.
+    .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
+    // Remaining two-byte escapes.
+    .replace(/\u001b[@-Z\\-_]/g, '')
+    /* eslint-enable no-control-regex */
+    // A carriage return rewrites the line: keep only what is visible last.
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => (line.includes('\r') ? line.split('\r').filter(Boolean).pop() ?? '' : line))
+    .join('\n')
+}
+
+export function durationLabel(seconds?: number): string {
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return ''
+  if (seconds < 10 && seconds.toFixed(1) !== '10.0') return `${seconds.toFixed(1)}s`
+  if (seconds < 59.5) return `${Math.round(seconds)}s`
+  const total = Math.round(seconds)
+  return `${Math.floor(total / 60)}m ${total % 60}s`
+}
+
+export function isBackgroundCall(call: DisplayToolCall): boolean {
+  return call.runtime?.background === true
+}
+
+export function backgroundLabel(call: DisplayToolCall): string {
+  if (!isBackgroundCall(call)) return ''
+  const status = normalized(call.status)
+  if (isRunningToolStatus(call.status)) return 'running in background'
+  return status === 'failed' ? 'background task failed' : 'ran in background'
+}
+
+const rowVerbs: Record<ToolCategory, [string, string]> = {
+  agent: ['Running agent', 'Ran agent'],
+  web_search: ['Searching the web', 'Searched the web'],
+  web_fetch: ['Fetching', 'Fetched'],
+  edit: ['Editing', 'Edited'],
+  read: ['Reading', 'Read'],
+  search: ['Searching', 'Searched'],
+  image: ['Viewing', 'Viewed'],
+  mcp: ['Calling', 'Called'],
+  command: ['Running', 'Ran'],
+  tool: ['Using', 'Used'],
+}
+
+export type ToolRowStatus = 'running' | 'failed' | 'done'
+
+export interface ToolRowSummary {
+  verb: string
+  target: string
+  status: ToolRowStatus
+  duration: string
+  background: string
+  result: string
+}
+
+function firstLine(value: unknown): string {
+  const text = typeof value === 'string' ? value : value === undefined ? '' : safeJson(value)
+  const line = stripAnsi(text.slice(0, 2048)).split('\n').map((part) => part.trim()).find(Boolean) ?? ''
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line
+}
+
+function safeJson(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+// One row of the transcript: verb + target, status dot, duration, one-line
+// result. Expansion shows the full detail elsewhere.
+export function toolRowSummary(call: DisplayToolCall): ToolRowSummary {
+  const presentation = toolCallPresentation(call)
+  const status: ToolRowStatus = normalized(call.status) === 'failed' ? 'failed' : isRunningToolStatus(call.status) ? 'running' : 'done'
+  const [active, past] = rowVerbs[presentation.category]
+  const target = presentation.command ?? presentation.description ?? presentation.label
+  return {
+    verb: status === 'running' ? active : past,
+    target,
+    status,
+    duration: durationLabel(call.runtime?.elapsed_time_seconds),
+    background: backgroundLabel(call),
+    result: status === 'running' ? '' : firstLine(presentation.output),
+  }
+}
+
+export interface BackgroundTask {
+  id: string
+  label: string
+  status: ToolRowStatus
+  outputTail: string
+}
+
+export function backgroundTasks(calls: DisplayToolCall[], tailLines = 3): BackgroundTask[] {
+  return calls.filter(isBackgroundCall).map((call) => {
+    const presentation = toolCallPresentation(call)
+    const output = presentation.output
+    const text = stripAnsi(typeof output === 'string' ? output.slice(-4096) : '')
+    return {
+      id: call.id,
+      label: presentation.command ?? presentation.label,
+      status: normalized(call.status) === 'failed' ? 'failed' : isRunningToolStatus(call.status) ? 'running' : 'done',
+      outputTail: text.split('\n').filter((line) => line.trim()).slice(-tailLines).join('\n'),
+    }
+  })
+}
+
+export function contextPercent(contextTokens?: number, window?: number | null): number | null {
+  if (!contextTokens || !Number.isFinite(contextTokens) || !window || window <= 0) return null
+  return Math.max(0, Math.min(100, Math.round((contextTokens / window) * 100)))
+}
+
+export function modeLabel(modeId?: string): string {
+  if (!modeId) return ''
+  const spaced = modeId.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim()
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+// Lane B puts `verboseTranscript` on the session view state; read it
+// defensively so this works before and after that lands.
+export function isVerboseTranscript(viewState: unknown): boolean {
+  return (viewState as { verboseTranscript?: unknown } | null | undefined)?.verboseTranscript === true
 }

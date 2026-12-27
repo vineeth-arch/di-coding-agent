@@ -4,6 +4,7 @@ import { AppDeliverableCard } from './AppDeliverableCard'
 import { isAppToolCall } from './appTool'
 import { ArtifactBlock } from './ArtifactBlock'
 import { ToolDisclosure } from './ToolDisclosure'
+import { useVerboseTranscript } from './composerKeys'
 import { isArtifactToolName } from './toolVisibility'
 
 interface ToolCallItem {
@@ -31,7 +32,8 @@ function ToolCallRun({ calls, live }: { calls: ToolCallItem[]; live: boolean }) 
     raw_input: inputValue(call.args),
     raw_output: call.result,
   }))
-  return <ToolDisclosure calls={toolCalls} active={calls.some((call) => call.pending)} reveal={live} />
+  const verbose = useVerboseTranscript()
+  return <ToolDisclosure calls={toolCalls} active={calls.some((call) => call.pending)} reveal={live} verbose={verbose} />
 }
 
 export function ToolCalls({
