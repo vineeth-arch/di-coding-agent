@@ -1,7 +1,6 @@
 package acp
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -103,11 +102,13 @@ func gitWorkState(ctx context.Context, cwd string) string {
 		return ""
 	}
 	// A repository with no commit has no HEAD to diff against; status alone stands.
-	stat, _ := runGit(ctx, cwd, "diff", "--no-ext-diff", "--no-textconv", "--stat", "HEAD")
+	stat, _ := runGit(ctx, cwd, "diff", "--no-ext-diff", "--no-textconv", "--stat", "HEAD", "--")
+	patch, _ := runGit(ctx, cwd, "diff", "--no-ext-diff", "--no-textconv", "--no-color",
+		"--no-renames", "--submodule=short", "--patch", "--unified=0", "HEAD", "--")
 	if ctx.Err() != nil {
 		return ""
 	}
-	return formatGitState(status, stat)
+	return formatGitState(status, stat, patch)
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {
@@ -120,15 +121,26 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 		"GIT_CONFIG_NOSYSTEM=1", "GCM_INTERACTIVE=never", "GIT_ASKPASS=true")
 	isolateProcess(cmd)
 	cmd.WaitDelay = 500 * time.Millisecond
-	var out bytes.Buffer
+	var out gitStateOutput
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
-	return out.String(), nil
+	return out.text, nil
 }
 
-func formatGitState(status, stat string) string {
+type gitStateOutput struct {
+	text string
+}
+
+func (out *gitStateOutput) Write(p []byte) (int, error) {
+	if remaining := maxGitBytes + 1 - len(out.text); remaining > 0 {
+		out.text += string(p[:min(len(p), remaining)])
+	}
+	return len(p), nil
+}
+
+func formatGitState(status, stat, patch string) string {
 	var out strings.Builder
 	out.WriteString("Git changes in the working directory:\n")
 	files := nonEmptyLines(status)
@@ -142,9 +154,12 @@ func formatGitState(status, stat string) string {
 		out.WriteString("\ndiff --stat HEAD:\n" + joinCapped(body, maxGitFiles, "files"))
 		out.WriteString("\n" + summary)
 	}
-	text := out.String()
+	if patch != "" {
+		out.WriteString("\ndiff HEAD (tracked files):\n" + patch)
+	}
+	text := redact.Text(strings.TrimRight(out.String(), "\n"))
 	if len(text) > maxGitBytes {
-		text = truncateBytes(text, maxGitBytes-32) + "\n... (truncated)"
+		text = truncateBytes(text, maxGitBytes-len(truncatedNote)) + truncatedNote
 	}
 	return text
 }
@@ -178,9 +193,11 @@ func truncateBytes(s string, limit int) string {
 	return s[:cut]
 }
 
-var testCommandPattern = regexp.MustCompile(`^(?:(?:npx|bunx|pnpm\s+exec|pnpm\s+dlx|python3?\s+-m|uv\s+run|poetry\s+run)\s+)?(?:go\s+test|npm\s+(?:run\s+)?test|bun\s+test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|vitest|jest|playwright\s+test|pytest|cargo\s+test|make\s+test)(?:[\s:]|$)`)
+var testCommandPattern = regexp.MustCompile(`^(?:(?:npx|bunx|pnpm\s+exec|pnpm\s+dlx|python3?\s+-m|uv\s+run|poetry\s+run)\s+)?(?:node\s+--test|go\s+test|npm\s+(?:run\s+)?test|bun\s+test|pnpm\s+(?:run\s+)?test|yarn\s+(?:run\s+)?test|vitest|jest|playwright\s+test|pytest|cargo\s+test|make\s+test)(?:[\s:]|$)`)
 
 var (
+	nodeTestPattern     = regexp.MustCompile(`(?:^|[\s;&|({])node\s+--test(?:[\s;&|)}]|$)`)
+	nodeTestFailures    = regexp.MustCompile(`(?m)^# fail[ \t]+[1-9][0-9]*[ \t]*\r?$`)
 	shellWrapperPattern = regexp.MustCompile(`(?s)^(?:\S*/)?(?:bash|sh|zsh)\s+(?:-\w+\s+)*-\w*c\s+(?:"(.*)"|'(.*)')\s*$`)
 	envAssignPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=\S*$`)
 )
@@ -248,6 +265,7 @@ type testCall struct {
 	status  string
 	text    string
 	exit    *int
+	signal  *string
 	seq     int
 }
 
@@ -275,8 +293,13 @@ func lastTestRun(events []sessionevents.Event) string {
 			if text := toolOutputText(call); text != "" {
 				c.text = text
 			}
-			if exit := toolExitCode(call.RawOutput); exit != nil {
+			if exit := call.Runtime.TerminalExitCode; exit != nil {
 				c.exit = exit
+			} else if exit := toolExitCode(call.RawOutput); exit != nil {
+				c.exit = exit
+			}
+			if call.Runtime.TerminalExitSignal != nil {
+				c.signal = call.Runtime.TerminalExitSignal
 			}
 		}
 	}
@@ -291,15 +314,22 @@ func lastTestRun(events []sessionevents.Event) string {
 	}
 	verdict := "result unknown"
 	switch {
-	case last.exit != nil && *last.exit != 0, last.exit == nil && last.status == "failed":
+	case last.signal != nil, last.exit != nil && *last.exit != 0, last.exit == nil && last.status == "failed":
+		verdict = "failed"
+	case nodeTestPattern.MatchString(last.command) && nodeTestFailures.MatchString(last.text):
+		// A pipeline can return the exit code of its last command even when Node's TAP report shows failures.
 		verdict = "failed"
 	case last.exit != nil && *last.exit == 0, last.status == "completed":
 		verdict = "passed"
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Last test run: %s (%s)", truncateBytes(strings.TrimSpace(last.command), 300), verdict)
-	if verdict == "failed" && last.text != "" {
-		out.WriteString("\nfailure output:\n" + tailLines(redact.Text(last.text), maxTestOutputLines, maxTestOutputBytes))
+	if last.text != "" {
+		label := "test output"
+		if verdict == "failed" {
+			label = "failure output"
+		}
+		out.WriteString("\n" + label + ":\n" + tailLines(redact.Text(last.text), maxTestOutputLines, maxTestOutputBytes))
 	}
 	return out.String()
 }
@@ -324,6 +354,9 @@ func toolCommand(call sessionevents.ACPToolCall) string {
 }
 
 func toolOutputText(call sessionevents.ACPToolCall) string {
+	if text := strings.TrimSpace(call.Runtime.TerminalOutput); text != "" {
+		return text
+	}
 	var out strings.Builder
 	for _, content := range call.Content {
 		if content.Text != "" {

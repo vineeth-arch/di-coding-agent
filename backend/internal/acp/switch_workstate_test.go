@@ -39,17 +39,20 @@ func TestWorkStateGitShowsChangesInRepo(t *testing.T) {
 	}
 	gitRun(t, dir, "add", ".")
 	gitRun(t, dir, "commit", "-q", "-m", "init")
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo\napi_key=synthetic-credential-value\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got := gitWorkState(context.Background(), dir)
-	for _, want := range []string{"Git changes", "M a.txt", "?? new.txt", "a.txt |"} {
+	for _, want := range []string{"Git changes", "M a.txt", "?? new.txt", "a.txt |", "diff HEAD (tracked files):", "+two", "+api_key=[REDACTED]"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "synthetic-credential-value") {
+		t.Fatal("git patch disclosed a credential value")
 	}
 }
 
@@ -96,7 +99,7 @@ func TestWorkStateGitCapsFilesAndBytes(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		fmt.Fprintf(&status, " M %s/file%03d.go\n", strings.Repeat("d", 120), i)
 	}
-	got := formatGitState(status.String(), "")
+	got := formatGitState(status.String(), "", "")
 	if n := strings.Count(got, "file0"); n > maxGitFiles {
 		t.Errorf("listed %d files, cap %d", n, maxGitFiles)
 	}
@@ -120,8 +123,8 @@ func bashCall(id, cmd, status string, out string, raw string) sessionevents.Even
 }
 
 func TestIsTestCommand(t *testing.T) {
-	yes := []string{"go test ./...", "cd x && npm test", "npm run test:unit", "bun test", "pnpm test", "yarn test", "npx vitest run", "jest --ci", "npx playwright test", "python -m pytest -x", "pytest", "cargo test", `bash -c "go test ./..."`, "sh -c 'npm test'", "cd web && npm test", "env CI=1 pytest", "CI=1 go test ./...", "make test", "FOO=1 env BAR=2 cargo test", "cd x; yarn test", "(cd x && go test ./...)"}
-	no := []string{"go build ./...", "ls", "echo gotest", "git commit -m 'fix test'", "npm install", "echo go test", "grep pytest requirements.txt", `git commit -m "fix go test"`, `git commit -m "a && go test"`, "make build", "cat jest.config.js"}
+	yes := []string{"node --test", "git diff --stat && node --test 2>&1 | tail -15", "go test ./...", "cd x && npm test", "npm run test:unit", "bun test", "pnpm test", "yarn test", "npx vitest run", "jest --ci", "npx playwright test", "python -m pytest -x", "pytest", "cargo test", `bash -c "go test ./..."`, "sh -c 'npm test'", "cd web && npm test", "env CI=1 pytest", "CI=1 go test ./...", "make test", "FOO=1 env BAR=2 cargo test", "cd x; yarn test", "(cd x && go test ./...)"}
+	no := []string{"node --test-reporter tap", "echo node --test", "go build ./...", "ls", "echo gotest", "git commit -m 'fix test'", "npm install", "echo go test", "grep pytest requirements.txt", `git commit -m "fix go test"`, `git commit -m "a && go test"`, "make build", "cat jest.config.js"}
 	for _, c := range yes {
 		if !isTestCommand(c) {
 			t.Errorf("%q should be a test command", c)
@@ -154,7 +157,7 @@ func TestLastTestRunPicksMostRecentAndExtractsFailure(t *testing.T) {
 
 func TestLastTestRunPassAndExitCode(t *testing.T) {
 	pass := lastTestRun([]sessionevents.Event{bashCall("1", "npm test", "completed", "all good", `{"exit_code":0}`)})
-	if !strings.Contains(pass, "passed") || strings.Contains(pass, "all good") {
+	if !strings.Contains(pass, "passed") || !strings.Contains(pass, "all good") {
 		t.Errorf("pass output wrong:\n%s", pass)
 	}
 	fail := lastTestRun([]sessionevents.Event{bashCall("1", "pytest", "completed", "1 failed", `{"exit_code":1}`)})
@@ -262,14 +265,14 @@ func TestWorkStateTotalCap(t *testing.T) {
 	}
 }
 
-func switchedSession(t *testing.T, cwd string) (*Manager, string, []sessionevents.Event) {
+func switchedSession(t *testing.T, cwd string, call protocol.ACPToolCall) (*Manager, string, []sessionevents.Event) {
 	t.Helper()
 	store, err := sqlitestore.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	session, err := store.CreateSession(storage.CreateSession{Slug: "ws", Runtime: storage.RuntimeACP, RuntimeRef: &storage.RuntimeRef{Type: storage.RuntimeACP, Agent: AgentCodex, Cwd: cwd}})
+	session, err := store.CreateSession(storage.CreateSession{Slug: "ws", Runtime: storage.RuntimeACP, RuntimeRef: &storage.RuntimeRef{Type: storage.RuntimeACP, Agent: AgentClaude, Cwd: cwd}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,8 +280,6 @@ func switchedSession(t *testing.T, cwd string) (*Manager, string, []sessionevent
 		t.Fatal(err)
 	}
 	time.Sleep(5 * time.Millisecond)
-	call := protocol.ACPToolCall{ID: "t1", ToolName: "Bash", Kind: "execute", Status: "failed", RawInput: map[string]any{"command": "go test ./..."},
-		Content: []protocol.ACPToolContent{{Type: "text", Text: "--- FAIL: TestHandover"}}}
 	if err := store.AppendSessionEvents(session.ID,
 		sessionevents.Event{Type: sessionevents.TypeACPMessage, Content: "running", ACP: &protocol.ACPEvent{ID: session.ID, TextRunID: "m1"}, At: time.Now()},
 		sessionevents.Event{Type: "acp_tool", ACP: &protocol.ACPEvent{ID: session.ID, ToolCalls: []protocol.ACPToolCall{call}}, At: time.Now()},
@@ -286,7 +287,7 @@ func switchedSession(t *testing.T, cwd string) (*Manager, string, []sessionevent
 		t.Fatal(err)
 	}
 	time.Sleep(5 * time.Millisecond)
-	if _, err := store.SwitchSessionAgent(context.Background(), session.ID, storage.AgentSelection{Agent: AgentClaude, PreserveContext: true}); err != nil {
+	if _, err := store.SwitchSessionAgent(context.Background(), session.ID, storage.AgentSelection{Agent: AgentCodex, PreserveContext: true}); err != nil {
 		t.Fatal(err)
 	}
 	overview, err := store.LoadSessionOverviewEvents(session.ID)
@@ -297,13 +298,30 @@ func switchedSession(t *testing.T, cwd string) (*Manager, string, []sessionevent
 }
 
 func TestModelSwitchContextAppendsWorkStateAndIsUnchangedWithout(t *testing.T) {
-	m, id, overview := switchedSession(t, t.TempDir())
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	gitRun(t, dir, "commit", "--allow-empty", "-qm", "init")
+	if err := os.WriteFile(filepath.Join(dir, "price.js"), []byte("Math.round(l.rupees * 100) * l.qty\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "price.js")
+	call := bashCall("t1", "node --test 2>&1 | tail -40", "completed", "", "").ACP.ToolCalls[0]
+	zero := 0
+	call.Runtime.TerminalExitCode = &zero
+	call.Runtime.TerminalOutput = "not ok 2 - rounds rupees to paise before qty\n  expected: 31\n  actual: 30\n# pass 1\n# fail 1\n"
+	m, id, overview := switchedSession(t, dir, call)
 	base, err := m.modelSwitchContext(id, overview)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(base, "Last test run") || !strings.Contains(base, "--- FAIL: TestHandover") {
-		t.Fatalf("test run missing:\n%s", base)
+	_, work, ok := strings.Cut(base, "Work state when the model was changed")
+	if !ok {
+		t.Fatal("work-state handover missing")
+	}
+	for _, want := range []string{"+Math.round(l.rupees * 100) * l.qty", "(failed)", "not ok 2 - rounds rupees to paise before qty", "expected: 31", "actual: 30", "# pass 1", "# fail 1"} {
+		if !strings.Contains(work, want) {
+			t.Errorf("work state missing %q:\n%s", want, work)
+		}
 	}
 	if strings.Contains(base, "Project decisions") {
 		t.Errorf("decisions without lister:\n%s", base)
@@ -417,7 +435,7 @@ func TestWorkStateSkipsGitWithoutSessionCwd(t *testing.T) {
 }
 
 func TestWorkStateCleanTreeAlone(t *testing.T) {
-	clean := formatGitState("", "")
+	clean := formatGitState("", "", "")
 	if !strings.Contains(clean, "working tree clean") {
 		t.Fatalf("clean state text: %q", clean)
 	}
