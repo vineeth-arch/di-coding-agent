@@ -191,7 +191,7 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		PRWatch:        watch,
 		ProjectScripts: scripts,
 		ChatImport:     chatimport.NewService(home, deps.Store),
-		Compare:        compare.NewService(deps.Store),
+		Compare:        compare.NewService(deps.Store, deps.Layout.Root),
 		ACP:            deps.ACP,
 	}
 }

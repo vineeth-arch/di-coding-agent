@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { Circle, Network, PanelsTopLeft } from 'lucide-react'
+import { ComparisonLink } from '@/components/compare/ComparisonLink'
 import { IconButton } from '@/components/ui/IconButton'
 import { MenuRow, Popover } from '@/components/ui/Popover'
 import { SidePanelControl } from '@/components/session/SidePanelControl'
@@ -47,6 +48,7 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
     <ThreadModelPicker key={session.id} session={session} running={Boolean(running)} />
     <TokenStats session={session} />
     {canMark(session) ? <ThreadMarkPill session={session} /> : null}
+    {session.backend === 'cloud' ? null : <ComparisonLink sessionId={session.id} />}
     <CloudThreadControls session={session} onOpenDiff={openDiff} onOpenOverview={openOverview} />
   </>, [header, open, mode, toggleMode, openDiff, openOverview, session, running])
   useTitlebarSlot(slot)

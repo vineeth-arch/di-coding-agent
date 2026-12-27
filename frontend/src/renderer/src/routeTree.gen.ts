@@ -22,6 +22,7 @@ import { Route as SpacesSpaceIdRouteImport } from './routes/spaces.$spaceId'
 import { Route as SessionsSessionIdRouteImport } from './routes/sessions.$sessionId'
 import { Route as PluginsPluginRouteImport } from './routes/plugins.$plugin'
 import { Route as LoopsLoopIdRouteImport } from './routes/loops.$loopId'
+import { Route as CompareCompareIdRouteImport } from './routes/compare.$compareId'
 import { Route as BotsBotIdRouteImport } from './routes/bots.$botId'
 import { Route as AppsAppIdRouteImport } from './routes/apps.$appId'
 import { Route as AppsServerIdToolRouteImport } from './routes/apps.$serverId.$tool'
@@ -91,6 +92,11 @@ const LoopsLoopIdRoute = LoopsLoopIdRouteImport.update({
   path: '/loops/$loopId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CompareCompareIdRoute = CompareCompareIdRouteImport.update({
+  id: '/compare/$compareId',
+  path: '/compare/$compareId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BotsBotIdRoute = BotsBotIdRouteImport.update({
   id: '/bots/$botId',
   path: '/bots/$botId',
@@ -115,6 +121,7 @@ export interface FileRoutesByFullPath {
   '/studio': typeof StudioRoute
   '/apps/$appId': typeof AppsAppIdRoute
   '/bots/$botId': typeof BotsBotIdRoute
+  '/compare/$compareId': typeof CompareCompareIdRoute
   '/loops/$loopId': typeof LoopsLoopIdRoute
   '/plugins/$plugin': typeof PluginsPluginRoute
   '/sessions/$sessionId': typeof SessionsSessionIdRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/studio': typeof StudioRoute
   '/apps/$appId': typeof AppsAppIdRoute
   '/bots/$botId': typeof BotsBotIdRoute
+  '/compare/$compareId': typeof CompareCompareIdRoute
   '/loops/$loopId': typeof LoopsLoopIdRoute
   '/plugins/$plugin': typeof PluginsPluginRoute
   '/sessions/$sessionId': typeof SessionsSessionIdRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/studio': typeof StudioRoute
   '/apps/$appId': typeof AppsAppIdRoute
   '/bots/$botId': typeof BotsBotIdRoute
+  '/compare/$compareId': typeof CompareCompareIdRoute
   '/loops/$loopId': typeof LoopsLoopIdRoute
   '/plugins/$plugin': typeof PluginsPluginRoute
   '/sessions/$sessionId': typeof SessionsSessionIdRoute
@@ -172,6 +181,7 @@ export interface FileRouteTypes {
     | '/studio'
     | '/apps/$appId'
     | '/bots/$botId'
+    | '/compare/$compareId'
     | '/loops/$loopId'
     | '/plugins/$plugin'
     | '/sessions/$sessionId'
@@ -190,6 +200,7 @@ export interface FileRouteTypes {
     | '/studio'
     | '/apps/$appId'
     | '/bots/$botId'
+    | '/compare/$compareId'
     | '/loops/$loopId'
     | '/plugins/$plugin'
     | '/sessions/$sessionId'
@@ -208,6 +219,7 @@ export interface FileRouteTypes {
     | '/studio'
     | '/apps/$appId'
     | '/bots/$botId'
+    | '/compare/$compareId'
     | '/loops/$loopId'
     | '/plugins/$plugin'
     | '/sessions/$sessionId'
@@ -227,6 +239,7 @@ export interface RootRouteChildren {
   StudioRoute: typeof StudioRoute
   AppsAppIdRoute: typeof AppsAppIdRoute
   BotsBotIdRoute: typeof BotsBotIdRoute
+  CompareCompareIdRoute: typeof CompareCompareIdRoute
   LoopsLoopIdRoute: typeof LoopsLoopIdRoute
   PluginsPluginRoute: typeof PluginsPluginRoute
   SessionsSessionIdRoute: typeof SessionsSessionIdRoute
@@ -331,6 +344,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoopsLoopIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/compare/$compareId': {
+      id: '/compare/$compareId'
+      path: '/compare/$compareId'
+      fullPath: '/compare/$compareId'
+      preLoaderRoute: typeof CompareCompareIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/bots/$botId': {
       id: '/bots/$botId'
       path: '/bots/$botId'
@@ -363,6 +383,7 @@ const rootRouteChildren: RootRouteChildren = {
   StudioRoute: StudioRoute,
   AppsAppIdRoute: AppsAppIdRoute,
   BotsBotIdRoute: BotsBotIdRoute,
+  CompareCompareIdRoute: CompareCompareIdRoute,
   LoopsLoopIdRoute: LoopsLoopIdRoute,
   PluginsPluginRoute: PluginsPluginRoute,
   SessionsSessionIdRoute: SessionsSessionIdRoute,
