@@ -88,6 +88,12 @@ export function useRepoActions(session: Session) {
       const url = new URL(compareUrl)
       if (text.title) url.searchParams.set('title', text.title)
       if (text.body) url.searchParams.set('body', text.body)
+      // GitHub answers "URI too long" to an address of about 8 KB.
+      if (text.body && url.href.length > 7_500) {
+        url.searchParams.delete('body')
+        await navigator.clipboard.writeText(text.body)
+        toast('The description is too long for the link, so it was copied. Paste it on GitHub.')
+      }
       openUrl(url.href)
     })
   const commit = (message?: string) =>

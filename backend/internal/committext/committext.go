@@ -83,7 +83,7 @@ func Write(ctx context.Context, runner Runner, session storage.Session, kind Kin
 		notes = append(notes, "The changes were too large to send whole, so this draft covers only the first part.")
 	}
 	if omitted > 0 {
-		notes = append(notes, fmt.Sprintf("Left out %d files that may hold secrets.", omitted))
+		notes = append(notes, fmt.Sprintf("Files left out because they may hold secrets: %d.", omitted))
 	}
 	// An empty directory: the diff is all the agent gets to see.
 	dir, err := os.MkdirTemp("", "committext-")

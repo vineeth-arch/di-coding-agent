@@ -112,7 +112,7 @@ func TestWriteKeepsSecretsOutOfThePrompt(t *testing.T) {
 	if !strings.Contains(prompt, "[REDACTED]") || !strings.Contains(prompt, "keeps source") {
 		t.Fatalf("prompt:\n%s", prompt)
 	}
-	if !strings.Contains(draft.Note, "8 files") {
+	if !strings.Contains(draft.Note, "secrets: 8") {
 		t.Fatalf("note = %q", draft.Note)
 	}
 }
