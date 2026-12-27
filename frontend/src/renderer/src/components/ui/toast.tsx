@@ -6,11 +6,12 @@ import { writeClipboard } from '@/lib/clipboard'
 
 interface Toast {
   id: number
-  message: string
+  message: ReactNode
   tone: 'ok' | 'danger'
 }
 
-const TOAST_AUTO_DISMISS_MS = 3_000
+// A toast with a button stays long enough to read it and press it.
+const dismissAfter = (message: ReactNode) => (typeof message === 'string' ? 3_000 : 8_000)
 const actionClass =
   'relative grid size-8 shrink-0 place-items-center rounded-full text-ink-3 transition-[background-color,color,transform] duration-150 hover:bg-surface-2 hover:text-ink active:scale-[0.96]'
 const toastMotion = {
@@ -20,7 +21,7 @@ const toastMotion = {
   transition: { type: 'spring', stiffness: 420, damping: 30 },
 } as const
 
-function ToastTimer() {
+function ToastTimer({ ms }: { ms: number }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 16 16" className="pointer-events-none absolute inset-1 -rotate-90 text-primary">
       <motion.circle
@@ -33,13 +34,13 @@ function ToastTimer() {
         strokeWidth="1.5"
         initial={{ pathLength: 1, opacity: 0.8 }}
         animate={{ pathLength: 0, opacity: 0.45 }}
-        transition={{ duration: TOAST_AUTO_DISMISS_MS / 1000, ease: 'linear' }}
+        transition={{ duration: ms / 1000, ease: 'linear' }}
       />
     </svg>
   )
 }
 
-const ToastContext = createContext<(message: string, tone?: Toast['tone']) => void>(() => {})
+const ToastContext = createContext<(message: ReactNode, tone?: Toast['tone']) => void>(() => {})
 
 export function useToast() {
   return useContext(ToastContext)
@@ -59,12 +60,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
-  const push = useCallback((message: string, tone: Toast['tone'] = 'ok') => {
+  const push = useCallback((message: ReactNode, tone: Toast['tone'] = 'ok') => {
     const id = nextId.current++
     const autoDismiss = tone !== 'danger'
     setToasts((prev) => [...prev, { id, message, tone }])
     if (autoDismiss) {
-      timers.current.set(id, setTimeout(() => dismiss(id), TOAST_AUTO_DISMISS_MS))
+      timers.current.set(id, setTimeout(() => dismiss(id), dismissAfter(message)))
     }
   }, [dismiss])
 
@@ -102,7 +103,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                         type="button"
                         aria-label="Copy error"
                         title={copiedId === toast.id ? 'Copied' : 'Copy error'}
-                        onClick={() => void copy(toast.id, toast.message)}
+                        onClick={() => void copy(toast.id, String(toast.message))}
                         className={actionClass}
                       >
                         {copiedId === toast.id ? <Check size={14} /> : <Copy size={14} />}
@@ -132,7 +133,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     onClick={() => dismiss(toast.id)}
                     className={`${actionClass} -my-1 -mr-1`}
                   >
-                    <ToastTimer />
+                    <ToastTimer ms={dismissAfter(toast.message)} />
                     <X size={13} />
                   </button>
                 </div>

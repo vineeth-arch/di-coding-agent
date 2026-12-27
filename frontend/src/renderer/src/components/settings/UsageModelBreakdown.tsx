@@ -4,7 +4,8 @@ import { AnimatedList, AnimatedListItem } from '@/components/ui/AnimatedList'
 import { formatTokens } from '@/lib/format/tokens'
 import { USAGE_SHARE_OTHER_COLOR, USAGE_SHARE_PALETTE } from '@/lib/usageColors'
 import type { UsageTotals } from '@/lib/api/types'
-import { type CostSummary, formatUsd, type PricedModel } from '@/lib/usageCost'
+import { type CostSummary, type PricedModel } from '@/lib/usageCost'
+import { useMoney } from './useMoney'
 import { addUsageTotals, inputTokens, totalUsageTokens, type UsageModelTotals } from '@/lib/usageDaily'
 
 const MODEL_TABLE_COLUMNS = 'minmax(0,1fr) repeat(6, 60px)'
@@ -20,11 +21,12 @@ type AgentUsageRow = {
 
 export function UsageShareCharts({ rows }: { rows: PricedModel[] }) {
   const [modelsExpanded, setModelsExpanded] = useState(false)
+  const money = useMoney()
   const agents = useMemo(() => buildAgentRows(rows), [rows])
-  const slices = useMemo(() => buildAgentPieSlices(agents), [agents])
-  const modelEntries = useMemo(() => buildModelPieEntries(rows), [rows])
+  const slices = buildAgentPieSlices(agents, money)
+  const modelEntries = buildModelPieEntries(rows, money)
   const hiddenModelCount = Math.max(0, modelEntries.length - PIE_MAX_SLICES)
-  const modelSlices = useMemo(() => buildModelPieSlices(modelEntries, modelsExpanded), [modelEntries, modelsExpanded])
+  const modelSlices = buildModelPieSlices(modelEntries, modelsExpanded, money)
   const agentGrand = slices.reduce((sum, slice) => sum + slice.total, 0)
   const modelGrand = modelSlices.reduce((sum, slice) => sum + slice.total, 0)
   const hasShare = agentGrand > 0 || modelGrand > 0
@@ -94,6 +96,7 @@ export function ModelBreakdown({
   rows: PricedModel[]
   cost: CostSummary
 }) {
+  const money = useMoney()
   const visible = rows.slice(0, 8)
   const totalUsage = useMemo(
     () => rows.reduce<UsageTotals>((acc, { model }) => addUsageTotals(acc, model.usage), {}),
@@ -132,7 +135,7 @@ export function ModelBreakdown({
                   label="All models"
                   meta={`${rows.length} total`}
                   usage={totalUsage}
-                  cost={cost.priced > 0 ? formatUsd(cost.total) : null}
+                  cost={cost.priced > 0 ? money(cost.total) : null}
                 />
               </div>
               <div className="divide-y divide-border/60">
@@ -145,7 +148,7 @@ export function ModelBreakdown({
                         label={label}
                         meta={formatModelMeta(model)}
                         usage={model.usage}
-                        cost={modelCost == null ? null : formatUsd(modelCost)}
+                        cost={modelCost == null ? null : money(modelCost)}
                       />
                     </AnimatedListItem>
                   ))}
@@ -333,7 +336,7 @@ function buildAgentRows(rows: PricedModel[]): AgentUsageRow[] {
   })
 }
 
-function buildAgentPieSlices(agents: AgentUsageRow[]): PieSlice[] {
+function buildAgentPieSlices(agents: AgentUsageRow[], money: Money): PieSlice[] {
   return agents.map((agent, index) => ({
     id: `agent:${agent.agent}`,
     kind: 'agent',
@@ -341,7 +344,7 @@ function buildAgentPieSlices(agents: AgentUsageRow[]): PieSlice[] {
     meta: agentMeta(agent),
     total: totalUsageTokens(agent.usage),
     color: AGENT_COLORS[index % AGENT_COLORS.length],
-    details: agentDetails(agent),
+    details: agentDetails(agent, money),
   }))
 }
 
@@ -381,14 +384,10 @@ function agentMeta(agent: AgentUsageRow): string {
     : modelText
 }
 
-function agentCost(agent: AgentUsageRow): string {
-  return agent.pricedCount > 0 ? formatUsd(agent.cost) : '—'
-}
-
-function agentDetails(agent: AgentUsageRow): PieSliceDetail[] {
+function agentDetails(agent: AgentUsageRow, money: Money): PieSliceDetail[] {
   const reasoning = agent.usage.reasoning_output_tokens ?? 0
   return [
-    { label: 'Cost', value: agentCost(agent) },
+    { label: 'Cost', value: agent.pricedCount > 0 ? money(agent.cost) : '—' },
     { label: 'Input', value: formatTokens(inputTokens(agent.usage)) },
     { label: 'Cache read', value: formatTokens(agent.usage.cached_input_tokens ?? 0) },
     { label: 'Cache write', value: formatTokens(agent.usage.cached_write_tokens ?? 0) },
@@ -412,6 +411,7 @@ function formatModelMeta(model: UsageModelTotals): string {
 }
 
 type PieSliceDetail = { label: string; value: string }
+type Money = (usd: number) => string
 type PieSliceKind = 'agent' | 'model' | 'other'
 type PieSlice = {
   id: string
@@ -436,7 +436,7 @@ const AGENT_COLORS = USAGE_SHARE_PALETTE
 const PIE_OTHER_COLOR = USAGE_SHARE_OTHER_COLOR
 const PIE_MAX_SLICES = 6
 
-function buildModelPieEntries(rows: PricedModel[]): ModelPieEntry[] {
+function buildModelPieEntries(rows: PricedModel[], money: Money): ModelPieEntry[] {
   return rows
     .map(({ model, label, cost }) => ({
       id: `model:${model.agent ?? ''}:${model.model_provider ?? ''}:${model.model ?? ''}`,
@@ -444,13 +444,13 @@ function buildModelPieEntries(rows: PricedModel[]): ModelPieEntry[] {
       meta: formatModelMeta(model),
       total: totalUsageTokens(model.usage),
       cost,
-      details: modelDetails(model, cost),
+      details: modelDetails(model, cost, money),
     }))
     .filter((entry) => entry.total > 0)
     .sort((a, b) => b.total - a.total)
 }
 
-function buildModelPieSlices(entries: ModelPieEntry[], expanded: boolean): PieSlice[] {
+function buildModelPieSlices(entries: ModelPieEntry[], expanded: boolean, money: Money): PieSlice[] {
   if (entries.length === 0) return []
   const visible = expanded ? entries : entries.slice(0, PIE_MAX_SLICES)
   const head: PieSlice[] = visible.map((entry, index) => ({
@@ -472,18 +472,18 @@ function buildModelPieSlices(entries: ModelPieEntry[], expanded: boolean): PieSl
       details: [
         { label: 'Models', value: String(rest.length) },
         { label: 'Largest', value: rest[0]?.label ?? '—' },
-        ...(pricedCount > 0 ? [{ label: 'Cost', value: formatUsd(pricedCost) }] : []),
+        ...(pricedCount > 0 ? [{ label: 'Cost', value: money(pricedCost) }] : []),
       ],
     })
   }
   return head
 }
 
-function modelDetails(model: UsageModelTotals, cost: number | null): PieSliceDetail[] {
+function modelDetails(model: UsageModelTotals, cost: number | null, money: Money): PieSliceDetail[] {
   const reasoning = model.usage.reasoning_output_tokens ?? 0
   return [
     { label: 'Group', value: formatModelMeta(model) },
-    { label: 'Cost', value: cost == null ? '—' : formatUsd(cost) },
+    { label: 'Cost', value: cost == null ? '—' : money(cost) },
     { label: 'Input', value: formatTokens(inputTokens(model.usage)) },
     { label: 'Cache read', value: formatTokens(model.usage.cached_input_tokens ?? 0) },
     { label: 'Cache write', value: formatTokens(model.usage.cached_write_tokens ?? 0) },

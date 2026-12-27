@@ -11,7 +11,6 @@ import {
   Eye,
   FolderGit2,
   type LucideIcon,
-  Puzzle,
   Repeat,
   Server,
   Settings,
@@ -22,9 +21,9 @@ import { useMemo } from 'react'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
   type SettingsSection,
-  useExperimentalFeaturesEnabled,
   visibleSettingsSections,
 } from '@/components/settings/sections'
+import { STUDIO_TABS } from '@/components/studio/studioTabs'
 import { SESSION_MARKS, type SessionMark, threadIdFromPath, useMarkOpenThread } from '@/components/sidebar/sessionMarks'
 import { searchConnections, searchThreads } from '@/lib/api/search'
 import { clientRuntime } from '@/lib/clientRuntime'
@@ -60,7 +59,6 @@ export function useCommandPaletteItems({
   onOpenConnect: () => void
 }) {
   const navigate = useNavigate()
-  const [experimentalEnabled] = useExperimentalFeaturesEnabled()
   const hasCloud = useHasCloud()
   const cloudOnly = useIsCloudOnly()
   const cloudAdmin = useIsCloudAdmin()
@@ -91,26 +89,6 @@ export function useCommandPaletteItems({
         },
       },
       {
-        id: 'studio',
-        kind: 'command',
-        title: 'Developer Studio (Improve Design Insaeit Agent)',
-        icon: Wrench,
-        run: () => {
-          onOpenChange(false)
-          navigate({ to: '/studio' })
-        },
-      },
-      {
-        id: 'providers-quota',
-        kind: 'command',
-        title: 'Providers, Models & Live Quotas',
-        icon: Activity,
-        run: () => {
-          onOpenChange(false)
-          navigate({ to: '/studio' })
-        },
-      },
-      {
         id: 'projects',
         kind: 'command',
         title: 'Projects & Code Workspaces',
@@ -131,23 +109,23 @@ export function useCommandPaletteItems({
         },
       },
       {
-        id: 'registry-skills',
+        id: 'providers',
         kind: 'command',
-        title: 'Skills & Plugins Registry',
-        icon: Puzzle,
-        run: () => {
-          onOpenChange(false)
-          onOpenSettings('plugins')
-        },
-      },
-      {
-        id: 'local-models',
-        kind: 'command',
-        title: 'Model Providers & Local AI',
+        title: 'Providers, models & local AI',
         icon: Cpu,
         run: () => {
           onOpenChange(false)
           onOpenSettings('providers')
+        },
+      },
+      {
+        id: 'usage',
+        kind: 'command',
+        title: 'Usage, quota & spend',
+        icon: Activity,
+        run: () => {
+          onOpenChange(false)
+          onOpenSettings('usage')
         },
       },
       {
@@ -165,12 +143,12 @@ export function useCommandPaletteItems({
     [navigate, onOpenChange, onOpenSettings, onOpenConnect],
   )
 
-  // Each settings section is its own action so the palette can jump straight to
-  // Appearance, Memory, etc. They surface only once the user types (matched by
-  // section name), keeping the resting palette uncluttered.
+  // Each Settings section and Studio page is its own action so the palette can
+  // jump straight to it, hidden ones included. They surface only once the user
+  // types, keeping the resting palette uncluttered.
   const settingsCommands = useMemo<PaletteCommand[]>(
-    () =>
-      visibleSettingsSections(experimentalEnabled, hasCloud, !cloudOnly, cloudAdmin).map((sectionItem) => ({
+    () => [
+      ...visibleSettingsSections(hasCloud, !cloudOnly, cloudAdmin).map((sectionItem): PaletteCommand => ({
         id: `settings-${sectionItem.id}`,
         kind: 'command',
         title: sectionItem.label,
@@ -180,7 +158,18 @@ export function useCommandPaletteItems({
           onOpenSettings(sectionItem.id)
         },
       })),
-    [cloudAdmin, cloudOnly, experimentalEnabled, hasCloud, onOpenChange, onOpenSettings],
+      ...STUDIO_TABS.map(({ id, label }): PaletteCommand => ({
+        id: `studio-${id}`,
+        kind: 'command',
+        title: label,
+        icon: Wrench,
+        run: () => {
+          onOpenChange(false)
+          navigate({ to: '/studio', search: { tab: id } })
+        },
+      })),
+    ],
+    [cloudAdmin, cloudOnly, hasCloud, navigate, onOpenChange, onOpenSettings],
   )
 
   // Marking the open thread: surfaces once the user types ("mark", "done"…),

@@ -24,7 +24,7 @@ export const SECTIONS = [
   { to: '/projects', label: 'Projects', Icon: FolderGit2 },
   { to: '/loops', label: 'Workflows', Icon: Repeat },
   { to: '/apps', label: 'Live Apps', Icon: LayoutGrid },
-  { to: '/studio', label: 'Developer Studio', Icon: Wrench },
+  { to: '/studio', label: 'Studio', Icon: Wrench },
 ] as const
 
 // The rail holds two groups on the same ground: Chats with Bots, then Apps

@@ -57,13 +57,13 @@ function trailing(html) {
 
 const actions = ['Pin thread', 'Archive thread']
 // Local threads can be marked; Cloud threads cannot.
-const markable = ['Set status', ...actions]
+const markable = ['Not done — click to mark as done', ...actions]
 
 test('only a thread that runs in Jaz Cloud carries an execution icon', () => {
   expect(trailing(row({ backend: 'cloud' }))).toEqual(['Cloud thread', ...actions])
   expect(trailing(row({ backend: 'cloud', unread: true }))).toEqual(['Cloud thread', 'Unread reply', ...actions])
   expect(trailing(row({ backend: 'cloud', status: 'running' }))).toEqual(['Cloud thread', 'Running', ...actions])
-  expect(trailing(row({ backend: 'local', status: 'error' }))).toEqual(['Set status', 'Failed', ...actions])
+  expect(trailing(row({ backend: 'local', status: 'error' }))).toEqual(['Not done — click to mark as done', 'Failed', ...actions])
   expect(trailing(row({ backend: 'local' }))).toEqual(markable)
 })
 
