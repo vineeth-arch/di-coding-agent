@@ -17,7 +17,7 @@ export function errorDetails(error: unknown): string {
   return error.stack?.includes(head) ? error.stack : `${head}\n${error.stack ?? ''}`
 }
 
-function ErrorNotice({ level, error, onRetry }: { level: Level; error: unknown; onRetry?: () => void }) {
+export function ErrorNotice({ level, error, onRetry }: { level: Level; error: unknown; onRetry?: () => void }) {
   const { copied, copy } = useCopyAction(errorDetails(error))
   return (
     <div
