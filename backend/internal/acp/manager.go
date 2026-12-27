@@ -579,11 +579,12 @@ func (m *Manager) newACPSession(ctx context.Context, ac *agentConn, agent string
 	if err != nil {
 		return acpSessionInfo{}, err
 	}
+	meta, servers := m.applyPureMode(session.ID, meta, ac.mcpServers)
 	return m.newACPProtocolSession(ctx, ac, "agent", newSessionRequest{
 		Meta:                  meta,
 		Cwd:                   cwd,
 		AdditionalDirectories: m.additionalDirectories(ac.initRaw, session),
-		MCPServers:            ac.mcpServers,
+		MCPServers:            servers,
 	})
 }
 
