@@ -1,6 +1,8 @@
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, BookOpen, CalendarPlus, CircleAlert, Clock3, type LucideIcon, PenLine, TriangleAlert, Users } from 'lucide-react'
 import { agentLabel } from '@/lib/agentLabel'
+import type { ACPCompaction } from '@/lib/api/canonicalThreadTypes'
 import type { BotActivityEvent, SessionEvent } from '@/lib/api/types'
+import { compactionLabel } from './toolPresentation'
 
 const ACTIVITY: Record<BotActivityEvent['kind'], [LucideIcon, (label: string) => string]> = {
   routine: [Clock3, (label) => label],
@@ -14,7 +16,18 @@ const ACTIVITY: Record<BotActivityEvent['kind'], [LucideIcon, (label: string) =>
 
 // What woke a bot, or what it set up, as one quiet centered line; with `onOpen`
 // the line opens what it names.
-export function SystemEventRow({ event, onOpen }: { event: SessionEvent; onOpen?: () => void }) {
+export function SystemEventRow({ event, compaction, onOpen }: { event?: SessionEvent; compaction?: ACPCompaction; onOpen?: () => void }) {
+  const boundary = compaction ?? event?.acp?.tool_calls?.find((call) => call.compaction)?.compaction
+  if (boundary) {
+    return (
+      <div role="separator" aria-label={compactionLabel(boundary)} className="flex w-full items-center gap-3 py-2 text-[12px] text-ink-3">
+        <span aria-hidden className="h-px flex-1 bg-border/70" />
+        <span className="shrink-0 tabular-nums">{compactionLabel(boundary)}</span>
+        <span aria-hidden className="h-px flex-1 bg-border/70" />
+      </div>
+    )
+  }
+  if (!event) return null
   if (event.type === 'agent_notice' || (event.type === 'agent_switch' && event.acp?.origin === 'model_switch_reverted')) {
     return (
       <div role="alert" className="mx-auto flex max-w-full items-start gap-2 rounded-control border border-running/40 bg-running/10 px-3 py-2 text-[13px] text-ink">
