@@ -3,7 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/gluonfield/jaz/backend/internal/failover"
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -14,10 +17,13 @@ const (
 	limitWaitMargin     = time.Minute
 	maxLimitReschedules = 3
 
-	// limitPrompt also tells the queued continuation apart from other turns.
+	// limitTurnPrefix marks the ID of a turn that continues after a reset.
+	limitTurnPrefix = "limit-reset-"
+
 	limitPrompt = "The usage limit that stopped you has reset. Continue the task you were working on. First inspect what was already done and the existing results; do not repeat completed work, and never replay an uncertain operation."
 
 	noResetNotice      = "Usage limit reached. No reset time is known, so this chat will not continue by itself."
+	limitedAgainNotice = "Usage limit reached again after this chat continued once by itself. Send a message when you want it to go on."
 	stillLimitedNotice = "The usage limit is still reached, so this chat will not continue by itself."
 	notContinuedNotice = "Could not continue after the usage limit reset: "
 )
@@ -44,6 +50,12 @@ func (s *Server) recordLimitWait(ctx context.Context, before storage.Session, en
 	}
 	session, err := s.Store.LoadSession(before.ID)
 	if err != nil || session.RuntimeRef == nil || !sameAgent(session, limitWaitFor(before, ended)) || !waiter.MayWait(session) {
+		return
+	}
+	// One continuation for each turn the person started, so an unattended
+	// thread cannot use up limit after limit.
+	if strings.HasPrefix(ended.ID, limitTurnPrefix) {
+		s.postLimitNotice(session.ID, limitedAgainNotice)
 		return
 	}
 	waits := waiter.LimitWaits()
@@ -180,6 +192,7 @@ func (s *Server) continueAfterReset(waiter limitWaiter, wait failover.LimitWait)
 			return false
 		}
 		message := storage.NewInternalQueuedMessage(limitPrompt)
+		message.ID = limitTurnPrefix + uuid.NewString()
 		if err := s.Store.QueueTurn(storage.TurnDelivery{SessionID: session.ID, Message: message}); err != nil {
 			s.logger().Error("queue continuation after limit reset", "session", session.ID, "error", err)
 			return false

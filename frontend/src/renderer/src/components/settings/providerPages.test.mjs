@@ -61,15 +61,18 @@ test('a paid API provider has no order or automatic-switching control', () => {
   expect(() => ui.control('Move OpenRouter up')).toThrow()
 })
 
-test('pause, mode and early switching save the routing policy; the inert paid filter is not shown', () => {
+test('pause, mode, early switching and continuing after a reset save the routing policy; the inert paid filter is not shown', () => {
   const ui = render(FailoverSettings)
   const inputs = ui.elements.filter((e) => e.type === 'input')
-  expect(inputs).toHaveLength(1)
+  expect(inputs).toHaveLength(2)
   inputs[0].props.onChange({ target: { checked: true } })
+  expect(inputs[1].props.checked).toBe(true)
+  inputs[1].props.onChange({ target: { checked: false } })
   ui.elements.find((e) => e.type === 'select').props.onChange({ target: { value: 'local_only' } })
   ui.elements.find((e) => e.props.variant === 'danger').props.onClick()
   expect(saved.map((s) => s[1])).toEqual([
     { ...policy, proactive_handoff: true },
+    { ...policy, resume_after_reset: false },
     { ...policy, mode: 'local_only' },
     { ...policy, stopped: true },
   ])

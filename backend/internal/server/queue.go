@@ -210,7 +210,7 @@ func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, pr
 		s.logger().Error("queued prompt start failed", "session", session.ID, "error", err)
 		// A continuation that cannot start is dropped, not retried later: the
 		// person did not ask for it.
-		afterReset := prompt.IsInternal() && prompt.Text == limitPrompt
+		afterReset := strings.HasPrefix(prompt.ID, limitTurnPrefix)
 		if afterReset {
 			s.postLimitNotice(session.ID, notContinuedNotice+err.Error())
 		}

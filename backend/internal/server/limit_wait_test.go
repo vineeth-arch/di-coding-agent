@@ -178,6 +178,33 @@ func TestAWaitContinuesOnceAfterTheResetAndARestart(t *testing.T) {
 	}
 }
 
+func TestAContinuationThatHitsTheLimitAgainDoesNotWaitAgain(t *testing.T) {
+	f := newWaitFixture(t)
+	f.fail(t, limitError)
+	f.limit(80, 5*time.Hour)
+	f.advance(2 * time.Hour)
+	f.check()
+	if n := f.continuations(); n != 1 {
+		t.Fatalf("continuations = %d, want 1", n)
+	}
+	f.limit(0, time.Hour)
+	trigger, turn, err := f.srv.finishTurnWithFailover(acp.Job{ID: f.id, ACPAgent: acp.AgentCodex, State: acp.StateFailed, Error: limitError})
+	if err != nil || trigger == "" {
+		t.Fatalf("trigger = %q, %v", trigger, err)
+	}
+	f.srv.runAutoFailover(f.id, turn, trigger, true)
+	if w, ok := f.waiting(); ok {
+		t.Fatalf("waits again: %+v", w)
+	}
+	if got := f.lastMessage(t); !strings.Contains(got, "limit reached again") {
+		t.Fatalf("notice = %q", got)
+	}
+	f.fail(t, limitError)
+	if _, ok := f.waiting(); !ok {
+		t.Fatal("a turn the person starts afterwards may wait again")
+	}
+}
+
 func TestTwoChecksAtOnceContinueOnce(t *testing.T) {
 	f := newWaitFixture(t)
 	f.fail(t, limitError)
