@@ -19,7 +19,7 @@ import { ComposerAttachmentInput, ComposerAttachmentList, ComposerAttachmentMenu
 import { MentionSuggestions, MentionTextarea, useMentionInput } from './MentionInput'
 import { QueuedPromptList } from './QueuedPromptList'
 import { RewindPicker } from './RewindPicker'
-import { bashRequestPrompt, escapeAction, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript } from './composerKeys'
+import { appendNote, bashRequestPrompt, escArmedAt, escapeAction, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript } from './composerKeys'
 import { SendButton } from './SendButton'
 import { ComposerFrame } from './ComposerFrame'
 import { ContextChip } from './ContextChip'
@@ -70,6 +70,7 @@ export function ComposerCard({
   onModeChange,
   projectId,
   rewind,
+  claudeCodeKeys = false,
 }: {
   streaming: boolean
   /** the prompt the agent predicts comes next, offered in an empty idle draft */
@@ -119,10 +120,14 @@ export function ComposerCard({
   projectId?: string
   /** enables Esc Esc rewind for this thread */
   rewind?: { threadId: string; messages: Array<{ id: string; text: string }>; onRewound?: (threadId: string) => void }
+  /** opt in to Claude Code keys: Shift+Tab modes, Esc / Esc Esc, Ctrl+O, `!cmd`, `#note` */
+  claudeCodeKeys?: boolean
 }) {
   const toast = useToast()
   const [rewindOpen, setRewindOpen] = useState(false)
   const lastEscRef = useRef<number | null>(null)
+  const pendingModeRef = useRef<string | null>(null)
+  const savingNoteRef = useRef(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [planModeOverride, setPlanModeOverride] = useState<boolean | null>(null)
   const [goalRequested, setGoalRequestedState] = useState(false)
@@ -252,53 +257,66 @@ export function ComposerCard({
     else setGoalRequested(true)
   }
 
-  const offeredModes = modeOption?.options.map((o) => o.value) ?? []
-  const modeTarget = modeOption && onModeChange && !disabled ? nextMode(modeOption.current_value, offeredModes) : undefined
+  const modeValue = modeOption?.current_value
+  useEffect(() => {
+    pendingModeRef.current = null
+  }, [modeValue])
+  const modeCycleOn = Boolean(claudeCodeKeys && modeOption && onModeChange && !disabled)
+
+  // Key chords act only when the event comes from inside this composer.
+  const fromHere = (event: KeyboardEvent) => event.target instanceof Node && Boolean(dropTargetRef.current?.contains(event.target))
 
   useEffect(() => {
-    if (planToggleDisabled && !modeTarget) return
+    if (!claudeCodeKeys || (planToggleDisabled && !modeCycleOn)) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isShiftTab(event) || document.querySelector('[role="dialog"][aria-modal="true"]')) {
+      if (event.defaultPrevented || !isShiftTab(event) || !fromHere(event) || document.querySelector('[role="dialog"][aria-modal="true"]')) {
         return
       }
       event.preventDefault()
-      if (modeTarget && modeOption) {
-        onModeChange?.(modeTarget)
-        toast(`Mode: ${modeOption.options.find((o) => o.value === modeTarget)?.name ?? modeTarget}`)
+      if (modeCycleOn && modeOption) {
+        const target = nextMode(pendingModeRef.current ?? modeOption.current_value, modeOption.options.map((o) => o.value))
+        if (!target) return
+        pendingModeRef.current = target
+        onModeChange?.(target)
+        toast(`Mode: ${modeOption.options.find((o) => o.value === target)?.name ?? target}`)
       } else {
         setPlanMode(!planModeOn)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [planModeOn, planToggleDisabled, setPlanMode, modeTarget, modeOption, onModeChange, toast])
+  }, [claudeCodeKeys, planModeOn, planToggleDisabled, setPlanMode, modeCycleOn, modeOption, onModeChange, toast])
 
   useEffect(() => {
+    if (!claudeCodeKeys) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isVerboseToggle(event)) return
+      if (event.defaultPrevented || !isVerboseToggle(event) || !fromHere(event)) return
       event.preventDefault()
       toast(`Verbose transcript ${toggleVerboseTranscript() ? 'on' : 'off'}`)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [toast])
+  }, [claudeCodeKeys, toast])
 
   // `#note` appends a bullet to the project's CLAUDE.md.
-  const saveNote = async (note: string) => {
-    if (!projectId) {
-      toast('Open a project to save notes to CLAUDE.md', 'danger')
-      return false
-    }
+  // 'no-project' lets the caller send the text as a normal message.
+  const saveNote = async (note: string): Promise<'saved' | 'no-project' | 'failed'> => {
+    if (!projectId) return 'no-project'
+    if (savingNoteRef.current) return 'failed'
+    savingNoteRef.current = true
     try {
-      const res = await fetch(projectFileUrl(projectId, 'CLAUDE.md'))
-      const existing = res.ok ? await res.text() : ''
-      const body = `${existing}${existing && !existing.endsWith('\n') ? '\n' : ''}- ${note}\n`
-      await uploadProjectFile(projectId, 'CLAUDE.md', new File([body], 'CLAUDE.md', { type: 'text/markdown' }))
+      await appendNote(
+        () => fetch(projectFileUrl(projectId, 'CLAUDE.md'), { cache: 'no-store' }),
+        (body) => uploadProjectFile(projectId, 'CLAUDE.md', new File([body], 'CLAUDE.md', { type: 'text/markdown' })),
+        note,
+      )
       toast('Saved to CLAUDE.md')
-      return true
+      return 'saved'
     } catch {
       toast('Could not save the note', 'danger')
-      return false
+      return 'failed'
+    } finally {
+      savingNoteRef.current = false
     }
   }
 
@@ -345,12 +363,12 @@ export function ComposerCard({
     // references pass through for the agent's skill catalog to resolve.
     const trimmed = value.trim()
     if (sendBlocked || !hasSendableDraft(trimmed === '')) return
-    const prefix = parsePrefix(trimmed)
+    const prefix = claudeCodeKeys ? parsePrefix(trimmed) : null
     if (prefix?.kind === 'note') {
-      if (await saveNote(prefix.note)) clearDraft().dispose()
-      return
-    }
-    if (prefix?.kind === 'bash') return submit(bashRequestPrompt(prefix.command), handler)
+      const saved = await saveNote(prefix.note)
+      if (saved === 'saved') mention.reset()
+      if (saved !== 'no-project') return
+    } else if (prefix?.kind === 'bash') return submit(bashRequestPrompt(prefix.command), handler)
     let rollback: ReturnType<typeof clearDraft> | undefined
     const hasComments = contexts.some((context) => context.type === 'selection' && context.comment)
     const restoreDraft = hasComments && clearTiming === 'immediate' ? () => rollback?.restore() ?? false : undefined
@@ -404,11 +422,20 @@ export function ComposerCard({
           e.preventDefault()
           e.stopPropagation()
           onRemoveContext(reply.id)
-        } else if (e.key === 'Escape' && !dictation.phase) {
-          const action = escapeAction({ streaming, empty: mention.isEmpty && !hasNonTextDraftContent, lastEscAt: lastEscRef.current, now: Date.now() })
-          lastEscRef.current = action === 'cancel' || action === 'arm' ? Date.now() : null
-          if (action === 'cancel' && onStop) onStop()
-          else if (action === 'rewind' && rewind) setRewindOpen(true)
+        } else if (e.key === 'Escape' && claudeCodeKeys && !dictation.phase) {
+          const now = Date.now()
+          const action = escapeAction({ streaming, empty: mention.isEmpty && !hasNonTextDraftContent, lastEscAt: lastEscRef.current, now, repeat: e.repeat })
+          if (action === 'none' && !e.repeat) lastEscRef.current = null
+          if (action !== 'none') lastEscRef.current = escArmedAt(action, now)
+          if (action === 'cancel' && onStop) {
+            e.preventDefault()
+            e.stopPropagation()
+            onStop()
+          } else if (action === 'rewind' && rewind) {
+            e.preventDefault()
+            e.stopPropagation()
+            setRewindOpen(true)
+          }
         }
       }}
     />
@@ -472,7 +499,7 @@ export function ComposerCard({
     >
       {overlay}
       {rewind && rewindOpen ? (
-        <RewindPicker threadId={rewind.threadId} messages={rewind.messages} onRewound={rewind.onRewound} onClose={() => setRewindOpen(false)} />
+        <RewindPicker threadId={rewind.threadId} messages={rewind.messages} onRewound={rewind.onRewound} onClose={() => setRewindOpen(false)} returnFocusTo={() => mention.textareaRef.current} />
       ) : null}
       {!dictation.phase ? <MentionSuggestions mention={mention} placement="above" /> : null}
       {/* The whole card is a click target for the textarea. */}
@@ -699,6 +726,7 @@ export function Composer({
   onModeChange,
   projectId,
   rewind,
+  claudeCodeKeys,
 }: {
   streaming: boolean
   suggestedPrompt?: string
@@ -733,6 +761,7 @@ export function Composer({
   onModeChange?: (value: string) => void
   projectId?: string
   rewind?: ComponentProps<typeof ComposerCard>['rewind']
+  claudeCodeKeys?: boolean
 }) {
   return (
     <>
@@ -774,6 +803,7 @@ export function Composer({
         onModeChange={onModeChange}
         projectId={projectId}
         rewind={rewind}
+        claudeCodeKeys={claudeCodeKeys}
       />
     </>
   )
