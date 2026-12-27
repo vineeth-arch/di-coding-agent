@@ -568,7 +568,7 @@ func TestFakeACPAgentProcess(t *testing.T) {
 			}
 			sendResult(conn, msg, steerResult)
 		case "session/prompt":
-			if answerDuringFakeRun(conn, msg) || startFakeBackgroundWork(conn, msg) || startFakeBackgroundAgent(conn, msg) {
+			if askFakePermission(t, conn, msg) || answerDuringFakeRun(conn, msg) || startFakeBackgroundWork(conn, msg) || startFakeBackgroundAgent(conn, msg) {
 				continue
 			}
 			fakeTurnRuns(conn)
@@ -878,6 +878,16 @@ func fakeModes() map[string]any {
 				{"id": "auto", "name": "Auto"},
 				{"id": "bypassPermissions", "name": "Bypass Permissions"},
 				{"id": "acceptEdits", "name": "Accept Edits"},
+				{"id": "plan", "name": "Plan"},
+			},
+		}
+	}
+	if os.Getenv("JAZ_FAKE_ACP_ASKING_MODES") == "1" {
+		return map[string]any{
+			"currentModeId": currentMode,
+			"availableModes": []map[string]any{
+				{"id": "default", "name": "Manual"},
+				{"id": "acceptEdits", "name": "Accept edits"},
 				{"id": "plan", "name": "Plan"},
 			},
 		}

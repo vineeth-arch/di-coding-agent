@@ -20,6 +20,20 @@ type adapterSpec struct {
 	Env      map[string]string
 }
 
+// relocate is the same launch layout under another installed version.
+func (s adapterSpec) relocate(version, root string) adapterSpec {
+	move := func(path string) string {
+		relative, _ := filepath.Rel(s.Root, path)
+		return filepath.Join(root, strings.ReplaceAll(relative, s.Version, version))
+	}
+	env := map[string]string{}
+	for key, value := range s.Env {
+		env[key] = move(value)
+	}
+	s.Version, s.Root, s.Command, s.Env = version, root, move(s.Command), env
+	return s
+}
+
 func (s adapterSpec) launch() acp.AdapterLaunch {
 	return acp.AdapterLaunch{Command: s.Command, Env: s.Env}
 }

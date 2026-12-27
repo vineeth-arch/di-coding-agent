@@ -12,9 +12,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/charmbracelet/log"
 )
 
 const (
+	// Our own copies, published as <adapter>-<version>-<platform>.<tar.gz|zip>.
+	mirrorURL              = "https://github.com/vineeth-arch/di-coding-agent/releases/download/adapters"
 	archiveDownloadTimeout = 10 * time.Minute
 	archiveMaxBytes        = 512 << 20
 	archiveRangeBytes      = 1 << 20
@@ -24,11 +28,56 @@ const (
 	archiveUserAgent       = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-var errArchiveRangesUnavailable = errors.New("adapter archive ranges unavailable")
+var (
+	errArchiveRangesUnavailable = errors.New("adapter archive ranges unavailable")
+	errChecksumMismatch         = errors.New("sha256 mismatch")
+)
+
+// fetchArchive returns the first archive, our copy then the pinned source, that matches the pinned checksum.
+func (m *Manager) fetchArchive(ctx context.Context, spec adapterSpec) ([]byte, error) {
+	sources := []string{spec.URL}
+	if m.mirror != "" {
+		extension := ".tar.gz"
+		if strings.HasSuffix(spec.URL, ".zip") {
+			extension = ".zip"
+		}
+		sources = []string{fmt.Sprintf("%s/%s-%s-%s%s", m.mirror, spec.Adapter, spec.Version, spec.Platform, extension), spec.URL}
+	}
+	var failure error
+	for _, address := range sources {
+		m.setStatus(spec.Adapter, activeStatus(spec, StageDownloading))
+		source := spec
+		source.URL = address
+		body, err := m.download(ctx, source)
+		if err == nil {
+			m.setInstallStage(spec.Adapter, StageVerifying)
+			if err = verifySHA256(body, spec.SHA256); err == nil {
+				return body, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		// Our copy may simply not be published; only a bad file there is worth a warning.
+		level := log.DebugLevel
+		if address == spec.URL || errors.Is(err, errChecksumMismatch) {
+			level = log.WarnLevel
+		}
+		log.Default().Log(level, "adapter source failed", "adapter", spec.Adapter, "source", address, "error", err)
+		failure = err
+	}
+	return nil, failure
+}
 
 func (m *Manager) download(ctx context.Context, spec adapterSpec) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, archiveDownloadTimeout)
 	defer cancel()
+
+	// Gives up on a source that stops sending, so the next one gets its turn.
+	ctx, abort := context.WithCancel(ctx)
+	defer abort()
+	stall := time.AfterFunc(m.stall, abort)
+	defer stall.Stop()
 
 	client := &http.Client{Transport: m.transport}
 	response, err := requestArchive(ctx, client, spec.URL, "")
@@ -41,17 +90,23 @@ func (m *Manager) download(ctx context.Context, spec adapterSpec) ([]byte, error
 		// Use the final asset URL for the ranges. A fresh full request can
 		// still work if a proxy advertises ranges and then rejects them.
 		response.Body.Close()
+		stall.Stop() // each range has its own timeout
 		body, rangeErr := m.downloadRanges(ctx, spec, response.Request.URL.String(), total)
 		if !errors.Is(rangeErr, errArchiveRangesUnavailable) {
 			return body, rangeErr
 		}
 		m.setStatus(spec.Adapter, activeStatus(spec, StageDownloading))
+		stall.Reset(m.stall)
 		response, err = requestArchive(ctx, client, spec.URL, "")
 		if err != nil {
 			return nil, err
 		}
 	}
 	defer response.Body.Close()
+	response.Body = struct {
+		io.Reader
+		io.Closer
+	}{progressReader{response.Body, func(int64) { stall.Reset(m.stall) }}, response.Body}
 	return m.readArchive(spec, response)
 }
 

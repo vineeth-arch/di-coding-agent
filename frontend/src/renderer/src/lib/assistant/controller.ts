@@ -212,7 +212,7 @@ export function createAssistantController(deps: AssistantControllerDeps) {
       lastBotId = bot.id
       const dictation = deps.getDictation()
       if (!dictation) {
-        showError(bot, 'Native dictation is unavailable here. Use Shortcuts Dictate Text with jaz://assistant?text=...', runGen)
+        showError(bot, 'Native dictation is unavailable here. Use Shortcuts Dictate Text with dicoding://assistant?text=...', runGen)
         return
       }
       const availability = await dictation.availability().catch(() => ({

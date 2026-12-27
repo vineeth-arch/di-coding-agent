@@ -47,16 +47,17 @@ export interface AssistantAPI {
 }
 
 export const ASSISTANT_URLS = {
-  default: 'jaz://assistant',
-  voice: 'jaz://assistant?mode=voice',
-  dictate: 'jaz://assistant?mode=dictate',
-  sendExample: 'jaz://assistant?text=',
+  default: 'dicoding://assistant',
+  voice: 'dicoding://assistant?mode=voice',
+  dictate: 'dicoding://assistant?mode=dictate',
+  sendExample: 'dicoding://assistant?text=',
 } as const
 
 export function parseAssistantDeepLink(rawUrl: string): AssistantAction | null {
   try {
     const parsed = new URL(rawUrl.trim())
-    if (parsed.protocol !== 'jaz:' || parsed.hostname.toLowerCase() !== 'assistant') {
+    // jaz: links are still accepted because people have saved them.
+    if ((parsed.protocol !== 'dicoding:' && parsed.protocol !== 'jaz:') || parsed.hostname.toLowerCase() !== 'assistant') {
       return null
     }
     const modeParam = parsed.searchParams.get('mode')?.trim().toLowerCase() ?? ''
