@@ -38,20 +38,27 @@ beforeEach(() => {
 test('up and down save the order automatic switching reads', () => {
   const ui = render(ProviderPolicies)
   ui.control('Move Claude up').onClick()
-  expect(saved).toEqual([['routing', { ...policy, preferred_order: ['claude', 'codex', 'openrouter'] }]])
+  expect(saved).toEqual([['routing', { ...policy, preferred_order: ['claude', 'codex'] }]])
 })
 
 test('the enabled switch and the paid switch each save only their own change, and paid starts off', () => {
   const ui = render(ProviderPolicies)
-  ui.control('Use OpenRouter for automatic switching').onChange(true)
+  ui.control('Use Claude for automatic switching').onChange(false)
   const paid = ui.elements.filter((e) => e.type === 'input' && e.props.type === 'checkbox')
   expect(paid).toHaveLength(1)
   expect(paid[0].props.checked).toBe(false)
   paid[0].props.onChange({ target: { checked: true } })
   expect(saved).toEqual([
-    ['provider', 'openrouter', { enabled: true, paid_api_enabled: false, preferred_order: 1 }],
+    ['provider', 'claude', { enabled: false, paid_api_enabled: false, preferred_order: 1 }],
     ['provider', 'openrouter', { enabled: false, paid_api_enabled: true, preferred_order: 1 }],
   ])
+})
+
+// Automatic switching never moves a thread to a paid API, so these would change nothing.
+test('a paid API provider has no order or automatic-switching control', () => {
+  const ui = render(ProviderPolicies)
+  expect(() => ui.control('Use OpenRouter for automatic switching')).toThrow()
+  expect(() => ui.control('Move OpenRouter up')).toThrow()
 })
 
 test('pause, mode and early switching save the routing policy; the inert paid filter is not shown', () => {

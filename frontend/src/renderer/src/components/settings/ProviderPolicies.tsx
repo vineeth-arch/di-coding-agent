@@ -41,10 +41,11 @@ export function ProviderPolicies() {
 
   if (isPending) return <p className="text-sm text-ink-2">Loading providers…</p>
   if (error) return <p role="alert" className="text-sm text-danger">{String(error)}</p>
-  // Voice services never take over a thread, so they have no place in the order.
+  // Automatic switching never moves a thread to a paid API or a voice service,
+  // so those have no place in the order.
   const all = data?.providers ?? []
-  const voice = (p: ProviderView) => p.capabilities.join() === 'voice'
-  const switchable = all.filter((p) => !voice(p))
+  const usable = (p: ProviderView) => !p.paid_api && p.capabilities.join() !== 'voice'
+  const switchable = all.filter(usable)
   const order = policy?.preferred_order ?? []
   const move = (id: string, step: 1 | -1) => {
     const next = movedOrder(switchable, order, id, step)
@@ -61,7 +62,7 @@ export function ProviderPolicies() {
         </p>
       </div>
       <ol className="flex flex-col gap-3">
-        {[...orderedProviders(switchable, order), ...all.filter(voice)].map((p, index) => (
+        {[...orderedProviders(switchable, order), ...all.filter((p) => !usable(p))].map((p, index) => (
           <li key={p.id} className="flex flex-col gap-2.5 rounded-xl border border-border bg-panel p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
@@ -76,7 +77,7 @@ export function ProviderPolicies() {
                 </p>
               </div>
               <div className="flex items-center gap-1">
-                {!voice(p) && policy && (
+                {usable(p) && policy && (
                   <>
                     <Button size="sm" variant="ghost" aria-label={`Move ${p.label} up`} title="Move up" disabled={index === 0 || orderMut.isPending} onClick={() => move(p.id, -1)}>
                       <ArrowUp size={14} />
@@ -97,7 +98,7 @@ export function ProviderPolicies() {
               <p className="rounded-lg bg-surface-2 px-2.5 py-1.5 text-[11px] text-ink-2">{p.concurrency_warning}</p>
             )}
 
-            {!voice(p) && (
+            {usable(p) && (
               <div className="flex items-center justify-between gap-3 text-[12px]">
                 <span>Use for automatic switching</span>
                 <Switch
