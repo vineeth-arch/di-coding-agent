@@ -63,6 +63,21 @@ const SHORTCUTS: Shortcut[] = [
     description: 'Turn Plan mode on or off for the current composer.',
     keys: ['Shift', 'Tab'],
   },
+  {
+    command: 'Stash draft',
+    description: 'Put the typed text aside; press again in an empty box to bring it back.',
+    keys: ['Shift', '⌘', 'X'],
+  },
+  {
+    command: 'Zen view',
+    description: 'Hide tool steps in the transcript.',
+    keys: ['Ctrl', 'Shift', 'O'],
+  },
+  {
+    command: 'Prompt history',
+    description: 'In an empty message box, step through prompts sent in this thread.',
+    keys: ['↑', '↓'],
+  },
 ]
 
 export function KeyboardShortcutsSettings() {

@@ -63,6 +63,7 @@ export function NewSessionHome({
             optionsSlot={optionsSlot}
             draftStorageKey={draftStorageKey}
             clearTiming="never"
+            draftStorage="local"
             fileRoot={fileRoot}
             onSend={onSend}
             onVoice={onVoice}
