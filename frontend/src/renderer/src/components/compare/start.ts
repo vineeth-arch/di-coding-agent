@@ -67,14 +67,15 @@ export async function startChoice(id: string, index: number): Promise<void> {
 
 /**
  * Saves the record, then starts every choice. A refusal throws before any
- * thread exists. `started` resolves to whether at least one model started.
+ * thread exists. `started` resolves as soon as one model has the message, or to
+ * false when none does; `settled` once every model has been tried.
  */
 export async function startComparison({ draftKey, directory, choices, submission }: {
   draftKey: string
   directory: string
   choices: CompareChoice[]
   submission: Submission
-}): Promise<{ id: string; started: Promise<boolean> }> {
+}): Promise<{ id: string; started: Promise<boolean>; settled: Promise<unknown> }> {
   // Sending the same thing again after nothing started reuses the comparison,
   // and with it the request IDs.
   const files = submission.options.files?.map(({ name, size, lastModified }) => [name, size, lastModified])
@@ -96,10 +97,10 @@ export async function startComparison({ draftKey, directory, choices, submission
       // Without storage, retry lasts until the app closes.
     }
   }
-  const started = Promise.allSettled(choices.map((_, index) => startChoice(id, index))).then((results) => {
-    const any = results.some((result) => result.status === 'fulfilled')
-    if (any) localStorage.removeItem(LAST + draftKey)
-    return any
-  })
-  return { id, started }
+  const runs = choices.map((_, index) => startChoice(id, index))
+  const started = Promise.any(runs).then(() => {
+    localStorage.removeItem(LAST + draftKey)
+    return true
+  }, () => false)
+  return { id, started, settled: Promise.allSettled(runs) }
 }

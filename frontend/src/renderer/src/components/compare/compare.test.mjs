@@ -60,8 +60,9 @@ test('identical agent and model pairs are refused', () => {
 
 test('a refused model does not stop the others, and stays refused on retry', async () => {
   const server = backend({ refuse: 'codex' })
-  const { id, started } = await start('refused')
+  const { id, started, settled } = await start('refused')
   expect(await started).toBe(true)
+  await settled
   expect(server.choices).toEqual([{ thread_id: 'claude-0' }, { error: 'Paid API use is off' }, { thread_id: 'opencode-1' }])
   await expect(startChoice(id, 1)).rejects.toThrow('Paid API use is off')
   expect(server.threads.size).toBe(2)
@@ -70,8 +71,8 @@ test('a refused model does not stop the others, and stays refused on retry', asy
 
 test('retrying after a lost reply makes no second thread', async () => {
   const server = backend({ lose: 'codex' })
-  const { id, started } = await start('lost')
-  await started
+  const { id, settled } = await start('lost')
+  await settled
   expect(server.choices[1]).toEqual({ error: 'lost response' })
   await startChoice(id, 1)
   expect(server.threads.size).toBe(3)
@@ -88,6 +89,7 @@ test('sending again after nothing started keeps the comparison', async () => {
   })
   const first = await only()
   expect(await first.started).toBe(false)
+  await first.settled
   expect((await only()).id).toBe(first.id)
   expect(Object.keys(server.records)).toHaveLength(1)
 })

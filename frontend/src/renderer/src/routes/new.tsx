@@ -168,7 +168,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
     }
     setCreating(true)
     try {
-      const { id, started } = await startComparison({
+      const { id, started, settled } = await startComparison({
         draftKey,
         directory: path,
         choices,
@@ -180,10 +180,8 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         },
       })
       // The message stays in the box until a model has it.
-      void started.then((any) => {
-        if (any) discardSentDraft()
-        invalidateSessionLists(queryClient)
-      })
+      void started.then((any) => { if (any) discardSentDraft() })
+      void settled.then(() => invalidateSessionLists(queryClient))
       await navigate({ to: '/compare/$compareId', params: { compareId: id } })
     } catch (error) {
       toast(`Couldn't compare: ${(error as Error).message}`, 'danger')
