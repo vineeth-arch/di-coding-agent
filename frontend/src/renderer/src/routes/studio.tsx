@@ -77,7 +77,7 @@ function StudioPage() {
 
       <nav
         aria-label="Studio sections"
-        className="flex gap-1 overflow-x-auto border-b border-border bg-panel/40 px-5 py-2"
+        className="flex flex-wrap gap-1 border-b border-border bg-panel/40 px-5 py-2"
       >
         {listedStudioTabs(tab, advanced).map(({ id, label }) => {
           const Icon = ICONS[id]

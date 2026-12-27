@@ -93,7 +93,7 @@ export function ProviderPolicies() {
               </div>
             </div>
 
-            {p.error && <p className="text-[12px] text-danger">{p.error}</p>}
+            {p.error && <p className="text-[12px] text-danger [overflow-wrap:anywhere]">{p.error}</p>}
             {p.concurrency_warning && (
               <p className="rounded-lg bg-surface-2 px-2.5 py-1.5 text-[11px] text-ink-2">{p.concurrency_warning}</p>
             )}
