@@ -19,13 +19,13 @@ const record = (name) => {
   return { ...runtime, jsx: wrap(runtime.jsx), jsxs: wrap(runtime.jsxs), jsxDEV: wrap(runtime.jsxDEV) }
 }
 
-export async function loadComponent(entry, stubs, base = import.meta.url) {
+export async function loadComponent(entry, stubs, base = import.meta.url, env = {}) {
   const bundle = await build({
     entrypoints: [fileURLToPath(new URL(entry, base))],
     target: 'browser',
     format: 'cjs',
     external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'lucide-react', 'motion/react', ...Object.keys(stubs)],
-    define: { 'import.meta.env': '{}' },
+    define: { 'import.meta.env': JSON.stringify(env) },
   })
   if (!bundle.success) throw new AggregateError(bundle.logs)
   const module = { exports: {} }
