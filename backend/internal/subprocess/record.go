@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	recordEvery = 2 * time.Second
+	recordEvery = 5 * time.Second
 	sweepGrace  = 2 * time.Second
 )
 
@@ -23,7 +23,7 @@ func Watch(dir string, pid int, done <-chan struct{}) {
 	record(dir, pid)
 	go func() {
 		// Often at first, while a launcher turns into the agent it starts.
-		// ponytail: one ps call per agent every 2s; share one if agents are many.
+		// ponytail: one ps call per agent every 5s; share one if agents are many.
 		for wait := 100 * time.Millisecond; ; wait = min(2*wait, recordEvery) {
 			select {
 			case <-done:
@@ -56,12 +56,13 @@ func Recorded(dir string, pid int) []Process {
 // record replaces the record with what runs now, keeping earlier finds that
 // still run: a child whose parent has exited is no longer below the agent.
 func record(dir string, pid int) {
-	now := Tree(pid)
+	all := processes()
+	now := tree(all, pid)
 	if len(now) == 0 {
 		return
 	}
-	for _, p := range running(Recorded(dir, pid)) {
-		if !slices.ContainsFunc(now, p.is) {
+	for _, p := range Recorded(dir, pid) {
+		if slices.ContainsFunc(all, p.is) && !slices.ContainsFunc(now, p.is) {
 			now = append(now, p)
 		}
 	}

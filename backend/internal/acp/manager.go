@@ -132,6 +132,7 @@ type Manager struct {
 	admission    sync.RWMutex
 	closed       bool
 	launches     sync.WaitGroup
+	starting     map[*context.CancelCauseFunc]string
 	launchCtx    context.Context
 	stopLaunches context.CancelFunc
 
@@ -316,6 +317,29 @@ func (c *agentConn) close() {
 	}
 }
 
+var (
+	// A starting agent answers its handshake within agentAnswerLimit, and opens
+	// or restores its session, which may start MCP servers, within
+	// sessionOpenLimit.
+	agentAnswerLimit = time.Minute
+	sessionOpenLimit = 2 * time.Minute
+	errAgentSilent   = errors.New("the agent did not answer while starting; send the message again to retry")
+)
+
+func silentErr(ctx context.Context, err error) error {
+	if err != nil && errors.Is(context.Cause(ctx), errAgentSilent) {
+		return fmt.Errorf("%w: %w", errAgentSilent, err)
+	}
+	return err
+}
+
+func (c *agentConn) openSession(ctx context.Context, method string, req any) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, sessionOpenLimit, errAgentSilent)
+	defer cancel()
+	raw, err := c.peer.Call(ctx, method, req)
+	return raw, silentErr(ctx, err)
+}
+
 func (c *agentConn) withProcessStderr(err error) error {
 	return withProcessStderr(err, c.stderr)
 }
@@ -389,6 +413,8 @@ func (m *Manager) connectWithHandler(ctx context.Context, name string, cfg Agent
 	if profile != "" {
 		cancel = closeAntigravityProfile(cancel, stderr.done, profile)
 	}
+	ctx, stopWaiting := context.WithTimeoutCause(ctx, agentAnswerLimit, errAgentSilent)
+	defer stopWaiting()
 	promptTracker := newPromptTrackingConn(conn)
 	state := newConnectionState()
 	peer := jsonrpc.NewPeer(promptTracker, state.handler(m, handler))
@@ -403,6 +429,7 @@ func (m *Manager) connectWithHandler(ctx context.Context, name string, cfg Agent
 	}
 	defer func() {
 		if err != nil {
+			err = silentErr(ctx, err)
 			ac.close()
 		}
 	}()
@@ -551,7 +578,7 @@ type newSessionRequest struct {
 }
 
 func (m *Manager) newACPProtocolSession(ctx context.Context, ac *agentConn, label string, req newSessionRequest) (acpSessionInfo, error) {
-	sessionRaw, err := ac.peer.Call(ctx, acpschema.AgentMethodSessionNew, req)
+	sessionRaw, err := ac.openSession(ctx, acpschema.AgentMethodSessionNew, req)
 	if err != nil {
 		return acpSessionInfo{}, withSignInHint(fmt.Errorf("create acp %s session: %w", label, ac.withProcessStderr(err)))
 	}

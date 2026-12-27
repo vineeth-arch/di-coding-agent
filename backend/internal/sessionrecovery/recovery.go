@@ -40,7 +40,7 @@ const (
 	maxAttempts       = 3
 )
 
-var errCrashLoop = fmt.Errorf("Jaz stopped %d times while resuming this turn, so it was not resumed again. Send a message to retry it", maxAttempts)
+var errCrashLoop = fmt.Errorf("the app stopped %d times while resuming this turn, so it was not resumed again. Send a message to retry it", maxAttempts)
 
 type Store interface {
 	storage.SessionStore
@@ -88,7 +88,8 @@ func countAttempt(store storage.SettingsStorage, id string) error {
 		return err
 	}
 	if attempts >= maxAttempts {
-		return errCrashLoop
+		// The turn ends here, so the chat's next one starts its own count.
+		return errors.Join(errCrashLoop, Forget(store, id))
 	}
 	_, err = store.SaveSetting(attemptsNamespace, id, json.RawMessage(strconv.Itoa(attempts+1)))
 	return err

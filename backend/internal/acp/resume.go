@@ -242,7 +242,7 @@ func (m *Manager) restoreACPSession(ctx context.Context, ac *agentConn, agentNam
 			return "", ModeState{}, false, err
 		}
 		meta, servers := m.applyPureMode(session.ID, meta, ac.mcpServers)
-		raw, err := ac.peer.Call(ctx, restoreMethod, struct {
+		raw, err := ac.openSession(ctx, restoreMethod, struct {
 			Meta                  map[string]any      `json:"_meta,omitempty"`
 			Cwd                   string              `json:"cwd"`
 			AdditionalDirectories []string            `json:"additionalDirectories,omitempty"`

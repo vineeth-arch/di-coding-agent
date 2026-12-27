@@ -21,8 +21,9 @@ func (p Process) is(q Process) bool {
 }
 
 // Tree is root and everything below it, whatever group each one moved to.
-func Tree(root int) []Process {
-	all := processes()
+func Tree(root int) []Process { return tree(processes(), root) }
+
+func tree(all []Process, root int) []Process {
 	var out []Process
 	for _, p := range all {
 		if p.PID == root {

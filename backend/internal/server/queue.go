@@ -194,6 +194,10 @@ func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, pr
 		if errors.Is(err, acp.ErrClosed) {
 			return
 		}
+		if errors.Is(err, acp.ErrStopped) {
+			s.finishStoppedStart(ctx, session.ID)
+			return
+		}
 		s.logger().Error("queued prompt start failed", "session", session.ID, "error", err)
 		if prompt.Kind == storage.QueuedMessageKindSwarmWake || prompt.Output.LoopRun() != "" {
 			s.failClaimedTurn(session.ID, *prompt, err)
@@ -236,9 +240,19 @@ func (s *Server) startGoalContinuation(ctx context.Context, session storage.Sess
 		s.failGoalContinuation(session.ID, err)
 		return
 	}
-	if _, err := s.ACP.ContinueGoal(ctx, session.ID); err != nil {
+	switch _, err := s.ACP.ContinueGoal(ctx, session.ID); {
+	case err == nil, errors.Is(err, acp.ErrClosed):
+	case errors.Is(err, acp.ErrStopped):
+		s.finishStoppedStart(ctx, session.ID)
+	default:
 		s.failGoalContinuation(session.ID, err)
 	}
+}
+
+// finishStoppedStart ends a claimed turn the user stopped before its agent had
+// it, as a stopped running turn ends.
+func (s *Server) finishStoppedStart(ctx context.Context, sessionID string) {
+	s.HandleACPTurnFinished(ctx, acp.Job{ID: sessionID, State: acp.StateCancelled, StopReason: acp.StopReasonCancelled})
 }
 
 func (s *Server) failGoalContinuation(sessionID string, err error) {
@@ -251,6 +265,9 @@ func (s *Server) failGoalContinuation(sessionID string, err error) {
 // queued prompt, or a goal continuation when the queue is empty but an active
 // goal remains. A nil prompt with ok=true means goal continuation.
 func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.QueuedMessage, bool, error) {
+	if s.draining.Load() {
+		return storage.Session{}, nil, false, nil
+	}
 	unlock := s.lockSession(sessionID)
 	defer unlock()
 	// Cancelling calls turn completion before returning to the replacement prompt.

@@ -25,14 +25,25 @@ func (m *Manager) Stop(ctx context.Context, ref string) (Job, error) {
 }
 
 func (m *Manager) cancel(ctx context.Context, ref, origin string, target cancelTarget) (Job, error) {
+	stopped := false
+	if origin == "user_stop" && target.done == nil {
+		if session, err := m.store.LoadSession(ref); err == nil && (target.id == "" || target.id == session.ActiveTurnID()) {
+			if stopped, err = m.stopStarting(session); err != nil {
+				return Job{}, err
+			}
+		}
+	}
 	job, err := m.job(ref)
 	if err != nil {
-		if target != (cancelTarget{}) {
+		if target != (cancelTarget{}) && !stopped {
 			return Job{}, nil
 		}
-		return m.cancelStored(ref, origin)
+		return m.cancelStored(ref, origin, stopped)
 	}
 	running, done, err := m.signalCancel(ctx, job, origin, target)
+	if err == nil && stopped && done == nil {
+		return m.cancelStored(ref, origin, true)
+	}
 	if err != nil || !running && target != (cancelTarget{}) {
 		return Job{}, err
 	}
@@ -124,7 +135,9 @@ func (m *Manager) clearGoalOnCancel(job *jobState) bool {
 	return err == nil && goal.Active(session.Goal)
 }
 
-func (m *Manager) cancelStored(ref, origin string) (Job, error) {
+// cancelStored records a stop no live turn could. A turn stopped while it was
+// starting ends itself, so its stored state is left alone.
+func (m *Manager) cancelStored(ref, origin string, starting bool) (Job, error) {
 	session, err := m.store.LoadSession(ref)
 	if err != nil {
 		return Job{}, fmt.Errorf("session not found: %s", ref)
@@ -139,8 +152,10 @@ func (m *Manager) cancelStored(ref, origin string) (Job, error) {
 	session.Status = storage.StatusIdle
 	session.Error = ""
 	session.UpdatedAt = now
-	if err := m.store.SaveSession(session); err != nil {
-		return Job{}, err
+	if !starting {
+		if err := m.store.SaveSession(session); err != nil {
+			return Job{}, err
+		}
 	}
 	agentName, acpSessionID, cwd := "", "", ""
 	if session.RuntimeRef != nil {

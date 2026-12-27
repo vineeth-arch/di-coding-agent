@@ -39,7 +39,7 @@ func TestATurnWhoseResumeKeepsKillingTheProcessIsGivenUp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for range 5 {
+	for range 4 {
 		start()
 	}
 	failed, err := store.LoadSession(session.ID)
@@ -48,6 +48,17 @@ func TestATurnWhoseResumeKeepsKillingTheProcessIsGivenUp(t *testing.T) {
 	}
 	if resumes != 3 || failed.Status != storage.StatusError || !strings.Contains(failed.Error, "retry") {
 		t.Fatalf("resumes = %d, status = %q, error = %q", resumes, failed.Status, failed.Error)
+	}
+
+	// The user's retry of a turn given up on is tried again after a crash.
+	if err := store.UpdateSessionStatus(session.ID, storage.StatusInterrupted, "", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if start(); resumes != 4 {
+		t.Fatalf("resumes of the retried turn = %d, want 1 more than 3", resumes)
+	}
+	if err := ForgetAll(store); err != nil {
+		t.Fatal(err)
 	}
 
 	// A turn that finished, or a clean stop, starts the count again.

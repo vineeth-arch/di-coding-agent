@@ -50,6 +50,8 @@ func (m *Manager) startClaimed(created createdSession, first storage.QueuedMessa
 	}
 	defer finish()
 	session := created.Session
+	ctx, started := m.stoppable(ctx, session.ID)
+	defer started()
 	unlock := m.resumeLocks.Lock(session.ID)
 	job, err := m.startSession(ctx, created, StateStarting)
 	unlock()
@@ -62,13 +64,18 @@ func (m *Manager) startClaimed(created createdSession, first storage.QueuedMessa
 	if err == nil || m.isClosed() {
 		return
 	}
-	m.log.Error("start thread", "session", session.ID, "error", err)
-	if job != nil {
-		job.setState(StateFailed, "", err.Error())
+	state, reason, message := StateFailed, "", err.Error()
+	if stoppedErr(ctx, err) == ErrStopped {
+		state, reason, message = StateCancelled, StopReasonCancelled, ""
+	} else {
+		m.log.Error("start thread", "session", session.ID, "error", err)
 	}
-	failed := jobFromSession(session, session.RuntimeRef.Agent, "", session.RuntimeRef.Cwd, StateFailed)
-	failed.Error = err.Error()
+	if job != nil {
+		job.setState(state, reason, message)
+	}
+	ended := jobFromSession(session, session.RuntimeRef.Agent, "", session.RuntimeRef.Cwd, state)
+	ended.StopReason, ended.Error = reason, message
 	if m.TurnFinished != nil {
-		m.TurnFinished(context.Background(), failed)
+		m.TurnFinished(context.Background(), ended)
 	}
 }
