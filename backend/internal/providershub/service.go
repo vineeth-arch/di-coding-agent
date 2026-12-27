@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -45,6 +46,19 @@ type Service struct {
 	now         func() time.Time
 	mu          sync.RWMutex
 	lastRefresh map[string]time.Time
+	// services are paid endpoints outside the model providers, by ID.
+	services map[string]string
+}
+
+// AddPaidService lists a paid endpoint that is not a model provider, such as a
+// voice service, so the user has a switch for it.
+func (s *Service) AddPaidService(id, label string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.services == nil {
+		s.services = map[string]string{}
+	}
+	s.services[id] = label
 }
 
 func NewService(
@@ -107,6 +121,21 @@ func (s *Service) List(ctx context.Context) ([]ProviderView, error) {
 			continue
 		}
 		out = append(out, s.inspectModelProvider(ctx, entry, policies, offset+idx+1))
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, id := range slices.Sorted(maps.Keys(s.services)) {
+		if slices.ContainsFunc(out, func(v ProviderView) bool { return v.ID == id }) {
+			continue
+		}
+		policy := policyFor(id, policies, false, false, len(out)+1)
+		out = append(out, ProviderView{
+			ID: id, Label: s.services[id], Kind: KindAPIProvider, Mode: ModePaidAPI,
+			PaidAPI: true, PaidAPIEnabled: policy.PaidAPIEnabled, Enabled: policy.Enabled,
+			PreferredOrder: policy.PreferredOrder, AuthMethod: "api_key", Authenticated: true,
+			Health: HealthReady, Capabilities: []string{"voice"}, Models: []ModelDescriptor{},
+		})
 	}
 
 	return out, nil
