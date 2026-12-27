@@ -382,3 +382,45 @@ func TestNewGivesUpWhileAnotherCopyRuns(t *testing.T) {
 		t.Fatalf("after %s: %v", time.Since(start), err)
 	}
 }
+
+func TestFailedMigrationLeavesDataTheOldAppCanOpen(t *testing.T) {
+	root, sessionID := oldData(t)
+	real := migrationFS
+	from := addMigrations(t, "CREATE TABLE added_by_upgrade(x); DROP TABLE threads; NOT SQL")
+	store, err := New(root)
+	if err == nil {
+		store.Close()
+		t.Fatal("bad migration succeeded")
+	}
+	id := filepath.Base(latestBackup(t, root)["dir"].(string))
+	if !strings.Contains(err.Error(), "jaz backup restore "+id) {
+		t.Fatalf("error does not say how to restore: %v", err)
+	}
+	migrationFS = real
+	openNew(t, root)
+	path := filepath.Join(root, "jaz.sqlite")
+	if queryInt(t, path, versionQuery) != from || queryInt(t, path, `SELECT count(*) FROM threads WHERE id = '`+sessionID+`'`) != 1 {
+		t.Fatal("old data was changed")
+	}
+}
+
+func TestRetriesKeepTheBackupFromBeforeTheFirstAttempt(t *testing.T) {
+	root, _ := oldData(t)
+	addMigrations(t, "CREATE TABLE first_step(x)", "NOT SQL")
+	var original string
+	for i := range 6 {
+		if store, err := New(root); err == nil {
+			store.Close()
+			t.Fatal("bad migration succeeded")
+		}
+		if i == 0 {
+			original = latestBackup(t, root)["dir"].(string)
+		}
+	}
+	if _, err := os.Stat(original); err != nil {
+		t.Fatalf("original data backup was pruned: %v", err)
+	}
+	if ids := dirNames(t, filepath.Join(root, "backups", "db")); len(ids) != 1+keepBackups+1 {
+		t.Fatalf("retries are not bounded: %v", ids)
+	}
+}
