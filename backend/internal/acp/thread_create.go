@@ -31,6 +31,7 @@ func (m *Manager) CreateThread(ctx context.Context, req SpawnRequest, creation s
 			return err
 		}
 		configured := m.storedSessionInput(req, cfg, effort)
+		session.Supervised = configured.Supervised
 		session.RuntimeRef = configured.RuntimeRef
 		session.ModelProvider = configured.ModelProvider
 		session.Model = configured.Model

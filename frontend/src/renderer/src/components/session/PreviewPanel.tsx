@@ -40,6 +40,7 @@ import { useBrowserPasswords } from '@/components/browser/useBrowserPasswords'
 import { PREVIEW_PARTITION } from '@shared/preview'
 import { usePreviewFindControls } from './usePreviewFindControls'
 import { PreviewInspect } from './PreviewInspect'
+import { PreviewViewportFrame, PreviewViewportMenu } from './PreviewViewport'
 
 export const PREVIEW_PANEL_WIDTH = 800
 
@@ -388,6 +389,7 @@ export function PreviewPanel({
         >
           <MousePointerClick size={15} />
         </IconButton>
+        <PreviewViewportMenu />
         <BrowserMenu
           webContentsId={webContentsId}
           visible={visible}
@@ -417,29 +419,32 @@ export function PreviewPanel({
         <p className="shrink-0 border-b border-border px-3 py-2 text-[12px] text-danger">{error}</p>
       ) : null}
       <div className="relative min-h-0 flex-1 bg-bg">
-        <div ref={cursorLayer} hidden={!visible} aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden" />
         <FindBar find={find} />
         <PreviewInspect webview={webviewReady ? webview : null} active={inspecting} projectId={projectId} onExit={exitInspect} />
-        {resolvedSourceUrl && canUseWebview ? (
-          <webview
-            ref={bindWebview}
-            partition={PREVIEW_PARTITION}
-            className="h-full w-full bg-bg"
-          />
-        ) : resolvedSourceUrl ? (
-          <iframe
-            key={iframeKey}
-            src={resolvedSourceUrl}
-            title="Preview"
-            sandbox="allow-downloads allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts"
-            referrerPolicy="no-referrer"
-            onLoad={() => {
-              setLoading(false)
-            }}
-            className="h-full w-full border-0 bg-bg"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center px-8 text-center text-[13px] text-ink-3">
+        <PreviewViewportFrame>
+          <div ref={cursorLayer} hidden={!visible} aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden" />
+          {resolvedSourceUrl && canUseWebview ? (
+            <webview
+              ref={bindWebview}
+              partition={PREVIEW_PARTITION}
+              className="h-full w-full bg-bg"
+            />
+          ) : resolvedSourceUrl ? (
+            <iframe
+              key={iframeKey}
+              src={resolvedSourceUrl}
+              title="Preview"
+              sandbox="allow-downloads allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts"
+              referrerPolicy="no-referrer"
+              onLoad={() => {
+                setLoading(false)
+              }}
+              className="h-full w-full border-0 bg-bg"
+            />
+          ) : null}
+        </PreviewViewportFrame>
+        {resolvedSourceUrl ? null : (
+          <div className="absolute inset-0 flex items-center justify-center px-8 text-center text-[13px] text-ink-3">
             No preview selected.
           </div>
         )}

@@ -111,6 +111,11 @@ func (m *Manager) agentSelection(ctx context.Context, session storage.Session, c
 	if err != nil {
 		return storage.AgentSelection{}, err
 	}
+	if session.Supervised {
+		if err := checkSupervised(req.ACPAgent, cfg); err != nil {
+			return storage.AgentSelection{}, err
+		}
+	}
 	ctx = sessioncontext.WithWorkspaceID(ctx, session.WorkspaceID)
 	if _, err := m.cloudLaunchAuth(ctx, choice.CloudCredentialProfileID, 0); err != nil {
 		return storage.AgentSelection{}, err

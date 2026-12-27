@@ -11,6 +11,7 @@ import (
 	agentsessionsapi "github.com/gluonfield/jaz/backend/internal/httpapi/agentsessions"
 	appsapi "github.com/gluonfield/jaz/backend/internal/httpapi/apps"
 	canvasapi "github.com/gluonfield/jaz/backend/internal/httpapi/canvas"
+	committextapi "github.com/gluonfield/jaz/backend/internal/httpapi/committext"
 	githubapi "github.com/gluonfield/jaz/backend/internal/httpapi/github"
 	m365copilotapi "github.com/gluonfield/jaz/backend/internal/httpapi/m365copilot"
 	pluginsapi "github.com/gluonfield/jaz/backend/internal/httpapi/plugins"
@@ -141,6 +142,7 @@ func HTTPModule() fx.Option {
 		NewMachineBridge,
 		NewRoutes,
 		NewThreadRoutes,
+		fx.Annotate(committextapi.NewHandler, fx.From(new(*acp.Manager))),
 		NewPublicRoutes,
 	)
 }
