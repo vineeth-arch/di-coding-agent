@@ -361,6 +361,30 @@ func TestCrashLeavesNoImportedHalfThread(t *testing.T) {
 	}
 }
 
+type crashOnceVisibleStore struct{ *sqlite.Store }
+
+func (s crashOnceVisibleStore) PatchThreadUserState(id string, patch storage.ThreadUserStatePatch) (storage.ThreadUserState, error) {
+	_, _ = s.Store.PatchThreadUserState(id, patch)
+	panic("crash")
+}
+
+func TestCrashOnceVisibleKeepsTheThread(t *testing.T) {
+	f := setup(t)
+	id := f.list(t, "")[0].ID
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = chatimport.NewService(f.home, crashOnceVisibleStore{f.store}).Import(context.Background(), []string{id})
+	}()
+	visible := f.threads(t)
+	if len(visible) != 1 {
+		t.Fatalf("%d threads are visible", len(visible))
+	}
+	results, err := f.service.Import(context.Background(), []string{id})
+	if err != nil || !results[0].Already || results[0].ThreadID != visible[0].ID {
+		t.Fatalf("a thread the person could have used was replaced: %+v %v", results, err)
+	}
+}
+
 type failingStore struct{ *sqlite.Store }
 
 func (failingStore) AppendSessionEvents(string, ...sessionevents.Event) error {

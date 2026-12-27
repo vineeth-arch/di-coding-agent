@@ -364,9 +364,12 @@ func (s *Service) write(ctx context.Context, f file, c chat) (id string, err err
 	if err := s.store.CompleteSession(id, last); err != nil {
 		return id, err
 	}
-	no := false
-	if _, err := s.store.PatchThreadUserState(id, storage.ThreadUserStatePatch{Archived: &no, Unread: &no}); err != nil {
+	// Done before it is visible: a thread the person can use is never taken for
+	// a half made one and deleted.
+	if err := s.mark(f.id, marker{Thread: id, Done: true}); err != nil {
 		return id, err
 	}
-	return id, s.mark(f.id, marker{Thread: id, Done: true})
+	no := false
+	_, err = s.store.PatchThreadUserState(id, storage.ThreadUserStatePatch{Archived: &no, Unread: &no})
+	return id, err
 }
