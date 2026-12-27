@@ -48,6 +48,7 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/runtimeauth"
 	"github.com/gluonfield/jaz/backend/internal/runtimefiles"
+	"github.com/gluonfield/jaz/backend/internal/safego"
 	"github.com/gluonfield/jaz/backend/internal/server"
 	"github.com/gluonfield/jaz/backend/internal/serverconfig"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
@@ -570,10 +571,12 @@ func startServer(
 				Wanted:     func() bool { return loopService.Watching(loops.TriggerSlack) },
 				APIBaseURL: slackconnector.APIBaseURL,
 			}
-			go slackSync.Run(loopCtx, time.Minute, func(err error) {
-				logger.WithPrefix("slack-sync").Warn("slack sync failed", "error", err)
-			})
-			go func() {
+			safego.Go(logger, "slack sync", func() {
+				slackSync.Run(loopCtx, time.Minute, func(err error) {
+					logger.WithPrefix("slack-sync").Warn("slack sync failed", "error", err)
+				})
+			}, nil)
+			safego.Go(logger, "loop scheduler", func() {
 				// Ownerless loops get their bots before the scheduler can run them.
 				if err := botService.AdoptLoops(loopCtx); err != nil {
 					logger.WithPrefix("bots").Error("adopting loops failed", "error", err)
@@ -586,7 +589,7 @@ func startServer(
 				if err := loops.StartScheduler(loopCtx, loopService, 30*time.Second, handler.ResumeLoopRuns); err != nil && loopCtx.Err() == nil {
 					logger.WithPrefix("loops").Error("scheduler stopped", "error", err)
 				}
-			}()
+			}, nil)
 			go func() {
 				defer close(worktreesStopped)
 				select {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/log"
+	"github.com/gluonfield/jaz/backend/internal/safego"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/sessionlock"
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -126,7 +127,7 @@ func Resume(ctx context.Context, store Store, runtime Runtime, locks *sessionloc
 				return ctx.Err()
 			}
 			unlock := locks.Lock(id)
-			retry, err := resume(ctx, store, runtime, id, attempt == 0, attempt == len(retryDelays))
+			retry, err := resume(ctx, store, runtime, logger, id, attempt == 0, attempt == len(retryDelays))
 			unlock()
 			switch {
 			case retry:
@@ -150,7 +151,7 @@ func Resume(ctx context.Context, store Store, runtime Runtime, locks *sessionloc
 
 // resume tries to resume one chat's interrupted turn and reports whether its
 // failure is worth another try. A try that used its whole time is not.
-func resume(ctx context.Context, store Store, runtime Runtime, id string, first, last bool) (bool, error) {
+func resume(ctx context.Context, store Store, runtime Runtime, logger *log.Logger, id string, first, last bool) (bool, error) {
 	session, err := store.LoadSession(id)
 	if err != nil {
 		return false, err
@@ -172,7 +173,12 @@ func resume(ctx context.Context, store Store, runtime Runtime, id string, first,
 	}
 	startCtx, cancel := context.WithTimeout(ctx, resumeTimeout)
 	defer cancel()
-	err = runtime.ResumeInterruptedTurn(startCtx, session.ID)
+	panicked := false
+	safego.Run(logger, "resume chat "+session.ID, func() { err = runtime.ResumeInterruptedTurn(startCtx, session.ID) },
+		func(cause error) { err, panicked = cause, true })
+	if panicked {
+		return false, err
+	}
 	return err != nil && !errors.Is(err, storage.ErrPromptUnconfirmed) && !last && startCtx.Err() == nil, err
 }
 

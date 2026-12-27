@@ -37,3 +37,29 @@ func TestStopGivesUpOnAStuckRecovery(t *testing.T) {
 		t.Fatalf("stop = %v", err)
 	}
 }
+
+// A panic in a background job ends that job, not the process.
+func TestAPanicInABackgroundJobIsContained(t *testing.T) {
+	store, err := sqlite.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	lc := fxtest.NewLifecycle(t)
+	ran := make(chan struct{})
+	StartSessionRecovery(lc, store, nil, sessionlock.New(), sessionevents.New(), log.New(io.Discard), func(context.Context) error {
+		close(ran)
+		panic("boom")
+	})
+	interval := botWatchInterval
+	botWatchInterval = time.Millisecond
+	t.Cleanup(func() { botWatchInterval = interval })
+	recovered := make(chan struct{})
+	close(recovered)
+	// A nil service panics on its first check.
+	StartBotTaskWatch(lc, nil, recovered)
+	lc.RequireStart()
+	<-ran
+	time.Sleep(200 * time.Millisecond)
+	lc.RequireStop()
+}

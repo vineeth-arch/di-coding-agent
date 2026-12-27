@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/log"
 	"github.com/gluonfield/jaz/backend/internal/acp"
+	"github.com/gluonfield/jaz/backend/internal/safego"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/sessionlock"
 	"github.com/gluonfield/jaz/backend/internal/sessionrecovery"
@@ -27,7 +28,7 @@ func StartSessionRecovery(lc fx.Lifecycle, store sessionrecovery.Store, runtime 
 	done := make(chan struct{})
 	lc.Append(fx.Hook{
 		OnStart: func(context.Context) error {
-			go func() {
+			safego.Go(logger, "chat recovery", func() {
 				defer close(done)
 				if err := sessionrecovery.Resume(ctx, store, runtime, locks, events, logger); err != nil && ctx.Err() == nil {
 					logger.Error("chat restart recovery failed", "error", err)
@@ -37,7 +38,7 @@ func StartSessionRecovery(lc fx.Lifecycle, store sessionrecovery.Store, runtime 
 						logger.Error("queued turn restart recovery failed", "error", err)
 					}
 				}
-			}()
+			}, nil)
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
