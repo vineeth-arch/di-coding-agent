@@ -33,3 +33,13 @@ jobs:
         run: node .github/scripts/create-acp-adapters-manifest.mjs backend/internal/acpadapter/acp-adapters.json
       - name: Fail if the embedded manifest drifted from the spec
         run: git diff --exit-code backend/internal/acpadapter/acp-adapters.json
+      - name: Require parity fixtures when the Claude adapter changes
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          spec=backend/internal/acpadapter/acp-adapters.json
+          if git diff FETCH_HEAD -- "$spec" | grep -q 'claude-agent-acp' \
+            && ! git diff --name-only FETCH_HEAD -- backend/internal/acp/testdata/claude-parity | grep -q .; then
+            echo "::error::Claude adapter changed. Run scripts/adapter-canary.sh <version> on macOS and commit the re-recorded fixtures."
+            exit 1
+          fi
