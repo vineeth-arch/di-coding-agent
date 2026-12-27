@@ -1,12 +1,14 @@
 package execpath
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 func Resolve(executable string) (string, error) {
@@ -78,9 +80,9 @@ func loginShellExecutable(executable string) (string, error) {
 	if strings.TrimSpace(shell) == "" {
 		shell = "/bin/zsh"
 	}
-	out, err := exec.Command(shell, "-lc", "command -v "+shellQuote(executable)).Output()
+	out, err := runLoginShell(shell, executable)
 	if err != nil && shell != "/bin/sh" {
-		out, err = exec.Command("/bin/sh", "-lc", "command -v "+shellQuote(executable)).Output()
+		out, err = runLoginShell("/bin/sh", executable)
 	}
 	path := strings.TrimSpace(string(out))
 	if err != nil || path == "" {
@@ -97,4 +99,16 @@ func shellQuote(value string) string {
 		return value
 	}
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+// loginShellTimeout bounds each login-shell lookup: it runs during server
+// startup, and a slow or interactive shell profile must not block it.
+var loginShellTimeout = 3 * time.Second
+
+func runLoginShell(shell, executable string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), loginShellTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shell, "-lc", "command -v "+shellQuote(executable))
+	cmd.WaitDelay = 500 * time.Millisecond // a profile's background children may hold stdout open
+	return cmd.Output()
 }

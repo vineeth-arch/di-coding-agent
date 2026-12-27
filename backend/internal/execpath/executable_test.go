@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestResolveFindsExecutableOnPath(t *testing.T) {
@@ -71,4 +72,29 @@ func writeExecutable(t *testing.T, dir, name string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestResolveDoesNotHangOnSlowLoginShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("login shell lookup is unix-only")
+	}
+	shell := filepath.Join(t.TempDir(), "slowsh")
+	// A background child keeps stdout open after the shell itself is killed.
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\n/bin/sleep 30 &\n/bin/sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
+	t.Setenv("PATH", t.TempDir())
+	old := loginShellTimeout
+	loginShellTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { loginShellTimeout = old })
+
+	start := time.Now()
+	_, err := Resolve("jaz-no-such-tool")
+	if !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("err = %v, want exec.ErrNotFound", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("Resolve took %s; the login shell lookup is not bounded", elapsed)
+	}
 }
