@@ -77,14 +77,15 @@ func prepareUpgrade(root string) (*upgrade, error) {
 	if !hasData || from == to {
 		return nil, nil
 	}
+	const refused = "your data was not updated because it could not be backed up first: %w"
 	stop, err := markMigrating(root)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(refused, err)
 	}
 	up := &upgrade{root: root, from: from, to: to, id: time.Now().UTC().Format(backupIDLayout), stop: stop}
 	if err := writeBackup(root, up.id, from, to); err != nil {
 		stop()
-		return nil, fmt.Errorf("your data was not updated because it could not be backed up first: %w", err)
+		return nil, fmt.Errorf(refused, err)
 	}
 	return up, nil
 }

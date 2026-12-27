@@ -430,3 +430,48 @@ func TestRetriesKeepTheBackupFromBeforeTheFirstAttempt(t *testing.T) {
 		t.Fatalf("retries are not bounded: %v", ids)
 	}
 }
+
+func TestBackupHoldsWritesLeftInTheWALByACrash(t *testing.T) {
+	root, _ := oldData(t)
+	path := filepath.Join(root, "jaz.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL; CREATE TABLE unflushed(x); INSERT INTO unflushed VALUES (5)`); err != nil {
+		t.Fatal(err)
+	}
+	main, _ := os.ReadFile(path)
+	wal, err := os.ReadFile(path + "-wal")
+	if err != nil || len(wal) == 0 {
+		t.Fatalf("no WAL: %v", err)
+	}
+	db.Close()
+	for name, data := range map[string][]byte{path: main, path + "-wal": wal} {
+		if err := os.WriteFile(name, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.Remove(path + "-shm")
+	addMigrations(t, "CREATE TABLE added_by_upgrade(x)")
+	openNew(t, root)
+	if queryInt(t, filepath.Join(latestBackup(t, root)["dir"].(string), "jaz.sqlite"), `SELECT x FROM unflushed`) != 5 {
+		t.Fatal("backup misses the writes that were only in the WAL")
+	}
+}
+
+func TestUnwritableBackupFolderIsExplained(t *testing.T) {
+	root, _ := oldData(t)
+	addMigrations(t, "CREATE TABLE added_by_upgrade(x)")
+	if err := os.WriteFile(filepath.Join(root, "backups"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := New(root)
+	if err == nil {
+		store.Close()
+		t.Fatal("migrated without a backup")
+	}
+	if !strings.Contains(err.Error(), "could not be backed up first") {
+		t.Fatalf("error = %v", err)
+	}
+}
