@@ -68,7 +68,10 @@ func prepareUpgrade(root string) (*upgrade, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !hasData || from >= to {
+	if from > to {
+		return nil, fmt.Errorf("This data was saved by a newer version of Design Insaeit Agent (data version %d, this app supports %d). Install the newer app, or restore a backup with: jaz backup restore <id>", from, to)
+	}
+	if !hasData || from == to {
 		return nil, nil
 	}
 	stop, err := markMigrating(root)

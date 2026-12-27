@@ -311,3 +311,40 @@ func TestUpgradeIsMarkedWhileItRuns(t *testing.T) {
 		t.Fatalf("marker left after a failed upgrade: %v", err)
 	}
 }
+
+func TestNewerDataIsRefusedBeforeAnyWrite(t *testing.T) {
+	root, _ := oldData(t)
+	path := filepath.Join(root, "jaz.sqlite")
+	version := queryInt(t, path, versionQuery)
+	execSQL(t, path, fmt.Sprintf(`INSERT INTO goose_db_version(version_id, is_applied) VALUES (%d, 1)`, version+5))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := dirNames(t, root)
+	if err := os.RemoveAll(filepath.Join(root, "sessions")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := New(root)
+	if err == nil {
+		store.Close()
+		t.Fatal("opened data saved by a newer version")
+	}
+	want := fmt.Sprintf("This data was saved by a newer version of Design Insaeit Agent (data version %d, this app supports %d). Install the newer app, or restore a backup with: jaz backup restore <id>", version+5, version)
+	if err.Error() != want {
+		t.Fatalf("error = %q", err)
+	}
+	after, _ := os.ReadFile(path)
+	if wal, _ := os.ReadFile(path + "-wal"); string(before) != string(after) || len(wal) != 0 {
+		t.Fatal("database was written")
+	}
+	for _, name := range dirNames(t, root) {
+		// Reading a WAL database creates its shared-memory index and empty log.
+		if !slices.Contains(names, name) && name != "jaz.sqlite-shm" && name != "jaz.sqlite-wal" {
+			t.Fatalf("created %q", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "sessions")); !os.IsNotExist(err) {
+		t.Fatalf("sessions folder was made again: %v", err)
+	}
+}
