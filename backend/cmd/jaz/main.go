@@ -48,6 +48,12 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	case mainBackup:
+		if err := runBackup(args, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "backup:", err)
+			os.Exit(1)
+		}
+		return
 	case mainDesktopFiles:
 		if err := desktopfiles.Run(args, os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -72,6 +78,7 @@ const (
 	mainConnectCloud
 	mainWorktree
 	mainDesktopFiles
+	mainBackup
 )
 
 func commandArgs(args []string) ([]string, mainAction) {
@@ -90,6 +97,8 @@ func commandArgs(args []string) ([]string, mainAction) {
 		return args[1:], mainConnectCloud
 	case "worktree":
 		return args[1:], mainWorktree
+	case "backup":
+		return args[1:], mainBackup
 	case "desktop-files":
 		return args[1:], mainDesktopFiles
 	case "help":
@@ -114,4 +123,5 @@ func isHelp(arg string) bool {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: jaz [--addr addr] [--public-url url] [--preview-url-template url]\n       jaz --version\n       jaz update [--latest|--version vX.Y.Z]\n       jaz serve [flags]\n       jaz server [flags]\n       jaz connect-cloud --url <url> --token <token> --device-id <id> [--name <display>] [--grant <id=mode:path>...] [--allow-exec]\n\nRun and administer Jaz.")
 	fmt.Fprintln(w, "\nManage Git checkouts with jaz worktree list, run, or adopt.")
+	fmt.Fprintln(w, "Manage data backups with jaz backup list, or restore <id>.")
 }

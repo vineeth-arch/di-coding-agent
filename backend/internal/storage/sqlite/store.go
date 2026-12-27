@@ -81,6 +81,10 @@ func New(root string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := finishRestore(root); err != nil {
+		release()
+		return nil, err
+	}
 	store, err := openStore(root)
 	if err != nil {
 		release()
