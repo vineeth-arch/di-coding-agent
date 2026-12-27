@@ -22,7 +22,11 @@ export function HooksPanel({ bridge, paths }: { bridge: ConfigFileBridge; paths:
   const [command, setCommand] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const run = async (fn: Parameters<typeof update>[0]) => setError(await update(fn))
+  const run = async (fn: Parameters<typeof update>[0]) => {
+    const err = await update(fn)
+    setError(err)
+    return err
+  }
 
   return (
     <div className="space-y-3">
@@ -58,7 +62,7 @@ export function HooksPanel({ bridge, paths }: { bridge: ConfigFileBridge; paths:
                 onSubmit={(e) => {
                   e.preventDefault()
                   if (!command.trim()) return setError('Enter a command.')
-                  void run((s) => addHook(s, { event, matcher, command })).then(() => setCommand(''))
+                  void run((s) => addHook(s, { event, matcher, command })).then((err) => { if (!err) setCommand('') })
                 }}
               >
                 <select aria-label="Event" className={selectClass} value={event} onChange={(e) => setEvent(e.target.value)}>
@@ -85,7 +89,11 @@ export function PermissionsPanel({ bridge, paths }: { bridge: ConfigFileBridge; 
   const [rule, setRule] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const run = async (fn: Parameters<typeof update>[0]) => setError(await update(fn))
+  const run = async (fn: Parameters<typeof update>[0]) => {
+    const err = await update(fn)
+    setError(err)
+    return err
+  }
 
   return (
     <div className="space-y-3">
@@ -99,6 +107,7 @@ export function PermissionsPanel({ bridge, paths }: { bridge: ConfigFileBridge; 
               <select
                 className={selectClass}
                 value={getDefaultMode(settings)}
+                disabled={busy}
                 onChange={(e) => void run((s) => setDefaultMode(s, e.target.value))}
               >
                 {PERMISSION_MODES.map((m) => <option key={m}>{m}</option>)}
@@ -120,6 +129,7 @@ export function PermissionsPanel({ bridge, paths }: { bridge: ConfigFileBridge; 
                             aria-label={`Move ${r}`}
                             className={selectClass}
                             value={l}
+                            disabled={busy}
                             onChange={(e) => void run((s) => moveRule(s, l, e.target.value as RuleList, r))}
                           >
                             {RULE_LISTS.map((x) => <option key={x}>{x}</option>)}
@@ -140,7 +150,7 @@ export function PermissionsPanel({ bridge, paths }: { bridge: ConfigFileBridge; 
                 e.preventDefault()
                 const problem = validateRule(rule)
                 if (problem) return setError(problem)
-                void run((s) => addRule(s, list, rule)).then(() => setRule(''))
+                void run((s) => addRule(s, list, rule)).then((err) => { if (!err) setRule('') })
               }}
             >
               <select aria-label="List" className={selectClass} value={list} onChange={(e) => setList(e.target.value as RuleList)}>

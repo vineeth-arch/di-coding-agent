@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import {
-  addHook, addRule, agentFileName, appendMemoryNote, contextBreakdown, formatInr, joinPath, listHooks,
+  addHook, addRule, agentFileName, agentSlug, createAgent, decodeScalar, encodeScalar, memoryConflict, appendMemoryNote, contextBreakdown, formatInr, joinPath, listHooks,
   listRules, moveRule, parseAgent, parseSettings, removeHook, removeRule, serializeAgent,
   serializeSettings, setDefaultMode, settingsPath, validateRule,
 } from './configFiles.ts'
+import { createRequestGuard, createSerialQueue } from './concurrency.ts'
 
 test('parseSettings tolerates empty, rejects invalid and non-objects', () => {
   expect(parseSettings(null)).toEqual({ ok: true, value: {} })
@@ -46,7 +47,7 @@ test('hooks: add merges into matching matcher group, remove prunes empties, othe
 test('hooks: preserves unknown group keys and does not mutate input', () => {
   const s = { hooks: { Stop: [{ matcher: '', custom: 1, hooks: [{ type: 'command', command: 'x' }, { type: 'command', command: 'y' }] }] } }
   const snap = JSON.stringify(s)
-  const next = removeHook(s, { event: 'Stop', groupIndex: 0, hookIndex: 0 })
+  const next = removeHook(s, listHooks(s)[0])
   expect(JSON.stringify(s)).toBe(snap)
   expect(next.hooks.Stop[0].custom).toBe(1)
 })
@@ -108,4 +109,131 @@ test('context and cost helpers', () => {
   expect(contextBreakdown({}, 10).percent).toBeNull()
   expect(formatInr(1234.5)).toBe('₹1,234.50')
   expect(formatInr(null)).toBe('n/a')
+})
+
+const FM = (lines, body = 'Body\n') => `---\n${lines.join('\n')}\n---\n${body}`
+
+test('agents: tools as a YAML list or block scalar is locked and survives any save', () => {
+  const src = FM(['name: a', 'description: >', '  long text', '  more', 'tools:', '  - Read', '  - Grep', 'model: opus'])
+  const doc = parseAgent(src)
+  expect(doc.locked).toEqual(['description', 'tools'])
+  const out = serializeAgent({ ...doc, tools: '', description: '', model: 'sonnet' }, src)
+  expect(out).toContain('tools:\n  - Read\n  - Grep')
+  expect(out).toContain('description: >\n  long text\n  more')
+  expect(out).toContain('model: sonnet')
+  expect(parseAgent(FM(['name: a', 'tools: [Read, Grep]'])).locked).toEqual(['tools'])
+})
+
+test('agents: untouched keys keep their exact original lines', () => {
+  const src = FM(['name:   spaced', "description: 'it''s #1'", 'tools: Read   # trailing', 'color: blue'])
+  const doc = parseAgent(src)
+  expect(doc.description).toBe("it's #1")
+  expect(doc.tools).toBe('Read')
+  expect(serializeAgent(doc, src)).toBe(src)
+  expect(serializeAgent({ ...doc, model: 'x' }, src)).toContain("description: 'it''s #1'")
+})
+
+test('agents: CRLF files and empty frontmatter are handled', () => {
+  const src = '---\r\nname: a\r\ndescription: d\r\n---\r\nhi\r\n'
+  expect(serializeAgent(parseAgent(src), src)).toBe(src)
+  expect(parseAgent('---\n---\nbody').body).toBe('body')
+})
+
+test('agents: escape decoding', () => {
+  expect(decodeScalar('"a\\\\b\\"c\\"\\n\\t\\u00e9"')).toBe('a\\b"c"\n\t\u00e9')
+  expect(decodeScalar("'it''s'")).toBe("it's")
+})
+
+test('agents: encode quotes indicators, reserved words and numbers', () => {
+  for (const v of ['[x]', '{a}', '*a', '&a', '!t', '%p', '@u', '`c', '|b', '>f', '-x', '?q', ':c', '#h', ',c', "'s", 'true', 'No', 'null', '~', '12', '1.5e3', '0x1F', '']) {
+    expect(encodeScalar(v)).toBe(JSON.stringify(v))
+    expect(decodeScalar(encodeScalar(v))).toBe(v)
+  }
+  expect(encodeScalar('Read, Grep')).toBe('Read, Grep')
+})
+
+test('agents: parse(serialize(x)) == x for tricky strings, and saving again does not grow', () => {
+  const alphabet = ['a', 'Z', ' ', '\\', '"', "'", ':', '#', '\n', '\t', '-', '[', '{', '!', '&', '*', '\u00e9', '\u2028', '\u0001', '0', '.']
+  let seed = 7
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+  const samples = ['\\n', 'a\\', '\\"', 'x: y', "it's \"q\"", ' lead', 'trail ', 'a #b']
+  for (let i = 0; i < 400; i++) {
+    let v = ''
+    for (let n = Math.floor(rnd() * 12); n > 0; n--) v += alphabet[Math.floor(rnd() * alphabet.length)]
+    samples.push(v)
+  }
+  for (const v of samples) {
+    const out = serializeAgent({ name: 'a', description: v, tools: v, model: v, body: 'b\n' })
+    const back = parseAgent(out)
+    expect(back.description).toBe(v)
+    expect(back.tools).toBe(v)
+    expect(serializeAgent(back, out)).toBe(out)
+  }
+})
+
+test('agents: createAgent refuses an existing slug, writes the slug as name', async () => {
+  const files = new Map([['/d/reviewer.md', 'old']])
+  const bridge = { readText: async (p) => files.get(p) ?? null, writeText: async (p, c) => void files.set(p, c) }
+  const dup = await createAgent(bridge, '/d', { name: 'Reviewer', description: 'x', tools: '', model: '', body: '' })
+  expect(dup.error).toContain('already exists')
+  expect(files.get('/d/reviewer.md')).toBe('old')
+  const ok = await createAgent(bridge, '/d', { name: 'My Agent!', description: 'x', tools: '', model: '', body: 'p\n' })
+  expect(ok.file).toBe('my-agent.md')
+  expect(parseAgent(files.get('/d/my-agent.md')).name).toBe('my-agent')
+  expect(agentSlug('A  B')).toBe('a-b')
+})
+
+test('hooks/rules: stale target is refused, not mutated', () => {
+  const s = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] }, permissions: { allow: ['Read'] } }
+  const h = listHooks(s)[0]
+  expect(() => removeHook(s, { ...h, command: 'other' })).toThrow('changed')
+  expect(() => removeHook(s, { ...h, hookIndex: 3 })).toThrow('changed')
+  expect(() => removeHook(s, { ...h, matcher: 'Bash' })).toThrow('changed')
+  expect(() => moveRule(s, 'allow', 'deny', 'Write')).toThrow('changed')
+  expect(() => removeRule(s, 'allow', 'Write')).toThrow('changed')
+})
+
+test('hooks/rules: malformed shapes error instead of being replaced', () => {
+  expect(() => addHook({ hooks: [] }, { event: 'Stop', command: 'x' })).toThrow('not an object')
+  expect(() => addHook({ hooks: { Stop: {} } }, { event: 'Stop', command: 'x' })).toThrow('not a list')
+  expect(() => addHook({ hooks: { Stop: [{ hooks: 'x' }] } }, { event: 'Stop', command: 'x' })).toThrow('not a list')
+  expect(() => addRule({ permissions: 'x' }, 'allow', 'Read')).toThrow('not an object')
+  expect(() => addRule({ permissions: { allow: 'Read' } }, 'allow', 'Write')).toThrow('not a list')
+  expect(() => setDefaultMode({ permissions: [] }, 'plan')).toThrow('not an object')
+})
+
+test('serial queue runs jobs in order even after a failure', async () => {
+  const q = createSerialQueue()
+  const log = []
+  const a = q.run(async () => { await new Promise((r) => setTimeout(r, 20)); log.push('a') })
+  const b = q.run(async () => { log.push('b'); throw new Error('x') })
+  const c = q.run(async () => { log.push('c') })
+  await a
+  await expect(b).rejects.toThrow('x')
+  await c
+  expect(log).toEqual(['a', 'b', 'c'])
+})
+
+test('request guard only accepts the latest id', () => {
+  const g = createRequestGuard()
+  const first = g.next()
+  const second = g.next()
+  expect(g.isCurrent(first)).toBe(false)
+  expect(g.isCurrent(second)).toBe(true)
+})
+
+test('memoryConflict detects disk drift, treating missing as empty', () => {
+  expect(memoryConflict('a', 'a')).toBe(false)
+  expect(memoryConflict('', null)).toBe(false)
+  expect(memoryConflict('a', 'b')).toBe(true)
+  expect(memoryConflict('a', null)).toBe(true)
+})
+
+test('formatInr guards non-finite and handles sign', () => {
+  expect(formatInr(NaN)).toBe('n/a')
+  expect(formatInr(Infinity)).toBe('n/a')
+  expect(formatInr(-5)).toBe('-₹5.00')
+  expect(formatInr(0)).toBe('₹0.00')
+  expect(formatInr(0.001)).toBe('<₹0.01')
+  expect(formatInr(-0.001)).toBe('-<₹0.01')
 })
