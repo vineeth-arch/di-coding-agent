@@ -19,7 +19,8 @@ import { ComposerAttachmentInput, ComposerAttachmentList, ComposerAttachmentMenu
 import { MentionSuggestions, MentionTextarea, useMentionInput } from './MentionInput'
 import { QueuedPromptList } from './QueuedPromptList'
 import { RewindPicker } from './RewindPicker'
-import { appendNote, bashRequestPrompt, escArmedAt, escapeAction, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript } from './composerKeys'
+import { openClaudeConfigPanel } from '@/components/claudeConfig'
+import { appendNote, bashRequestPrompt, configPanelCommand, escArmedAt, escapeAction, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript } from './composerKeys'
 import { SendButton } from './SendButton'
 import { ComposerFrame } from './ComposerFrame'
 import { ContextChip } from './ContextChip'
@@ -363,6 +364,11 @@ export function ComposerCard({
     // references pass through for the agent's skill catalog to resolve.
     const trimmed = value.trim()
     if (sendBlocked || !hasSendableDraft(trimmed === '')) return
+    const panel = claudeCodeKeys ? configPanelCommand(trimmed) : null
+    if (panel && openClaudeConfigPanel(panel)) {
+      mention.reset()
+      return
+    }
     const prefix = claudeCodeKeys ? parsePrefix(trimmed) : null
     if (prefix?.kind === 'note') {
       const saved = await saveNote(prefix.note)

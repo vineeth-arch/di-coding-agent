@@ -7,6 +7,14 @@ import { type ReactNode, type RefObject, useCallback, useContext, useEffect, use
 import { createPortal } from 'react-dom'
 import { BottomDock } from '@/components/session/BottomDock'
 import { Composer, PlanDecisionCard } from '@/components/session/Composer'
+import { BackgroundTasksPanel } from '@/components/session/BackgroundTasksPanel'
+import { ContextMeter } from '@/components/session/ContextMeter'
+import { StatusLine } from '@/components/session/StatusLine'
+import { projectIdForPath } from '@/components/session/previewInspectScript'
+import { setActiveThreadCwd } from '@/lib/activeThreadCwd'
+import { useContextWindow } from '@/lib/models'
+import type { Session } from '@/lib/api/types'
+import { projectsQuery } from '@/lib/api/projects'
 import { NativeModelOptions } from '@/components/session/NativeModelOptions'
 import { useSessionConfig } from '@/components/session/useSessionConfig'
 import { SelectionContextToolbar } from '@/components/session/SelectionContextToolbar'
@@ -107,6 +115,11 @@ function ScrollToBottomButton({ visible, onClick }: { visible: boolean; onClick:
       ) : null}
     </AnimatePresence>
   )
+}
+
+function ThreadContextMeter({ session, modeId }: { session: Session; modeId?: string }) {
+  const contextWindow = useContextWindow(session)
+  return <ContextMeter contextTokens={session.usage?.context_tokens} contextWindow={contextWindow} modeId={modeId} />
 }
 
 const SESSION_DRAFT_KEY_PREFIX = 'jaz.sessionDraft.'
@@ -467,6 +480,12 @@ export function ThreadView({
     [data, events.data, overviewData],
   )
   const canvasChat = useCanvasChat(canvas, Boolean(derived?.hasBlockingPendingPermission), isMobile)
+  const projects = useQuery(projectsQuery)
+  const activeCwd = detail.data?.session.runtime_ref?.cwd
+  useEffect(() => {
+    setActiveThreadCwd(activeCwd)
+    return () => setActiveThreadCwd(undefined)
+  }, [activeCwd])
   if (detail.isPending) {
     return <PendingSessionHistory sessionId={sessionId} initialPrompt={initialPrompt} />
   }
@@ -520,6 +539,10 @@ export function ThreadView({
       !pending &&
       !hasBlockingPendingPermission,
   )
+  const projectId = projectIdForPath(projects.data, [session.runtime_ref?.project_path, session.runtime_ref?.cwd])
+  const modeOption = derived.agentSession?.config_options?.find((option) => option.category === 'mode' || option.id === 'mode')
+  const allToolCalls = displayEvents.flatMap((event) => event.acp?.tool_calls ?? [])
+  const userMessages = messages.filter((m) => m.role === 'user').map((m) => ({ id: m.client_message_id ?? String(m.seq), text: m.content }))
   const sessionError = session.status === 'error'
     ? session.error?.trim() || detail.data.acp_error?.trim() || 'Unknown error.'
     : ''
@@ -770,12 +793,24 @@ export function ThreadView({
                       capError={sendError && isSpendCapError(new Error(sendError)) ? sendError : null}
                     />
                   ) : null}
+                  <BackgroundTasksPanel calls={allToolCalls} />
                   <Composer
+                    claudeCodeKeys
+                    modeOption={modeOption}
+                    onModeChange={modeOption ? (value) => config.mutate({ id: modeOption.id, value }) : undefined}
+                    projectId={projectId}
+                    rewind={{
+                      threadId: session.id,
+                      messages: userMessages,
+                      onRewound: (newThreadId) => {
+                        if (newThreadId !== session.id) void navigate({ to: '/sessions/$sessionId', params: { sessionId: newThreadId } })
+                      },
+                    }}
                     placeholder={canvasContexts.present ? canvasContexts.placeholder : placeholder}
                     streaming={sessionRunning}
                     suggestedPrompt={derived.suggestedPrompt}
                     commands={derived.agentSession?.commands ?? undefined}
-                    optionsSlot={<NativeModelOptions options={derived.agentSession?.config_options} running={sessionRunning} pending={config.isPending} onChange={(id, value) => config.mutate({ id, value })} />}
+                    optionsSlot={<><NativeModelOptions options={derived.agentSession?.config_options} running={sessionRunning} pending={config.isPending} onChange={(id, value) => config.mutate({ id, value })} /><ThreadContextMeter session={session} modeId={modeOption?.current_value} /></>}
                     chat={chat !== undefined}
                     planAvailable={planAvailable}
                     planModeActive={Boolean(pending?.options.planRequested) || planActive}
@@ -799,6 +834,7 @@ export function ThreadView({
                     attachable={!canvas}
                     leftSlot={canvas ? <CanvasChatToggle chat={canvasChat} /> : undefined}
                   />
+                  <StatusLine text={derived.agentSession?.status_line} />
                 </>
               )}
             </BottomDock>

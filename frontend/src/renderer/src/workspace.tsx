@@ -3,6 +3,8 @@ import { createBrowserHistory, createHashHistory, createRouter } from '@tanstack
 import { type ReactNode, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { WindowKind } from '@shared/windowKind'
+import { ClaudeConfigPanel, setClaudeConfigBridge } from '@/components/claudeConfig'
+import { getActiveThreadCwd } from '@/lib/activeThreadCwd'
 import { NotchIsland } from '@/components/notifications/NotchIsland'
 import { DesktopNotifications } from '@/components/notifications/DesktopNotifications'
 import { QuickDictatePill } from '@/components/assistant/QuickDictatePill'
@@ -47,6 +49,10 @@ declare module '@tanstack/react-router' {
   }
 }
 
+// Desktop only: the web build has no claudeConfigFiles API, so /hooks etc. stay unregistered.
+const claudeConfigFiles = window.jaz?.claudeConfigFiles
+if (claudeConfigFiles) setClaudeConfigBridge({ ...claudeConfigFiles, projectDir: async () => getActiveThreadCwd() })
+
 const surfaces: Partial<Record<WindowKind, ReactNode>> = {
   voice: <VoiceOverlay />,
   permission: <PermissionGuide />,
@@ -60,6 +66,7 @@ createRoot(document.getElementById('root')!).render(
       {clientRuntime.windowKind === 'main' ? <DesktopNotifications /> : null}
       {surfaces[clientRuntime.windowKind] ?? <App router={router} />}
       {floating ? null : <TooltipLayer />}
+      {clientRuntime.windowKind === 'main' ? <ClaudeConfigPanel /> : null}
     </QueryClientProvider>
   </StrictMode>,
 )

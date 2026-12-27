@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import {
-  appendNote, bashRequestPrompt, escArmedAt, escapeAction, rewritesFiles, getVerboseTranscript, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript,
+  appendNote, bashRequestPrompt, configPanelCommand, escArmedAt, escapeAction, rewritesFiles, getVerboseTranscript, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript,
 } from './composerKeys'
 
 const all = ['default', 'acceptEdits', 'plan', 'bypassPermissions']
@@ -117,4 +117,14 @@ test('code rewinds need confirmation, conversation-only does not', () => {
   expect(rewritesFiles('code')).toBe(true)
   expect(rewritesFiles('both')).toBe(true)
   expect(rewritesFiles('conversation')).toBe(false)
+})
+
+test('configPanelCommand matches only a lone config slash command', () => {
+  for (const name of ['hooks', 'permissions', 'agents', 'memory', 'context', 'cost', 'mcp']) {
+    expect(configPanelCommand(`/${name}`)).toBe(name)
+    expect(configPanelCommand(`  /${name}  `)).toBe(name)
+  }
+  for (const text of ['/hooks add', '/compact', '/Hooks', 'hooks', '/hooks\nmore', '//hooks', '']) {
+    expect(configPanelCommand(text)).toBeNull()
+  }
 })

@@ -43,6 +43,15 @@ export function parsePrefix(text: string): PrefixCommand | null {
   return null
 }
 
+const CONFIG_PANEL_COMMANDS = ['hooks', 'permissions', 'agents', 'memory', 'context', 'cost', 'mcp'] as const
+
+/** `/hooks`, `/permissions`, ... typed alone open a config panel instead of sending.
+ *  Returns the panel name, or null for anything else (extra text, other commands). */
+export function configPanelCommand(text: string): string | null {
+  const match = /^\/([a-z]+)$/.exec(text.trim())
+  return match && (CONFIG_PANEL_COMMANDS as readonly string[]).includes(match[1]!) ? match[1]! : null
+}
+
 /** The prompt a `!cmd` turn sends so the agent runs it with its Bash tool.
  *  The fence is longer than any backtick run inside the command. */
 export function bashRequestPrompt(command: string): string {
