@@ -17,6 +17,8 @@ type CreateRequest struct {
 	Worktree  *bool  `json:"worktree,omitempty"`
 	// ArtifactSurface is fixed at creation: "chat" (default) or "canvas".
 	ArtifactSurface string `json:"artifact_surface,omitempty"`
+	// PureMode runs the thread as stock Claude Code: no Jaz prompt, no Jaz MCP.
+	PureMode bool `json:"pure_mode,omitempty"`
 
 	Backend                  string                        `json:"backend,omitempty"`
 	ModelProvider            string                        `json:"model_provider,omitempty"`

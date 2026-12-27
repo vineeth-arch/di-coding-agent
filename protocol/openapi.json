@@ -1119,6 +1119,9 @@
       "CreateThread": {
         "type": "object",
         "properties": {
+          "pure_mode": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string"
           },

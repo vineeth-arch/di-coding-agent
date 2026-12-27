@@ -30,6 +30,7 @@ func (s *Server) acpSpawnRequest(ctx context.Context, req sessionsapi.CreateRequ
 		return acp.SpawnRequest{}, fmt.Errorf("unsupported artifact surface %q; use chat or canvas", surface)
 	}
 	spawn := acp.SpawnRequest{
+		PureMode:                 req.PureMode,
 		ACPAgent:                 strings.TrimSpace(req.Agent),
 		Slug:                     req.Slug,
 		Title:                    req.Title,

@@ -352,6 +352,7 @@ export type CreateThread = {
   model?: string
   model_profile_id?: string
   model_provider?: string
+  pure_mode?: boolean
   reasoning_effort?: string
   runtime?: "acp"
   source_id?: string
