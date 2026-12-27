@@ -1,6 +1,6 @@
-import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, webContents, type BrowserWindow } from 'electron'
+import { appendLog, redact } from './logFile'
 
 export function restoreWindowContentsFocus(win: BrowserWindow | null | undefined): void {
   if (!win || win.isDestroyed()) return
@@ -18,29 +18,19 @@ type WindowLifecycleOptions = {
   onDidFinishLoad?: () => void
 }
 
-function mainLogFile(): string | null {
-  try {
-    const dir = join(app.getPath('userData'), 'logs')
-    mkdirSync(dir, { recursive: true })
-    return join(dir, 'main.log')
-  } catch {
-    return null
-  }
-}
-
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.stack || error.message
   return String(error)
 }
 
+export const logsDir = (): string => join(app.getPath('userData'), 'logs')
+
 export function logMain(message: string, error?: unknown): void {
   const suffix = error === undefined ? '' : `\n${errorText(error)}`
-  const line = `[${new Date().toISOString()}] ${message}${suffix}\n`
+  const line = redact(`[${new Date().toISOString()}] ${message}${suffix}\n`)
   process.stderr.write(line)
-  const file = mainLogFile()
-  if (!file) return
   try {
-    appendFileSync(file, line)
+    appendLog(join(logsDir(), 'main.log'), line)
   } catch {
     process.stderr.write(`[${new Date().toISOString()}] failed to write main log\n`)
   }

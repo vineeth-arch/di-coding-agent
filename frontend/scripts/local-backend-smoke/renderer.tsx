@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
-import { ReconnectingBanner } from '@/components/launch/LaunchScreen'
+import { BackendBanner } from '@/components/status/BackendBanner'
 import { MCPAppResult } from '@/components/apps/MCPAppResult'
 import type { MCPAppEvent } from '@/lib/api/types'
 import { Composer } from '@/components/session/Composer'
@@ -24,9 +24,9 @@ import { submitNewSession } from '@/routes/-newSessionSubmission'
 import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 
 function Status() {
-  const { status } = useConnection()
-  document.documentElement.dataset.status = status
-  return createElement(ReconnectingBanner, { show: status === 'reconnecting' })
+  const connection = useConnection()
+  document.documentElement.dataset.status = connection.status
+  return createElement(BackendBanner, { connection, onRetry: () => {} })
 }
 
 queryClient.mount()
