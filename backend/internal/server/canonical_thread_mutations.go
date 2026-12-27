@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/sessionview"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
@@ -89,6 +90,11 @@ func (s *Server) deleteCanonicalThread(w http.ResponseWriter, _ *http.Request, s
 	if err := store.DeleteThread(session.ID); err != nil {
 		writeThreadMutationError(w, err)
 		return
+	}
+	if parity, ok := s.Store.(parityStore); ok {
+		if err := acp.DeleteThreadCheckpoints(parity, session.ID); err != nil {
+			s.logger().Warn("delete thread checkpoints", "thread", session.ID, "error", err)
+		}
 	}
 	s.publishSessionChanged(session.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": session.ID})

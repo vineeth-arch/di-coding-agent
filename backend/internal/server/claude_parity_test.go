@@ -135,3 +135,32 @@ func TestListCheckpointsAndPureModeRoutes(t *testing.T) {
 		t.Fatalf("pure-mode = %d on=%v", res.Code, on)
 	}
 }
+
+func TestCheckpointBeforeTurnKeysByClientRequestID(t *testing.T) {
+	s, session, _, _ := rewindFixture(t)
+	s.checkpointBeforeTurn(context.Background(), session, "client-req-42")
+	cps, err := s.Store.(parityStore).ListThreadCheckpoints(session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, cp := range cps {
+		found = found || (cp.MessageID == "client-req-42" && cp.CommitSHA != "")
+	}
+	if !found {
+		t.Fatalf("no checkpoint for client-req-42 in %+v", cps)
+	}
+}
+
+func TestCheckpointBeforeTurnSkipsThreadWithoutCwd(t *testing.T) {
+	s, _, _, _ := rewindFixture(t)
+	store := s.Store.(parityStore)
+	bare, err := s.Store.CreateSession(storage.CreateSession{Slug: "bare", Runtime: storage.RuntimeACP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.checkpointBeforeTurn(context.Background(), bare, "x")
+	if cps, _ := store.ListThreadCheckpoints(bare.ID); len(cps) != 0 {
+		t.Fatalf("checkpoints = %+v", cps)
+	}
+}

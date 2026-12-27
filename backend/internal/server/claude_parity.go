@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -142,4 +143,25 @@ func (s *Server) setThreadPureMode(w http.ResponseWriter, r *http.Request, sessi
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": body.Enabled})
+}
+
+// checkpointBeforeTurn snapshots the thread's working tree right before a
+// user turn reaches the agent, keyed by the prompt's client request id (the
+// transcript's client_message_id), so rewind can restore code to this point.
+// A failure is logged, never blocks the turn.
+// ponytail: synchronous with a 15 s cap; move off the send path if large repos make turns feel slow.
+func (s *Server) checkpointBeforeTurn(ctx context.Context, session storage.Session, messageID string) {
+	store, ok := s.Store.(parityStore)
+	if !ok {
+		return
+	}
+	cwd := optionalCwd(session)
+	if cwd == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := acp.TakeCheckpoint(ctx, store, session.ID, cwd, messageID); err != nil {
+		s.logger().Warn("checkpoint before turn", "thread", session.ID, "error", err)
+	}
 }
