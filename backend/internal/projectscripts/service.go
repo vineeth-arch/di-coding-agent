@@ -1,10 +1,10 @@
 // Package projectscripts runs a project's setup and dev commands. A command
-// that comes from a repository never runs until the person approved its exact
-// text.
+// never runs until the person approved its exact text for that repository.
 package projectscripts
 
 import (
 	"context"
+	"sync"
 
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
@@ -15,8 +15,9 @@ type Store interface {
 }
 
 type Service struct {
-	store Store
-	root  string
+	store     Store
+	root      string
+	approving sync.Mutex
 }
 
 // NewService keeps its logs and process records under root, the data folder.
@@ -27,3 +28,7 @@ func (s *Service) Start() {}
 
 // Stop ends every running command, waiting no longer than ctx allows.
 func (s *Service) Stop(context.Context) error { return nil }
+
+type Run struct{}
+
+func (s *Service) runsIn(string) []Run { return []Run{} }
