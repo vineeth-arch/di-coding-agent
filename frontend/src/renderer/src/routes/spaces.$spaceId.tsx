@@ -10,6 +10,9 @@ import { ProjectSettingsPanel } from '@/components/projects/ProjectSettingsPanel
 import { useProjectSettings } from '@/components/projects/projectMutations'
 import { CloudSpendBanner } from '@/components/session/CloudSpendBanner'
 import { ComposerCard } from '@/components/session/Composer'
+import { storedOpeningAttempt } from '@/components/session/openingAttempt'
+import { discardThreadDrafts } from '@/components/session/stash'
+import { discardDraft } from '@/components/session/useComposerDraft'
 import { FastModeOption } from '@/components/session/NativeModelOptions'
 import { AgentModelControls, useNewThreadControls } from '@/components/session/useNewThreadControls'
 import { RuntimeBadge } from '@/components/sidebar/RuntimeBadge'
@@ -91,13 +94,16 @@ function ProjectPage({ spaceId }: { spaceId: string }) {
 
   const deleteChat = useMutation({
     mutationFn: (sessionId: string) => deleteSession(sessionId),
-    onSuccess: () => {
+    onSuccess: (_, sessionId) => {
+      discardThreadDrafts(sessionId)
       invalidateSessionLists(queryClient)
       toast('Deleted chat')
     },
     onError: (err) => toast(err instanceof Error ? err.message : 'Could not delete chat', 'danger'),
   })
 
+  const draftKey = `jaz.project.draft.${spaceId}`
+  const openingAttempt = useMemo(() => storedOpeningAttempt(draftKey), [draftKey])
   const handleStartChat = async (text: string, options: SendMessageOptions = {}) => {
     if (viewer) {
       toast('Viewers have read-only access to this project.', 'danger')
@@ -122,6 +128,7 @@ function ProjectPage({ spaceId }: { spaceId: string }) {
         text,
         options,
         (initialSessionPrompt) => {
+          discardDraft(draftKey, 'local')
           invalidateSessionLists(queryClient, { session: initialSessionPrompt.sessionId })
           void navigate({
             to: '/sessions/$sessionId',
@@ -129,6 +136,7 @@ function ProjectPage({ spaceId }: { spaceId: string }) {
             state: { initialSessionPrompt },
           })
         },
+        openingAttempt,
       )
     } catch (error) {
       if (isSpendCapError(error)) {
@@ -207,7 +215,8 @@ function ProjectPage({ spaceId }: { spaceId: string }) {
                 disabled={creating || !controls.runtimeAvailable}
                 leftSlot={<AgentModelControls controls={controls} placement={controlPlacement} disabled={creating} />}
                 optionsSlot={controls.fastMode ? <FastModeOption {...controls.fastMode} disabled={creating} /> : null}
-                draftStorageKey={`jaz.project.draft.${spaceId}`}
+                draftStorageKey={draftKey}
+                draftStorage="local"
                 clearTiming="never"
                 onSend={handleStartChat}
               />

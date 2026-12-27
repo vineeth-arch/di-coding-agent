@@ -36,8 +36,9 @@ import {
   tokenEndingAt,
   type InlineToken,
 } from './composerTokens'
+import { fromWire } from './draftWire'
 import { fuzzyMatch, fuzzyRank } from './fuzzy'
-import { decodeMentions, encodeMention, mentionLabelText } from './mentionCodec'
+import { encodeMention, mentionLabelText } from './mentionCodec'
 import { pluginSuggestions, taggedPluginId } from './pluginMentions'
 import { useBackspaceFallback } from './useBackspaceFallback'
 import { useComposerDraft, type ComposerDraft, type ComposerDraftStorage } from './useComposerDraft'
@@ -51,24 +52,6 @@ const MAX_BOT_SUGGESTIONS = 6
 // Shared by the textarea and its token-highlight mirror — any drift in these
 // box/text metrics would misalign the caret with the painted glyphs.
 const TEXT_CLASSES = 'px-2 pt-1.5 pb-0.5 text-sm leading-relaxed'
-
-// fromWire parses message text with encoded mentions back into the editor
-// model: plain display text plus the token map keyed by display.
-function fromWire(wire: string): { text: string; tokens: Map<string, InlineToken> } {
-  const tokens = new Map<string, InlineToken>()
-  let text = ''
-  for (const segment of decodeMentions(wire)) {
-    text += segment.text
-    if (segment.mention) {
-      tokens.set(segment.text, {
-        trigger: segment.mention.sigil,
-        display: segment.text,
-        expansion: encodeMention(segment.mention.sigil, segment.mention.name, segment.mention.target),
-      })
-    }
-  }
-  return { text, tokens }
-}
 
 function betterMatch<T extends { score: number }>(a: T | null, b: T | null): T | null {
   if (!a) return b
@@ -404,11 +387,12 @@ export function useMentionInput({
     }
   }, [cancelBackspaceFallback, clearDraft])
 
-  const restore = (draft: ComposerDraft) => {
+  // `quiet` keeps a recalled `/command` or `@path` from opening its menu.
+  const restore = (draft: ComposerDraft, { quiet = false } = {}) => {
     cancelBackspaceFallback()
     setDraft(draft)
     setCaret(draft.text.length)
-    setDismissedAt(null)
+    setDismissedAt(quiet ? findActiveTrigger(draft.text, draft.text.length)?.start ?? null : null)
     placeCaret(draft.text.length)
   }
 

@@ -84,19 +84,27 @@ export function isVerboseToggle(e: KeyLike): boolean {
   return !e.isComposing && e.key.toLowerCase() === 'o' && Boolean(e.ctrlKey) && !e.metaKey && !e.altKey && !e.shiftKey
 }
 
-// verboseTranscript: in-memory view state shared with the transcript (Lane C).
-let verboseTranscript = false
-const listeners = new Set<() => void>()
-export const getVerboseTranscript = () => verboseTranscript
-export function toggleVerboseTranscript(): boolean {
-  verboseTranscript = !verboseTranscript
-  listeners.forEach((l) => l())
-  return verboseTranscript
+export function isZenToggle(e: KeyLike): boolean {
+  return !e.isComposing && e.key.toLowerCase() === 'o' && Boolean(e.ctrlKey) && Boolean(e.shiftKey) && !e.metaKey && !e.altKey
 }
+
+// Transcript view: in-memory state shared with the transcript. Verbose opens
+// every tool row, zen hides them.
+let view: 'normal' | 'verbose' | 'zen' = 'normal'
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener))
+function toggleView(next: 'verbose' | 'zen'): boolean {
+  view = view === next ? 'normal' : next
+  listeners.forEach((l) => l())
+  return view === next
+}
+export const getVerboseTranscript = () => view === 'verbose'
+export const getZenTranscript = () => view === 'zen'
+export const toggleVerboseTranscript = (): boolean => toggleView('verbose')
+export const toggleZenTranscript = (): boolean => toggleView('zen')
 export function useVerboseTranscript(): boolean {
-  return useSyncExternalStore(
-    (l) => (listeners.add(l), () => void listeners.delete(l)),
-    getVerboseTranscript,
-    () => false,
-  )
+  return useSyncExternalStore(subscribe, getVerboseTranscript, () => false)
+}
+export function useZenTranscript(): boolean {
+  return useSyncExternalStore(subscribe, getZenTranscript, getZenTranscript)
 }

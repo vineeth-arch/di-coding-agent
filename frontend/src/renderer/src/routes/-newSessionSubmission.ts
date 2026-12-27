@@ -50,7 +50,7 @@ export async function submitNewSession(
   const creation = cloud ? input : { ...input, title: input.title ?? (text.trim() || undefined) }
   const initial = createsWithOpeningTurn(input) ? await inlineOpening(text, options) : undefined
   const files = options.files?.map(({ name, size, lastModified }) => [name, size, lastModified])
-  const fingerprint = JSON.stringify([creation, initial ?? { ...options, text, files }])
+  const fingerprint = JSON.stringify([creation, initial ? { text, files } : { ...options, text, files }])
   const opening: OpeningAttempt = attempt?.current?.fingerprint === fingerprint
     ? attempt.current
     : { fingerprint, requestId: newThreadRequestID() }
