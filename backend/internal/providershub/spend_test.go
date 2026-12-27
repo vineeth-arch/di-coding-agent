@@ -54,7 +54,7 @@ func TestAllowLaunchBlocksPaidUseUntilTheSwitchIsOn(t *testing.T) {
 		store := &memSettingStore{}
 		svc := newService(store)
 		err := svc.AllowLaunch(launch)
-		if err == nil || !strings.Contains(err.Error(), "Studio > Providers") || !strings.Contains(err.Error(), "("+id+")") {
+		if err == nil || !strings.Contains(err.Error(), "Settings > Model Providers") || !strings.Contains(err.Error(), "("+id+")") {
 			t.Errorf("%s while off: %v", id, err)
 			continue
 		}
@@ -159,5 +159,40 @@ func TestViewsNeverCallPaidUseASubscriptionOrALocalRuntime(t *testing.T) {
 	catalog[acp.AgentOpenCode] = local
 	if v := view(t, svc, acp.AgentOpenCode); v.PaidAPI || v.Mode != ModeLocal {
 		t.Errorf("opencode on ollama: paid=%v mode=%s", v.PaidAPI, v.Mode)
+	}
+}
+
+// Kimi names both a subscription agent and a paid API; each has its own switch.
+func TestAgentAndProviderWithOneNameKeepSeparateSwitches(t *testing.T) {
+	svc := NewService(t.TempDir(), fakeACPInspector{}, nil, staticProviderSource{}, &memSettingStore{})
+	agent := acp.LaunchIdentity{Agent: acp.AgentKimi, AuthKind: acp.AuthKindAPIKey}
+	billed := acp.LaunchIdentity{Agent: acp.AgentOpenCode, ModelProvider: provider.ProviderKimi}
+
+	if _, err := svc.SetPolicy(ProviderPolicy{ID: acp.AgentKimi, Enabled: true, PaidAPIEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if svc.AllowLaunch(agent) != nil || svc.AllowLaunch(billed) == nil {
+		t.Fatal("the agent's switch must allow the agent alone")
+	}
+	if _, err := svc.SetPolicy(ProviderPolicy{ID: acp.AgentKimi, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPolicy(ProviderPolicy{ID: policyID(provider.ProviderKimi), PaidAPIEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if svc.AllowLaunch(agent) == nil || svc.AllowLaunch(billed) != nil {
+		t.Fatal("the paid API's switch must allow the paid API alone")
+	}
+
+	views, err := svc.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, view := range views {
+		if seen[view.ID] {
+			t.Errorf("two cards share the ID %q", view.ID)
+		}
+		seen[view.ID] = true
 	}
 }
