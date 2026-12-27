@@ -560,7 +560,7 @@ func TestProcessEnvMapsExplicitACPAPIKeysOnlyWhenNeeded(t *testing.T) {
 	if grokEnv["XAI_API_KEY"] != "grok-key" || grokEnv["JAZ_ACP_GROK_API_KEY"] != "" {
 		t.Fatalf("grok explicit key not mapped cleanly: %#v", grokEnv)
 	}
-	openCodeEnv := manager.processEnv("opencode", AgentConfig{})
+	openCodeEnv := manager.processEnv("opencode", AgentConfig{ModelProvider: "openrouter"})
 	if openCodeEnv["OPENROUTER_API_KEY"] != "opencode-key" || openCodeEnv["JAZ_ACP_OPENCODE_API_KEY"] != "" {
 		t.Fatalf("opencode explicit key not mapped cleanly: %#v", openCodeEnv)
 	}
@@ -578,7 +578,7 @@ func TestProcessEnvBindsOnlySelectedModelProviderKeyToOpenCode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	env := NewManager(nil, Config{Root: root}, nil).processEnv("opencode", AgentConfig{})
+	env := NewManager(nil, Config{Root: root}, nil).processEnv("opencode", AgentConfig{ModelProvider: "openrouter"})
 
 	if env["OPENROUTER_API_KEY"] != "openrouter-key" || env["OPENAI_API_KEY"] != "" {
 		t.Fatalf("OpenCode provider key isolation failed: %#v", env)
@@ -602,7 +602,7 @@ func TestProcessEnvPinsOpenCodeKeyWithoutOverridingDefaultProvider(t *testing.T)
 		SystemPrompt: testPrompt("jaz instructions"),
 	}, nil)
 	for _, model := range []string{"openrouter/openai/gpt-5.4-mini", ""} {
-		env, err := manager.openCodeTestEnv(t, AgentConfig{Model: model})
+		env, err := manager.openCodeTestEnv(t, AgentConfig{ModelProvider: "openrouter", Model: model})
 		if err != nil {
 			t.Fatal(err)
 		}

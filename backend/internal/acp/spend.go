@@ -62,7 +62,7 @@ func (m *Manager) launchIdentity(name string, cfg AgentConfig, env map[string]st
 func BilledModelProvider(agent string, cfg AgentConfig) string {
 	switch CanonicalAgentName(agent) {
 	case AgentOpenCode:
-		return openCodeProviderID(cfg.ProviderQualifiedModel())
+		return openCodeProviderID(cfg)
 	case AgentCodex:
 		if codexNativeOpenAIProvider(cfg.ModelProvider) {
 			return ""

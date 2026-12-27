@@ -386,7 +386,12 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 
 	// 9. Start or resume native session on target provider.
 	if s.runtime != nil && cp.SessionID != "" {
-		choice := ModelChoice{Agent: target, Model: targetModel, ModelProvider: req.TargetModelProvider, ReasoningEffort: req.TargetEffort, StrictModel: req.ManualOverride}
+		modelProvider := req.TargetModelProvider
+		if agent, ok := s.runtime.AgentFor(target); ok && modelProvider == "" && agent != target {
+			// The target is a model provider that another agent runs.
+			modelProvider = target
+		}
+		choice := ModelChoice{Agent: target, Model: targetModel, ModelProvider: modelProvider, ReasoningEffort: req.TargetEffort, StrictModel: req.ManualOverride}
 		if err := s.runtime.SwitchAgent(ctx, cp.SessionID, choice); err != nil {
 			return HandoffResult{Classification: classification, Checkpoint: cp}, err
 		}
@@ -469,6 +474,11 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 			if !ok || agent == strings.ToLower(cp.CurrentProvider) {
 				continue
 			}
+			// With no installed model the agent would use its own default,
+			// which another provider serves.
+			if agent != v.ID && len(v.Models) == 0 {
+				continue
+			}
 		}
 		if !v.Enabled || v.Health != providershub.HealthReady {
 			continue
@@ -498,7 +508,7 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 		if preferred, ok := policy.TaskPreferences[req.TaskType]; ok {
 			for _, v := range eligible {
 				if v.ID == strings.ToLower(preferred) {
-					return v.ID, v.DefaultModel, nil
+					return v.ID, targetModelOf(v), nil
 				}
 			}
 		}
@@ -515,18 +525,31 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 			}
 			return strings.Compare(a.ID, b.ID)
 		})
-		return eligible[0].ID, eligible[0].DefaultModel, nil
+		return eligible[0].ID, targetModelOf(eligible[0]), nil
 	}
 
 	for _, pref := range policy.PreferredOrder {
 		pref = strings.ToLower(strings.TrimSpace(pref))
 		for _, v := range eligible {
 			if v.ID == pref {
-				return v.ID, v.DefaultModel, nil
+				return v.ID, targetModelOf(v), nil
 			}
 		}
 	}
-	return eligible[0].ID, eligible[0].DefaultModel, nil
+	return eligible[0].ID, targetModelOf(eligible[0]), nil
+}
+
+// targetModelOf is the model to start on: a local runtime's installed one,
+// preferring its default and then one that supports tools.
+func targetModelOf(v providershub.ProviderView) string {
+	if v.Mode != providershub.ModeLocal || len(v.Models) == 0 ||
+		slices.ContainsFunc(v.Models, func(m providershub.ModelDescriptor) bool { return m.ID == v.DefaultModel }) {
+		return v.DefaultModel
+	}
+	if i := slices.IndexFunc(v.Models, func(m providershub.ModelDescriptor) bool { return m.SupportsTools }); i >= 0 {
+		return v.Models[i].ID
+	}
+	return v.Models[0].ID
 }
 
 func captureGitState(ctx context.Context, dir string, cp *TaskCheckpoint) {

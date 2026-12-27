@@ -81,13 +81,16 @@ func (m *Manager) configureOpenCode(env map[string]string, agent AgentConfig, pr
 		env["OPENCODE_CONFIG_CONTENT"], err = appendOpenCodeInstructions(configured, content.Instructions[0])
 		return cleanup, err
 	}
+	providerID := openCodeProviderID(agent)
+	if providerID == "" {
+		return cleanup, fmt.Errorf("choose a model provider for OpenCode before starting it")
+	}
 	root := firstNonEmpty(m.cfg.Root, filepath.Join(os.TempDir(), "jaz"))
 	auth := resolveAgentAuthWithProviders(AgentOpenCode, agent, root, env, m.providers())
 	keyEnv, _, _ := auth.APIKeyBinding()
 	model := agent.ProviderQualifiedModel()
 	if providerConfig, ok := m.openCodeProviderConfig(model); ok {
-		providerID := modelprovider.OpenCodeProviderIDFromModel(model)
-		content.Provider = map[string]openCodeProviderConfig{providerID: providerConfig}
+		content.Provider = map[string]openCodeProviderConfig{modelprovider.OpenCodeProviderIDFromModel(model): providerConfig}
 	}
 	if model != "" {
 		content.Model = model
@@ -98,7 +101,6 @@ func (m *Manager) configureOpenCode(env map[string]string, agent AgentConfig, pr
 	if keyEnv != "" {
 		// OpenCode lets a stored `opencode auth` key override the environment,
 		// but options.apiKey outranks both, so the key Jaz binds is the one used.
-		providerID := openCodeProviderID(model)
 		provider := content.Provider[providerID]
 		if provider.Options == nil {
 			provider.Options = &openCodeProviderOptions{}

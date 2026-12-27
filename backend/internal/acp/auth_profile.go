@@ -345,7 +345,7 @@ func resolveOpenCodeAuth(auth AgentAuthConfig, cfg AgentConfig, root string, env
 		StoragePath: layout.ACPOpenCodeConfig,
 		Source:      AuthModeJazProfile,
 	}
-	providerID := openCodeProviderID(cfg.ProviderQualifiedModel())
+	providerID := openCodeProviderID(cfg)
 	provider := modelprovider.ResolveModelProvider(providerID, providers)
 	known := provider.BuiltIn || provider.Configured
 	if known && !provider.Meta.SupportsCapability(modelprovider.CapabilityChatCompletions) {
@@ -409,12 +409,13 @@ func antigravityAuthStatus(auth AgentAuthConfig, authenticated bool) resolvedAge
 	return status
 }
 
-func openCodeProviderID(model string) string {
-	providerID := modelprovider.OpenCodeProviderIDFromModel(model)
-	if providerID == "" {
-		return modelprovider.ProviderOpenRouter
+// openCodeProviderID is the model provider an OpenCode launch names, or "".
+// There is no default: a guess would bill a provider nobody chose.
+func openCodeProviderID(cfg AgentConfig) string {
+	if id := modelprovider.OpenCodeProviderIDFromModel(cfg.ProviderQualifiedModel()); id != "" {
+		return id
 	}
-	return providerID
+	return strings.ToLower(strings.TrimSpace(cfg.ModelProvider))
 }
 
 func openCodeAPIKeyReason(providerID string, meta modelprovider.ModelProvider, keyEnv, explicitEnv string, configured bool) string {
