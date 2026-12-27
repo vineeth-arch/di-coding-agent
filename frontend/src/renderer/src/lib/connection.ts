@@ -300,6 +300,8 @@ function activate(value: Attempt, candidate: Candidate): void {
     oidcLoginUrl: meta.oidcLoginUrl,
     capabilities: meta.capabilities,
     user: candidate.user ?? null,
+    // Without shell events a failure is this window's own note, and now out of date.
+    ...(clientRuntime.onBackendStatus ? {} : { backend: null }),
   })
   if (ownsConnection) {
     if (candidate.url === LOCAL_URL && clientRuntime.kind === 'electron') {

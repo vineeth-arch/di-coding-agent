@@ -587,6 +587,18 @@ test('without shell events, the reason a restart failed reaches the user and ret
   expect(status()).toMatchObject({ status: 'connected', backend: null })
 })
 
+test('a fresh connection drops the failure left from an earlier one', async () => {
+  const { connection, state, run, status } = await localFixture({
+    start: (n) => n === 2 ? { ok: false, error: 'Port 5399 is already in use.' } : undefined,
+  })
+  state.online = false
+  await run(5_000)
+  await run(5_000)
+  state.online = true
+  expect(await connection.startLocal()).toBeNull()
+  expect(status()).toMatchObject({ status: 'connected', backend: null })
+})
+
 test('queries wait out a restart instead of failing, then refetch', async () => {
   const { connection, backend, state, timers } = await localFixture({ backendEvents: true })
   const { queryClient } = connection
