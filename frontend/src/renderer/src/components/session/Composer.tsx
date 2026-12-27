@@ -20,8 +20,11 @@ import { MentionSuggestions, MentionTextarea, useMentionInput } from './MentionI
 import { QueuedPromptList } from './QueuedPromptList'
 import { RewindPicker } from './RewindPicker'
 import { openClaudeConfigPanel } from '@/components/claudeConfig'
-import { appendNote, bashRequestPrompt, configPanelCommand, escArmedAt, escapeAction, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript } from './composerKeys'
+import { appendNote, bashRequestPrompt, configPanelCommand, escArmedAt, escapeAction, isShiftTab, nextMode, parsePrefix } from './composerKeys'
 import { SendButton } from './SendButton'
+import { useComposerExtras } from './composerExtras'
+import { useSecretGuard } from './SecretWarning'
+import { findSecrets, removeSecrets } from './secrets'
 import { ComposerFrame } from './ComposerFrame'
 import { ContextChip } from './ContextChip'
 import { ReplyBar } from './Reply'
@@ -200,6 +203,22 @@ export function ComposerCard({
     },
   })
 
+  const secretGuard = useSecretGuard()
+  const extras = useComposerExtras({
+    mention,
+    storageKey: draftStorageKey,
+    messages: rewind?.messages,
+    rootRef: dropTargetRef,
+    verboseKey: claudeCodeKeys,
+  })
+  const removeDraftSecrets = () => {
+    const draft = mention.currentDraft()
+    mention.restore({ text: removeSecrets(draft.text), tokens: draft.tokens })
+    onReplaceContexts?.(contextsRef.current.map((context) =>
+      context.type === 'selection' && context.comment ? { ...context, comment: removeSecrets(context.comment) } : context,
+    ))
+  }
+
   const suggestion = !streaming && !disabled && !dictation.phase && mention.text === '' ? suggestedPrompt : undefined
 
   // Choosing a message to reply to, even the same one again, moves the person
@@ -289,17 +308,6 @@ export function ComposerCard({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [claudeCodeKeys, planModeOn, planToggleDisabled, setPlanMode, modeCycleOn, modeOption, onModeChange, toast])
 
-  useEffect(() => {
-    if (!claudeCodeKeys) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isVerboseToggle(event) || !fromHere(event)) return
-      event.preventDefault()
-      toast(`Verbose transcript ${toggleVerboseTranscript() ? 'on' : 'off'}`)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [claudeCodeKeys, toast])
-
   // `#note` appends a bullet to the project's CLAUDE.md.
   // 'no-project' lets the caller send the text as a normal message.
   const saveNote = async (note: string): Promise<'saved' | 'no-project' | 'failed'> => {
@@ -360,11 +368,14 @@ export function ComposerCard({
     return { restore, dispose }
   }
 
-  const submit = async (value = mention.value(), handler = onSend) => {
+  const submit = async (value = mention.value(), handler = onSend, approved = false) => {
     // Tokens expand on the way out: tagged paths become absolute, skill
     // references pass through for the agent's skill catalog to resolve.
     const trimmed = value.trim()
     if (sendBlocked || !hasSendableDraft(trimmed === '')) return
+    const comments = contexts.map((context) => (context.type === 'selection' ? context.comment ?? '' : ''))
+    const found = approved ? [] : findSecrets([trimmed, ...comments].join('\n'))
+    if (found.length && !(await secretGuard.confirm(found, removeDraftSecrets))) return
     const panel = claudeCodeKeys ? configPanelCommand(trimmed) : null
     if (panel && openClaudeConfigPanel(panel)) {
       mention.reset()
@@ -375,7 +386,7 @@ export function ComposerCard({
       const saved = await saveNote(prefix.note)
       if (saved === 'saved') mention.reset()
       if (saved !== 'no-project') return
-    } else if (prefix?.kind === 'bash') return submit(bashRequestPrompt(prefix.command), handler)
+    } else if (prefix?.kind === 'bash') return submit(bashRequestPrompt(prefix.command), handler, true)
     let rollback: ReturnType<typeof clearDraft> | undefined
     const hasComments = contexts.some((context) => context.type === 'selection' && context.comment)
     const restoreDraft = hasComments && clearTiming === 'immediate' ? () => rollback?.restore() ?? false : undefined
@@ -416,6 +427,7 @@ export function ComposerCard({
       readOnly={dictation.phase !== null}
       autoFocus={autoFocus}
       onKeyDown={(e) => {
+        if (!disabled && !dictation.phase && extras.onKeyDown(e)) return
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault()
           if (dictation.phase) {
@@ -505,6 +517,7 @@ export function ComposerCard({
       }}
     >
       {overlay}
+      {secretGuard.dialog}
       {rewind && rewindOpen ? (
         <RewindPicker threadId={rewind.threadId} messages={rewind.messages} onRewound={rewind.onRewound} onClose={() => setRewindOpen(false)} returnFocusTo={() => mention.textareaRef.current} />
       ) : null}
@@ -542,6 +555,7 @@ export function ComposerCard({
           onRemove={attachmentDraft.removeAttachment}
         />
         {notice}
+        {extras.stashHint}
         {chat ? <div className="flex flex-wrap gap-1.5 empty:hidden">{chips}</div> : null}
         {!chat && (!notice || !mention.isEmpty) ? <div>{textarea}</div> : null}
         {dictation.error ? (
@@ -636,6 +650,7 @@ export function ComposerCard({
                     <GoalUnsupportedRow />
                   )
                 ) : null}
+                {extras.zenRow}
                 {optionsSlot}
               </Popover>
               {leftSlot}
@@ -849,9 +864,12 @@ export function PlanDecisionCard({
     if (clarifying) inputRef.current?.focus()
   }, [clarifying])
 
-  const submitClarification = () => {
+  const secretGuard = useSecretGuard()
+  const submitClarification = async () => {
     const trimmed = text.trim()
     if (!trimmed || disabled || pending) return
+    const found = findSecrets(trimmed)
+    if (found.length && !(await secretGuard.confirm(found, () => setText(removeSecrets)))) return
     onClarify(trimmed)
     setText('')
     setClarifying(false)
@@ -861,6 +879,7 @@ export function PlanDecisionCard({
 
   return (
     <div className="rounded-[12px] bg-surface p-2.5">
+      {secretGuard.dialog}
       <p className="px-2 pt-0.5 pb-2 text-sm font-medium text-ink">Implement this plan?</p>
       {approveOptions && approveOptions.length > 1 ? (
         <div className="flex flex-wrap gap-1.5 px-2 pb-2" role="group" aria-label="Execution mode">
@@ -917,7 +936,7 @@ export function PlanDecisionCard({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  submitClarification()
+                  void submitClarification()
                 }
                 if (e.key === 'Escape') {
                   e.preventDefault()
@@ -932,7 +951,7 @@ export function PlanDecisionCard({
               aria-label="Send clarification"
               title="Send clarification"
               disabled={!text.trim() || disabled}
-              onClick={submitClarification}
+              onClick={() => void submitClarification()}
             >
               <ArrowUp size={14} />
             </IconButton>

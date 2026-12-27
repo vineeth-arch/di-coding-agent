@@ -38,7 +38,7 @@ import {
 } from './composerTokens'
 import { fromWire } from './draftWire'
 import { fuzzyMatch, fuzzyRank } from './fuzzy'
-import { decodeMentions, encodeMention, mentionLabelText } from './mentionCodec'
+import { encodeMention, mentionLabelText } from './mentionCodec'
 import { pluginSuggestions, taggedPluginId } from './pluginMentions'
 import { useBackspaceFallback } from './useBackspaceFallback'
 import { useComposerDraft, type ComposerDraft, type ComposerDraftStorage } from './useComposerDraft'
@@ -387,11 +387,12 @@ export function useMentionInput({
     }
   }, [cancelBackspaceFallback, clearDraft])
 
-  const restore = (draft: ComposerDraft) => {
+  // `quiet` keeps a recalled `/command` or `@path` from opening its menu.
+  const restore = (draft: ComposerDraft, { quiet = false } = {}) => {
     cancelBackspaceFallback()
     setDraft(draft)
     setCaret(draft.text.length)
-    setDismissedAt(null)
+    setDismissedAt(quiet ? findActiveTrigger(draft.text, draft.text.length)?.start ?? null : null)
     placeCaret(draft.text.length)
   }
 
