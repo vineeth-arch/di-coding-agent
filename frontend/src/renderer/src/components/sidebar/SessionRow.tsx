@@ -405,11 +405,36 @@ function usePinToggle(session: Session) {
   return { pinned, toggle: () => mutation.mutate() }
 }
 
+// Archiving cascades to child threads, and so does restoring from the same root.
 function useArchive(session: Session) {
   const queryClient = useQueryClient()
+  const toast = useToast()
+  const refresh = () => invalidateSessionLists(queryClient, { archived: true })
+  // The row is gone by the time Undo is pressed, so it cannot rely on row state.
+  const undo = () =>
+    void setSessionArchived(session.id, false)
+      .then(refresh)
+      .catch((error: unknown) => {
+        toast(error instanceof Error ? error.message : 'Could not restore the thread', 'danger')
+      })
   const mutation = useMutation({
     mutationFn: () => setSessionArchived(session.id, true),
-    onSettled: () => invalidateSessionLists(queryClient, { archived: true }),
+    onSuccess: () => {
+      const notice = (
+        <span className="flex items-center gap-3">
+          Archived {sessionLabel(session)}
+          <Button size="sm" variant="soft" autoFocus onClick={undo}>
+            Undo
+          </Button>
+        </span>
+      )
+      // The toast renders whatever it is given; its type only admits text.
+      toast(notice as unknown as string)
+    },
+    onError: (error) => {
+      toast(error instanceof Error ? error.message : 'Could not archive the thread', 'danger')
+    },
+    onSettled: refresh,
   })
   return () => mutation.mutate()
 }

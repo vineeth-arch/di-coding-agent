@@ -3,9 +3,15 @@ import { createElement } from 'react'
 import { loadComponent, render } from '../settings/testRender.mjs'
 
 let marked
+let toasts
+let archived
+let listsRefreshed
 const popover = { ContextMenu: () => null, MenuRow: () => null, Popover: ({ trigger }) => trigger }
 const nothing = () => null
-const api = { setSessionMark: async (id, mark) => (marked.push([id, mark]), { user_mark: mark }) }
+const api = {
+  setSessionMark: async (id, mark) => (marked.push([id, mark]), { user_mark: mark }),
+  setSessionArchived: async (id, value) => void archived.push([id, value]),
+}
 const sessionMarks = await loadComponent('./sessionMarks.tsx', {
   '@tanstack/react-query': { useQueryClient: () => ({}) },
   '@/components/ui/toast': { useToast: () => () => {} },
@@ -15,7 +21,9 @@ const sessionMarks = await loadComponent('./sessionMarks.tsx', {
 }, import.meta.url)
 
 const { SessionRow } = await loadComponent('./SessionRow.tsx', {
-  '@tanstack/react-query': { useQuery: () => ({}), useMutation: () => ({ mutate() {} }), useQueryClient: () => ({}) },
+  '@tanstack/react-query': { useQuery: () => ({}), useMutation: ({ mutationFn, onSuccess, onSettled }) => ({
+    mutate: (value) => void mutationFn(value).then(() => (onSuccess?.(), onSettled?.())),
+  }), useQueryClient: () => ({}) },
   '@tanstack/react-router': {
     Link: ({ children }) => createElement('a', null, children({ isActive: false })),
     useLocation: () => '/',
@@ -25,20 +33,20 @@ const { SessionRow } = await loadComponent('./SessionRow.tsx', {
   './threadDrop': { useMoveThread: () => () => {} },
   '@/components/sidebar/SessionHoverDetails': {},
   '@/components/sidebar/SidebarScroll': {},
-  '@/components/ui/Button': {},
+  '@/components/ui/Button': { Button: ({ children, onClick }) => createElement('button', { onClick }, children) },
   '@/components/ui/HoverCard': { HoverCard: ({ children }) => children },
   '@/components/ui/Input': {},
   '@/components/ui/KeyboardShortcut': {},
   '@/components/ui/Modal': {},
   '@/components/ui/Popover': popover,
-  '@/components/ui/toast': { useToast: () => () => {} },
+  '@/components/ui/toast': { useToast: () => (message) => toasts.push(message) },
   '@/components/ui/WorkingMatrix': {},
   '@/lib/api/projects': {},
   '@/lib/api/sessions': api,
   '@/lib/cloudSession': { useIsCloudViewer: () => false },
   '@/lib/hooks/useContextMenuTrigger': { useContextMenuTrigger: () => ({}) },
   '@/lib/threadProgress': { useThreadProgress: () => null },
-  '@/lib/query/invalidate': { invalidateSessionLists: async () => {} },
+  '@/lib/query/invalidate': { invalidateSessionLists: async (_, what) => void listsRefreshed.push(what) },
   '@/lib/query/keys': {},
 }, import.meta.url)
 
@@ -67,6 +75,9 @@ function pill(more) {
 
 beforeEach(() => {
   marked = []
+  toasts = []
+  archived = []
+  listsRefreshed = []
 })
 
 test('one click marks an unmarked thread done, from the row and from the titlebar', async () => {
@@ -84,4 +95,18 @@ test('shift-click, and a marked thread, open the choices instead of changing the
   row({ user_mark: 'done' }).control('Status: Done').onClick(event())
   pill({ user_mark: 'done' }).control('Thread status: Done').onClick(event())
   expect(marked).toEqual([])
+})
+
+test('archiving offers Undo, which restores the thread and so its child threads', async () => {
+  row().control('Archive thread').onClick(event())
+  await settled()
+  expect(archived).toEqual([['thread', true]])
+
+  const toast = render(() => toasts[0])
+  expect(toast.html).toContain('Archived')
+  [toasts[0].props.children].flat().find((e) => e?.props?.children === 'Undo').props.onClick()
+  await settled()
+  // The store archives and restores a thread's whole subtree from its root.
+  expect(archived).toEqual([['thread', true], ['thread', false]])
+  expect(listsRefreshed).toEqual([{ archived: true }, { archived: true }])
 })
