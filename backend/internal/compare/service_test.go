@@ -36,8 +36,13 @@ func service(t *testing.T, root string, free uint64) (*Service, *sqlite.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	s := NewService(store)
-	s.free = func(string) (uint64, error) { return free, nil }
+	s := NewService(store, "/data")
+	s.free = func(path string) (uint64, error) {
+		if path != "/data" {
+			return 0, nil
+		}
+		return free, nil
+	}
 	return s, store
 }
 

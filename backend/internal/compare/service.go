@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -59,13 +58,16 @@ type Store interface {
 
 type Service struct {
 	store Store
+	root  string
 	free  func(string) (uint64, error)
 	// mu guards read-modify-write of one record: its models start together.
 	mu sync.Mutex
 }
 
-func NewService(store Store) *Service {
-	return &Service{store: store, free: worktrees.FreeBytes}
+// NewService checks for room on the disk holding root, the app's data folder,
+// where worktrees are made.
+func NewService(store Store, root string) *Service {
+	return &Service{store: store, root: root, free: worktrees.FreeBytes}
 }
 
 func refuse(format string, args ...any) error {
@@ -129,12 +131,7 @@ func (s *Service) checkRoom(ctx context.Context, directory string, models uint64
 			size += n
 		}
 	}
-	// Worktrees are made in the app's data folder, under the home folder.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	free, err := s.free(home)
+	free, err := s.free(s.root)
 	if err != nil {
 		return refuse("free disk space could not be read: %v", err)
 	}

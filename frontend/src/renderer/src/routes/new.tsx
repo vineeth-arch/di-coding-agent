@@ -136,7 +136,9 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
   }, [search.space])
 
   // Comparing needs a local Git folder, since each model gets its own worktree.
-  const canCompare = !cloud.active && !targetIsCloud && !canvas && Boolean(worktreeControl)
+  // Not with Supervised or Pure mode on: the other agents cannot honour them.
+  const canCompare = !cloud.active && !targetIsCloud && !canvas && Boolean(worktreeControl) &&
+    !(pureAvailable && (supervised || pureMode))
   const [compare, setCompare] = useState(false)
   const [compareCount, setCompareCount] = useState(2)
   const comparing = compare && canCompare

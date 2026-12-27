@@ -18,7 +18,7 @@ func TestRoutes(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	mux := http.NewServeMux()
-	for pattern, serve := range (handler.Handler{Service: compare.NewService(store)}).Routes() {
+	for pattern, serve := range (handler.Handler{Service: compare.NewService(store, t.TempDir())}).Routes() {
 		mux.HandleFunc(pattern, serve)
 	}
 	const json = "application/json"
