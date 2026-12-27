@@ -52,6 +52,10 @@ func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session st
 		writeError(w, http.StatusNotImplemented, errParityNotImplemented)
 		return
 	}
+	if session.ActiveTurnID() != "" || session.Status == storage.StatusRunning {
+		writeError(w, http.StatusConflict, errors.New("thread has a turn in progress"))
+		return
+	}
 	var body struct {
 		CheckpointID string `json:"checkpoint_id"`
 		Restore      string `json:"restore"`
@@ -91,11 +95,12 @@ func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session st
 		return
 	}
 	if code {
-		if err := acp.RestoreCheckpointFiles(r.Context(), store, session.ID, cwd, checkpoint.CommitSHA); err != nil {
-			writeError(w, http.StatusInternalServerError, err)
+		if err := acp.CheckCheckpointUsable(store, session.ID, checkpoint.ID); err != nil {
+			writeError(w, http.StatusConflict, err)
 			return
 		}
 	}
+	// Fork first: if it fails, no file has been touched.
 	threadID := session.ID
 	if conversation {
 		if threadID, err = forker.ForkThread(r.Context(), session.ID, checkpoint.MessageID); err != nil {
@@ -103,7 +108,20 @@ func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session st
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"thread_id": threadID})
+	out := map[string]any{"thread_id": threadID}
+	if code {
+		res, err := acp.RestoreCheckpointFiles(r.Context(), store, session.ID, cwd, checkpoint.ID)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, acp.ErrCheckpointUnusable) {
+				status = http.StatusConflict
+			}
+			writeError(w, status, err)
+			return
+		}
+		out["restored"], out["deleted"] = res.Restored, res.Deleted
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) setThreadPureMode(w http.ResponseWriter, r *http.Request, session storage.Session) {

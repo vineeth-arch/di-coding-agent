@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,7 +56,7 @@ func rewind(s *Server, session storage.Session, body string) *httptest.ResponseR
 func TestRewindCodeRestoresFiles(t *testing.T) {
 	s, session, file, cp := rewindFixture(t)
 	res := rewind(s, session, `{"checkpoint_id":"`+cp.ID+`","restore":"code"}`)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), session.ID) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), session.ID) || !strings.Contains(res.Body.String(), `"restored":["a.txt"]`) {
 		t.Fatalf("rewind = %d %s", res.Code, res.Body.String())
 	}
 	if got, _ := os.ReadFile(file); string(got) != "one" {
@@ -76,6 +77,36 @@ func TestRewindBothForksAndRestores(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(file); string(got) != "one" {
 		t.Fatalf("file = %q", got)
+	}
+}
+
+type failingForker struct{ ACPManager }
+
+func (failingForker) ForkThread(context.Context, string, string) (string, error) {
+	return "", errors.New("fork failed")
+}
+
+func TestRewindBothRestoresNothingWhenForkFails(t *testing.T) {
+	s, session, file, cp := rewindFixture(t)
+	s.ACP = failingForker{}
+	res := rewind(s, session, `{"checkpoint_id":"`+cp.ID+`","restore":"both"}`)
+	if res.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", res.Code)
+	}
+	if got, _ := os.ReadFile(file); string(got) != "two" {
+		t.Fatalf("files restored despite failed fork: %q", got)
+	}
+}
+
+func TestRewindRefusedWhileTurnRunning(t *testing.T) {
+	s, session, file, cp := rewindFixture(t)
+	session.Status = storage.StatusRunning
+	res := rewind(s, session, `{"checkpoint_id":"`+cp.ID+`","restore":"code"}`)
+	if res.Code != http.StatusConflict {
+		t.Fatalf("status = %d", res.Code)
+	}
+	if got, _ := os.ReadFile(file); string(got) != "two" {
+		t.Fatalf("files restored mid-turn: %q", got)
 	}
 }
 
