@@ -185,6 +185,9 @@ type HandoffRequest struct {
 	Checkpoint          TaskCheckpoint  `json:"checkpoint"`
 	ActiveToolOps       []ToolOperation `json:"active_tool_ops,omitempty"`
 	ManualOverride      bool            `json:"manual_override,omitempty"`
+	// TurnEnded marks a handoff that follows a finished turn: anything running
+	// by now is newer and must not be cancelled.
+	TurnEnded bool `json:"-"`
 }
 
 type HandoffResult struct {

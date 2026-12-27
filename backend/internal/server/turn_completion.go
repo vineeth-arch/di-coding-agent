@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
@@ -13,7 +14,7 @@ import (
 )
 
 func (s *Server) HandleACPTurnFinished(_ context.Context, job acp.Job) {
-	trigger, err := s.finishTurnWithFailover(job)
+	trigger, turn, err := s.finishTurnWithFailover(job)
 	if err != nil {
 		s.logger().Error("finish turn and deliver result", "session", job.ID, "error", err)
 		_ = s.Store.UpdateSessionStatus(job.ID, storage.StatusInterrupted, err.Error(), time.Time{})
@@ -24,27 +25,27 @@ func (s *Server) HandleACPTurnFinished(_ context.Context, job acp.Job) {
 		go s.TurnFinished(job.ID, job.State == acp.StateFailed)
 	}
 	if trigger != "" {
-		go s.runAutoFailover(job.ID, trigger, job.State == acp.StateFailed)
+		go s.runAutoFailover(job.ID, turn, trigger, job.State == acp.StateFailed)
 	}
 }
 
 func (s *Server) finishTurn(job acp.Job) error {
-	_, err := s.finishTurnWithFailover(job)
+	_, _, err := s.finishTurnWithFailover(job)
 	return err
 }
 
 // finishTurnWithFailover does the bookkeeping of a turn that ended: it delivers the
 // turn's result to whoever waits for it, closes its routine run, records
 // how it ended, and returns the limit notice that should move the thread to
-// another provider, or "" when no failover should run.
-func (s *Server) finishTurnWithFailover(job acp.Job) (string, error) {
+// another provider, or "" when no failover should run, with the turn that ended.
+func (s *Server) finishTurnWithFailover(job acp.Job) (string, storage.Turn, error) {
 	status := storage.SessionStatusForACPState(job.State, job.StopReason)
 	if job.ID == "" || status == "" {
-		return "", nil
+		return "", storage.Turn{}, nil
 	}
 	session, err := s.Store.LoadSession(job.ID)
 	if err != nil {
-		return "", err
+		return "", storage.Turn{}, err
 	}
 	ids := []string{job.ID}
 	if session.ParentID != "" {
@@ -108,7 +109,7 @@ func (s *Server) finishTurnWithFailover(job acp.Job) (string, error) {
 	}
 	unlock()
 	if err != nil {
-		return "", err
+		return "", storage.Turn{}, err
 	}
 	s.publishMessagesChanged(job.ID)
 	s.publishSessionChanged(job.ID)
@@ -124,7 +125,11 @@ func (s *Server) finishTurnWithFailover(job acp.Job) (string, error) {
 	if trigger == "" && status != storage.StatusInterrupted && (job.State != acp.StateCancelled || session.PendingSteer == nil) {
 		s.drainQueueSoon(job.ID)
 	}
-	return trigger, nil
+	var turn storage.Turn
+	if session.Turn != nil {
+		turn = *session.Turn
+	}
+	return trigger, turn, nil
 }
 
 // failoverTrigger is the limit notice a finished turn ran into: a failed
@@ -152,7 +157,18 @@ func (s *Server) failoverTrigger(session storage.Session, job acp.Job) string {
 	return ""
 }
 
-func (s *Server) runAutoFailover(sessionID, errText string, failed bool) {
+// overtaken reports that the user has moved past the turn that ended.
+func overtaken(session storage.Session, ended storage.Turn) bool {
+	if turn := session.Turn; turn != nil && (turn.ID != ended.ID || !turn.StartedAt.Equal(ended.StartedAt)) {
+		return true
+	}
+	if !ended.StartedAt.IsZero() && session.CompletedTurnStartedAt.After(ended.StartedAt) {
+		return true
+	}
+	return session.PendingSteer != nil || slices.ContainsFunc(session.QueuedMessages, func(m storage.QueuedMessage) bool { return !m.IsInternal() })
+}
+
+func (s *Server) runAutoFailover(sessionID string, ended storage.Turn, errText string, failed bool) {
 	if s.AutoFailover == nil || sessionID == "" {
 		return
 	}
@@ -160,11 +176,19 @@ func (s *Server) runAutoFailover(sessionID, errText string, failed bool) {
 	if err != nil {
 		return
 	}
+	if overtaken(session, ended) {
+		s.drainQueueSoon(sessionID)
+		return
+	}
 	prompt, switchedTo, pausedReason, handled := s.AutoFailover.TryAutoFailover(context.Background(), session, errText, failed)
 	if pausedReason != "" {
 		if err := s.PostNotice(sessionID, pausedReason); err != nil {
 			s.logger().Warn("post auto failover pause notice", "session", sessionID, "error", err)
 		}
+	}
+	// A turn can arrive while the thread switches.
+	if session, err = s.Store.LoadSession(sessionID); err != nil || overtaken(session, ended) {
+		handled = false
 	}
 	if !handled {
 		s.drainQueueSoon(sessionID)

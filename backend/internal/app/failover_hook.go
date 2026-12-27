@@ -86,6 +86,7 @@ func (h *autoFailoverHook) TryAutoFailover(ctx context.Context, session storage.
 		ProjectDir:   projectDir,
 		TriggerError: errText,
 		Checkpoint:   cp,
+		TurnEnded:    true,
 	})
 	if err != nil {
 		return "", "", "Automatic provider switch failed: " + err.Error(), false

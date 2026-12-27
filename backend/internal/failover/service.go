@@ -316,7 +316,7 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	}
 
 	// 1-2. Pause active agent & ensure file writes have quiesced.
-	if s.runtime != nil && cp.SessionID != "" {
+	if s.runtime != nil && cp.SessionID != "" && !req.TurnEnded {
 		if err := s.runtime.PauseAndQuiesce(ctx, cp.SessionID); err != nil {
 			return HandoffResult{Classification: classification, Checkpoint: cp}, err
 		}
