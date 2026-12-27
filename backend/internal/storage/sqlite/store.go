@@ -101,6 +101,10 @@ func openStore(root string) (_ *Store, err error) {
 	if err := os.Chmod(root, 0o700); err != nil {
 		return nil, err
 	}
+	pending, err := prepareUpgrade(root)
+	if err != nil {
+		return nil, err
+	}
 	for _, dir := range []string{store.SessionsDir(), store.WorkspacesDir()} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
@@ -136,8 +140,9 @@ func openStore(root string) (_ *Store, err error) {
 	store.db = db
 	store.searchQueries = search.New(db)
 	if err := store.migrate(); err != nil {
-		return nil, err
+		return nil, pending.failed(err)
 	}
+	pending.succeeded()
 	if err := store.protectSecrets(); err != nil {
 		return nil, err
 	}

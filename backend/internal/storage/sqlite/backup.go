@@ -1,0 +1,339 @@
+package sqlite
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/pressly/goose/v3"
+)
+
+const (
+	keepBackups    = 3
+	backupIDLayout = "20060102T150405.000000Z"
+	keyFile        = "secrets.key"
+)
+
+var (
+	freeSpace = diskFree
+	// backupFiles is everything a backup may hold.
+	backupFiles = []string{"jaz.sqlite", "jazmem.sqlite", keyFile}
+	backupID    = regexp.MustCompile(`^\d{8}T\d{6}\.\d{6}Z$`)
+)
+
+type backupFile struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+type backupManifest struct {
+	FromVersion int64        `json:"from_version"`
+	ToVersion   int64        `json:"to_version"`
+	CreatedAt   string       `json:"created_at"`
+	Files       []backupFile `json:"files"`
+}
+
+type upgrade struct {
+	root string
+	id   string
+	from int64
+}
+
+func backupsDir(root string) string {
+	return filepath.Join(root, "backups", "db")
+}
+
+// prepareUpgrade runs before the database is opened for writing. When
+// migrations are about to change existing data it backs that data up first.
+func prepareUpgrade(root string) (*upgrade, error) {
+	from, hasData, err := schemaState(filepath.Join(root, "jaz.sqlite"))
+	if err != nil {
+		return nil, fmt.Errorf("read the data version: %w", err)
+	}
+	to, err := newestMigration()
+	if err != nil {
+		return nil, err
+	}
+	if !hasData || from >= to {
+		return nil, nil
+	}
+	up := &upgrade{root: root, from: from, id: time.Now().UTC().Format(backupIDLayout)}
+	if err := writeBackup(root, up.id, from, to); err != nil {
+		return nil, fmt.Errorf("your data was not updated because it could not be backed up first: %w", err)
+	}
+	return up, nil
+}
+
+// failed keeps every backup of an earlier version: a later step can fail after
+// earlier ones applied, and retries must not push out the original data.
+func (u *upgrade) failed(err error) error {
+	if u == nil {
+		return err
+	}
+	pruneBackups(u.root, func(m backupManifest) bool { return m.FromVersion == u.from })
+	return fmt.Errorf("%w\nYour data from before this update is saved. Restore it with: jaz backup restore %s", err, u.id)
+}
+
+func (u *upgrade) succeeded() {
+	if u != nil {
+		pruneBackups(u.root, func(backupManifest) bool { return true })
+	}
+}
+
+func openReadOnly(path, extra string) (*sql.DB, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	dsn := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/"), RawQuery: "mode=ro&_pragma=busy_timeout(5000)" + extra}
+	return sql.Open("sqlite", dsn.String())
+}
+
+// schemaState reads the applied schema version without writing anything.
+func schemaState(path string) (version int64, hasData bool, err error) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return 0, false, nil
+	}
+	db, err := openReadOnly(path, "")
+	if err != nil {
+		return 0, false, err
+	}
+	defer db.Close()
+	var tables, goose int
+	if err := db.QueryRow(`SELECT count(*) FILTER (WHERE name <> 'goose_db_version' AND name NOT LIKE 'sqlite_%'),
+		count(*) FILTER (WHERE name = 'goose_db_version') FROM sqlite_master WHERE type = 'table'`).Scan(&tables, &goose); err != nil {
+		return 0, false, err
+	}
+	if goose > 0 {
+		err = db.QueryRow(`SELECT coalesce(max(version_id), 0) FROM goose_db_version WHERE is_applied`).Scan(&version)
+	}
+	return version, tables > 0, err
+}
+
+func newestMigration() (newest int64, err error) {
+	names, err := fs.Glob(migrationFS, "*.sql")
+	if err != nil {
+		return 0, err
+	}
+	for _, name := range names {
+		version, err := goose.NumericComponent(name)
+		if err != nil {
+			return 0, err
+		}
+		newest = max(newest, version)
+	}
+	return newest, nil
+}
+
+// writeBackup builds the backup in a temporary folder and renames it into place,
+// so a folder named like a backup is always complete.
+func writeBackup(root, id string, from, to int64) error {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	dir := backupsDir(root)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	var names []string
+	var total int64
+	for _, name := range backupFiles {
+		info, err := os.Stat(filepath.Join(root, name))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		names = append(names, name)
+		total += info.Size()
+		if wal, err := os.Stat(filepath.Join(root, name+"-wal")); err == nil {
+			total += wal.Size()
+		}
+	}
+	free, err := freeSpace(dir)
+	if err != nil {
+		return fmt.Errorf("check free disk space: %w", err)
+	}
+	if need := uint64(total) * 2; free < need {
+		return fmt.Errorf("not enough disk space: the backup needs %d bytes free and only %d bytes are free; free some space and start again", need, free)
+	}
+	partial, err := os.MkdirTemp(dir, ".partial-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(partial)
+	now := time.Now().UTC().Format(time.RFC3339)
+	manifest := backupManifest{FromVersion: from, ToVersion: to, CreatedAt: now}
+	for _, name := range names {
+		target := filepath.Join(partial, name)
+		if err := copyForBackup(filepath.Join(root, name), target); err != nil {
+			return fmt.Errorf("back up %s: %w", name, err)
+		}
+		size, sum, err := hashFile(target)
+		if err != nil {
+			return err
+		}
+		manifest.Files = append(manifest.Files, backupFile{Name: name, Size: size, SHA256: sum})
+	}
+	if err := writeJSON(filepath.Join(partial, "manifest.json"), manifest); err != nil {
+		return err
+	}
+	final := filepath.Join(dir, id)
+	if err := os.Rename(partial, final); err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(dir, "latest.json"), struct {
+		Dir         string `json:"dir"`
+		FromVersion int64  `json:"from_version"`
+		ToVersion   int64  `json:"to_version"`
+		CreatedAt   string `json:"created_at"`
+	}{final, from, to, now})
+}
+
+func copyForBackup(source, target string) error {
+	if filepath.Base(source) == keyFile {
+		return copyFile(source, target)
+	}
+	db, err := openReadOnly(source, "")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if _, err := db.Exec(`VACUUM INTO ?`, target); err != nil {
+		return err
+	}
+	if err := os.Chmod(target, 0o600); err != nil {
+		return err
+	}
+	return quickCheck(target)
+}
+
+func quickCheck(path string) error {
+	db, err := openReadOnly(path, "&immutable=1")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var result string
+	if err := db.QueryRow(`PRAGMA quick_check`).Scan(&result); err != nil {
+		return err
+	}
+	if result != "ok" {
+		return fmt.Errorf("%s is damaged: %s", filepath.Base(path), result)
+	}
+	return nil
+}
+
+// copyFile writes a new private, synced copy of source.
+func copyFile(source, target string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+func hashFile(path string) (int64, string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, file)
+	return size, hex.EncodeToString(hash.Sum(nil)), err
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, data)
+}
+
+func writeAtomic(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+func readManifest(dir string) (manifest backupManifest, err error) {
+	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return manifest, err
+	}
+	return manifest, json.Unmarshal(data, &manifest)
+}
+
+// backupIDs returns the finished backups under root, newest first. Anything
+// else in the folder was not made here and is left alone.
+func backupIDs(root string) ([]string, error) {
+	entries, err := os.ReadDir(backupsDir(root))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	var ids []string
+	for _, entry := range slices.Backward(entries) {
+		if entry.IsDir() && backupID.MatchString(entry.Name()) {
+			ids = append(ids, entry.Name())
+		}
+	}
+	return ids, err
+}
+
+// pruneBackups removes all but the newest backups among those that match.
+// Failing to prune never blocks the start.
+func pruneBackups(root string, match func(backupManifest) bool) {
+	ids, _ := backupIDs(root)
+	kept := 0
+	for _, id := range ids {
+		dir := filepath.Join(backupsDir(root), id)
+		manifest, err := readManifest(dir)
+		if err != nil || !match(manifest) {
+			continue
+		}
+		if kept++; kept > keepBackups {
+			_ = os.RemoveAll(dir)
+		}
+	}
+}
