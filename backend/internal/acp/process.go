@@ -31,6 +31,7 @@ type processStderrTail struct {
 	waitErr error
 	exited  chan struct{}
 	done    chan struct{}
+	pid     int
 }
 
 func newProcessStderrTail() *processStderrTail {
@@ -193,6 +194,7 @@ func (m *Manager) openConn(ctx context.Context, name string, cfg AgentConfig, en
 		stderr.close(cmd.Wait())
 		return nil, stderr, fmt.Errorf("prepare acp agent %q process: %w", name, err)
 	}
+	stderr.pid = cmd.Process.Pid
 	conn := stdio.New(stdout, stdin)
 	go func() {
 		waitErr := cmd.Wait()

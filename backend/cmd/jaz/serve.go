@@ -594,12 +594,17 @@ func startServer(
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
+			// One budget, inside fx's 15s, for everything that waits on an agent.
+			bounded, cancel := context.WithTimeout(ctx, 13*time.Second)
+			defer cancel()
 			if stopLoops != nil {
 				stopLoops()
-				<-idleStopped
-				<-worktreesStopped
+				jobs, cancelJobs := context.WithTimeout(bounded, 6*time.Second)
+				acp.Await(jobs, logger, "stopping idle agents", idleStopped)
+				acp.Await(jobs, logger, "worktree maintenance", worktreesStopped)
+				cancelJobs()
 			}
-			manager.Close()
+			manager.CloseContext(bounded)
 			return stopHTTPServer(ctx, srv)
 		},
 	})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/gluonfield/jaz/backend/internal/bots"
 	"go.uber.org/fx"
 )
@@ -25,12 +26,8 @@ func StartBotTaskWatch(lc fx.Lifecycle, service *bots.Service, recovered <-chan 
 		},
 		OnStop: func(stop context.Context) error {
 			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-stop.Done():
-				return stop.Err()
-			}
+			awaitJob(stop, log.Default(), "bot task watch", done)
+			return nil
 		},
 	})
 }

@@ -152,12 +152,8 @@ func StartSwarm(lc fx.Lifecycle, service *swarm.Service, drain func(string)) {
 		},
 		OnStop: func(ctx context.Context) error {
 			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+			awaitJob(ctx, log.Default(), "swarm", done)
+			return nil
 		},
 	})
 }

@@ -6,8 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/gluonfield/acp-transport/jsonrpc"
 	"github.com/gluonfield/jaz/backend/internal/storage"
+	"github.com/gluonfield/jaz/backend/internal/subprocess"
 )
 
 type agentProcess struct {
@@ -57,12 +59,53 @@ func (p *agentProcess) close() {
 	}
 }
 
+const (
+	closeTimeout = 13 * time.Second
+	// A cancelled launch still gives its agent the full exit grace.
+	launchCloseTimeout = 7 * time.Second
+)
+
 func (m *Manager) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+	defer cancel()
+	m.CloseContext(ctx)
+}
+
+// Await reports whether done closed before ctx ended, and logs the shutdown
+// step that was cut off when it did not.
+func Await(ctx context.Context, logger *log.Logger, step string, done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+	}
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		logger.Error("shutdown step cut off", "step", step)
+		return false
+	}
+}
+
+func waited(wait func()) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		wait()
+	}()
+	return done
+}
+
+// CloseContext is Close, giving up on whatever is still running when ctx ends.
+func (m *Manager) CloseContext(ctx context.Context) {
 	m.admission.Lock()
 	m.closed = true
 	m.admission.Unlock()
 	m.stopLaunches()
-	m.launches.Wait()
+	launchCtx, cancelLaunchWait := context.WithTimeout(ctx, launchCloseTimeout)
+	Await(launchCtx, m.log, "agents still starting", waited(m.launches.Wait))
+	cancelLaunchWait()
 	m.mu.Lock()
 	processes := make([]*agentProcess, 0, len(m.processes))
 	for _, process := range m.processes {
@@ -98,14 +141,25 @@ func (m *Manager) Close() {
 		}
 	}
 	m.log.Info("acp manager closing", "jobs", len(jobs), "active_turns", activeTurns, "processes", len(processes))
+	// Listed while the agents live: a child in its own group is found only
+	// through its parent.
+	var children []subprocess.Process
+	for _, process := range processes {
+		if process.stderr != nil && process.stderr.pid > 0 {
+			children = append(children, subprocess.Tree(process.stderr.pid)...)
+		}
+	}
 	var closing sync.WaitGroup
 	for _, process := range processes {
 		closing.Go(process.close)
 	}
-	closing.Wait()
+	Await(ctx, m.log, "agent processes", waited(closing.Wait))
+	if ended := subprocess.End(children, 500*time.Millisecond); ended > 0 {
+		m.log.Warn("ended processes that agents left running", "count", ended)
+	}
 	for i, job := range jobs {
 		if turns[i] != nil {
-			<-turns[i]
+			Await(ctx, m.log, "turn of "+job.ID, turns[i])
 		}
 		if stopping[i] && job.Snapshot().StopReason == StopReasonServerShutdown {
 			if err := m.store.UpdateSessionStatus(job.ID, storage.StatusInterrupted, "", time.Time{}); err != nil {

@@ -2,14 +2,26 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/charmbracelet/log"
+	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/sessionlock"
 	"github.com/gluonfield/jaz/backend/internal/sessionrecovery"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 	"go.uber.org/fx"
 )
+
+// jobStopLimit is how long shutdown waits for a background job. fx skips every
+// later stop hook once its own context ends, so a job is given up on early.
+const jobStopLimit = 2 * time.Second
+
+func awaitJob(ctx context.Context, logger *log.Logger, step string, done <-chan struct{}) {
+	ctx, cancel := context.WithTimeout(ctx, jobStopLimit)
+	defer cancel()
+	acp.Await(ctx, logger, step, done)
+}
 
 func StartSessionRecovery(lc fx.Lifecycle, store storage.SessionStore, runtime sessionrecovery.Runtime, locks *sessionlock.Locks, events *sessionevents.Bus, logger *log.Logger, resumeQueue func(context.Context) error) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -31,12 +43,8 @@ func StartSessionRecovery(lc fx.Lifecycle, store storage.SessionStore, runtime s
 		},
 		OnStop: func(ctx context.Context) error {
 			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+			awaitJob(ctx, logger, "chat recovery", done)
+			return nil
 		},
 	})
 }
