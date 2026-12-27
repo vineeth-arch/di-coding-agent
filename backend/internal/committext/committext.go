@@ -64,6 +64,11 @@ func Write(ctx context.Context, runner Runner, session storage.Session, kind Kin
 	if agent == "" {
 		return Draft{}, Refusal("this thread has no agent to write with")
 	}
+	// A diff can carry instructions, so only an agent that can run without
+	// tools may read it.
+	if agent != acp.AgentClaude {
+		return Draft{}, Refusal("AI drafts need a Claude Code thread; other agents cannot be kept from using tools while they read your changes")
+	}
 	if ref.CloudCredentialProfileID != "" {
 		return Draft{}, Refusal("drafts are not available for threads that use a Cloud credential")
 	}
@@ -100,6 +105,7 @@ func Write(ctx context.Context, runner Runner, session storage.Session, kind Kin
 		Model:           session.Model,
 		ReasoningEffort: "none",
 		Timeout:         Timeout,
+		NoTools:         true,
 	})
 	if err != nil {
 		return Draft{}, err

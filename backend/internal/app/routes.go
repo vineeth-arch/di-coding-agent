@@ -16,6 +16,7 @@ import (
 	browserapi "github.com/gluonfield/jaz/backend/internal/httpapi/browser"
 	canvasapi "github.com/gluonfield/jaz/backend/internal/httpapi/canvas"
 	cloudapi "github.com/gluonfield/jaz/backend/internal/httpapi/cloud"
+	committextapi "github.com/gluonfield/jaz/backend/internal/httpapi/committext"
 	computerapi "github.com/gluonfield/jaz/backend/internal/httpapi/computer"
 	feedapi "github.com/gluonfield/jaz/backend/internal/httpapi/feed"
 	filesystemapi "github.com/gluonfield/jaz/backend/internal/httpapi/filesystem"
@@ -167,7 +168,7 @@ func NewRoutes(deps routeDeps) server.Routes {
 	return append(routes, server.Route{Pattern: "/v1/preview/", Handler: deps.Preview})
 }
 
-func NewThreadRoutes(reactions *sessionsapi.ReactionsHandler, views *pluginsapi.ViewHandler) server.ThreadRoutes {
+func NewThreadRoutes(reactions *sessionsapi.ReactionsHandler, views *pluginsapi.ViewHandler, drafts *committextapi.Handler) server.ThreadRoutes {
 	view := func(pattern string, handle http.HandlerFunc) server.ThreadRoute {
 		return server.ThreadRoute{Pattern: pattern, Handle: func(w http.ResponseWriter, r *http.Request, session storage.Session) {
 			r.SetPathValue("id", session.ID)
@@ -176,6 +177,7 @@ func NewThreadRoutes(reactions *sessionsapi.ReactionsHandler, views *pluginsapi.
 	}
 	return server.ThreadRoutes{
 		{Pattern: "POST /v1/threads/{id}/messages/{message}/reactions", Handle: reactions.Change},
+		{Pattern: "POST /v1/threads/{id}/committext", Handle: drafts.Draft},
 		view("GET /v1/threads/{id}/plugin-views", views.List),
 		view("POST /v1/threads/{id}/plugin-views", views.Open),
 		view("GET /v1/threads/{id}/plugin-views/state", views.State),

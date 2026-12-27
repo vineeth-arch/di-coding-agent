@@ -55,9 +55,9 @@ func repo(t *testing.T) string {
 func thread(dir string) storage.Session {
 	return storage.Session{
 		ID:            "s1",
-		ModelProvider: "openrouter",
+		ModelProvider: "anthropic",
 		Model:         "some/model",
-		RuntimeRef:    &storage.RuntimeRef{Agent: "opencode", Cwd: dir},
+		RuntimeRef:    &storage.RuntimeRef{Agent: "claude", Cwd: dir},
 	}
 }
 
@@ -76,7 +76,7 @@ func TestWriteDraftsFromTheDiffThroughTheThreadsOwnAgent(t *testing.T) {
 		t.Fatalf("draft = %+v", draft)
 	}
 	req := a.asked[0]
-	if req.ACPAgent != "opencode" || req.ModelProvider != "openrouter" || req.Model != "some/model" || req.SessionID != "s1" {
+	if req.ACPAgent != "claude" || !req.NoTools || req.ModelProvider != "anthropic" || req.Model != "some/model" || req.SessionID != "s1" {
 		t.Fatalf("request = %+v", req)
 	}
 	if strings.HasPrefix(req.Directory, dir) {
@@ -161,13 +161,16 @@ func TestWriteRefusesWithoutStartingAnAgent(t *testing.T) {
 	noAgent := thread(dirty)
 	noAgent.RuntimeRef.Agent, noAgent.ModelProvider = "", ""
 	cloudKey := thread(dirty)
-	cloudKey.RuntimeRef.CloudCredentialProfileID = "acp:opencode"
+	cloudKey.RuntimeRef.CloudCredentialProfileID = "acp:claude"
+	otherAgent := thread(dirty)
+	otherAgent.RuntimeRef.Agent = "codex"
 	for name, session := range map[string]storage.Session{
 		"no changes":        thread(clean),
 		"only secret files": thread(onlySecrets),
 		"not a repository":  thread(t.TempDir()),
 		"no directory":      thread(""),
 		"no agent":          noAgent,
+		"agent with tools":  otherAgent,
 		"cloud credential":  cloudKey,
 	} {
 		a := &agent{reply: reply}
