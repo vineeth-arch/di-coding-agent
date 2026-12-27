@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import * as Bun from 'bun'
 import { access, copyFile, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { build } from 'vite'
@@ -61,7 +62,10 @@ test('hidden desktop restart paints progress, stays responsive and recovers thro
   const preflight = spawnSync(electron, ['-e', `require.resolve('electron-updater')`], { cwd: output, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
   expect({ status: preflight.status, error: preflight.stderr }).toEqual({ status: 0, error: '' })
   if (process.platform === 'darwin') {
-    const compilation = spawnSync('swiftc', ['-module-cache-path', join(output, 'swift-cache'), join(frontend, 'scripts/updater-smoke/observe.swift'), '-o', join(output, 'observe')], {
+    // A module cache inside the per-run directory is always cold, and building
+    // the Foundation and AppKit modules takes 30s idle and past the timeout
+    // under a full test run. A shared cache makes later runs take well under 1s.
+    const compilation = spawnSync('swiftc', ['-module-cache-path', join(tmpdir(), 'jaz-updater-smoke-swift-cache'), join(frontend, 'scripts/updater-smoke/observe.swift'), '-o', join(output, 'observe')], {
       env: { ...process.env, TMPDIR: output }, encoding: 'utf8', timeout: 45_000,
     })
     expect({ status: compilation.status, error: compilation.status ? compilation.stderr : '' }).toEqual({ status: 0, error: '' })
