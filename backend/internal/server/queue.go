@@ -208,7 +208,13 @@ func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, pr
 			return
 		}
 		s.logger().Error("queued prompt start failed", "session", session.ID, "error", err)
-		if prompt.Kind == storage.QueuedMessageKindSwarmWake || prompt.Output.LoopRun() != "" {
+		// A continuation that cannot start is dropped, not retried later: the
+		// person did not ask for it.
+		afterReset := prompt.IsInternal() && prompt.Text == limitPrompt
+		if afterReset {
+			s.postLimitNotice(session.ID, notContinuedNotice+err.Error())
+		}
+		if afterReset || prompt.Kind == storage.QueuedMessageKindSwarmWake || prompt.Output.LoopRun() != "" {
 			s.failClaimedTurn(session.ID, *prompt, err)
 			return
 		}
@@ -323,6 +329,7 @@ func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.Queu
 				if err := s.Store.SaveSession(session); err != nil {
 					return storage.Session{}, nil, false, err
 				}
+				s.dropLimitWait(session.ID)
 				return session, nil, true, nil
 			}
 			if len(prompts) == 0 && len(session.QueuedMessages) > 0 {
@@ -359,6 +366,7 @@ func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.Queu
 		if session.Turn == nil || session.Turn.PendingMessage == nil {
 			return session, nil, false, nil
 		}
+		s.dropLimitWait(session.ID)
 		claimed := session.Turn.PendingMessage
 		if !claimed.IsInternal() && !claimed.IsAction() {
 			s.TitleThread(session, claimed.Text)
