@@ -221,6 +221,8 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "GET /v1/di/failover/policy", Handler: http.HandlerFunc(fh.GetPolicy)},
 		{Pattern: "PUT /v1/di/failover/policy", Handler: http.HandlerFunc(fh.SavePolicy)},
 		{Pattern: "POST /v1/di/failover/handoff", Handler: http.HandlerFunc(fh.Handoff)},
+		{Pattern: "GET /v1/di/failover/waits/{session}", Handler: http.HandlerFunc(fh.GetWait)},
+		{Pattern: "DELETE /v1/di/failover/waits/{session}", Handler: http.HandlerFunc(fh.CancelWait)},
 		{Pattern: "GET /v1/di/checkpoints/{session}", Handler: http.HandlerFunc(fh.GetCheckpoint)},
 		{Pattern: "GET /v1/di/checkpoints/{session}/export", Handler: http.HandlerFunc(fh.ExportCheckpoint)},
 		{Pattern: "POST /v1/di/checkpoints/{session}/fork", Handler: http.HandlerFunc(fh.ForkCheckpoint)},

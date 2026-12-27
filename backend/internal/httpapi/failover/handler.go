@@ -30,7 +30,8 @@ func (h Handler) GetPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h Handler) SavePolicy(w http.ResponseWriter, r *http.Request) {
-	var body failover.RoutingPolicy
+	// A client that does not send the switch leaves it as it is.
+	body := failover.RoutingPolicy{ResumeAfterReset: h.Service.Policy().ResumeAfterReset}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, err)
 		return
