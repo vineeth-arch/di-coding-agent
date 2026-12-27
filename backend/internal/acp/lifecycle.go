@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -152,6 +153,7 @@ func (m *Manager) CloseContext(ctx context.Context) {
 	var children []subprocess.Process
 	for _, process := range processes {
 		if process.stderr != nil && process.stderr.pid > 0 {
+			children = append(children, subprocess.Recorded(m.processRecords(), process.stderr.pid)...)
 			children = append(children, subprocess.Tree(process.stderr.pid)...)
 		}
 	}
@@ -175,6 +177,22 @@ func (m *Manager) CloseContext(ctx context.Context) {
 		m.withACPTranscriptBarrier(job.eventView(), nil)
 		m.disconnectAgentWork(job)
 		m.transcriptBuffers.delete(job.ID)
+	}
+}
+
+func (m *Manager) processRecords() string {
+	return filepath.Join(m.cfg.Root, "agent-processes")
+}
+
+// SweepLeftoverAgents ends agent processes, and what they started, that a killed
+// backend left running. Call it before anything launches, while the storage
+// lock keeps every other backend off this root.
+func (m *Manager) SweepLeftoverAgents() {
+	if m.cfg.Root == "" {
+		return
+	}
+	if ended := subprocess.Sweep(m.processRecords()); ended > 0 {
+		m.log.Warn("ended processes left by the previous backend", "count", ended)
 	}
 }
 

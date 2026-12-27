@@ -195,6 +195,9 @@ func (m *Manager) openConn(ctx context.Context, name string, cfg AgentConfig, en
 		return nil, stderr, fmt.Errorf("prepare acp agent %q process: %w", name, err)
 	}
 	stderr.pid = cmd.Process.Pid
+	if m.cfg.Root != "" {
+		subprocess.Watch(m.processRecords(), stderr.pid, stderr.done)
+	}
 	conn := stdio.New(stdout, stdin)
 	go func() {
 		waitErr := cmd.Wait()

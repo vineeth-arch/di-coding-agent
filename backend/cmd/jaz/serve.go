@@ -612,6 +612,8 @@ func startServer(
 			return stopHTTPServer(ctx, srv)
 		},
 	})
+	// First: a leftover agent must not work beside the one that resumes its turn.
+	manager.SweepLeftoverAgents()
 	// Before turns resume or routes serve: close approvals a dead process left open.
 	if swept, err := manager.SweepOrphanPermissions(); err != nil {
 		logger.Error("orphaned permission sweep failed", "error", err)
