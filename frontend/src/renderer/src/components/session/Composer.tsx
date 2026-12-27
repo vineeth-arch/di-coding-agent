@@ -47,8 +47,9 @@ export function ComposerCard({
   goalEngaged = false,
   sendWhileStreaming = false,
   draftStorageKey,
-  draftStorage = 'session',
   clearTiming = 'resolved',
+  // 'never' marks a page that removes the sessionStorage draft itself.
+  draftStorage = clearTiming === 'never' ? 'session' : 'local',
   leftSlot,
   chat = false,
   fileRoot,
