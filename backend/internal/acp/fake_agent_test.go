@@ -231,6 +231,9 @@ func TestFakeACPAgentProcess(t *testing.T) {
 			if os.Getenv("JAZ_FAKE_ACP_RESUME") == "1" {
 				sessions["resume"] = map[string]any{}
 			}
+			if os.Getenv("JAZ_FAKE_ACP_FORK") == "1" {
+				sessions["fork"] = map[string]any{}
+			}
 			if os.Getenv("JAZ_FAKE_ACP_ADDITIONAL_DIRECTORIES") == "1" {
 				sessions["additionalDirectories"] = map[string]any{}
 			}
@@ -408,6 +411,9 @@ func TestFakeACPAgentProcess(t *testing.T) {
 			}
 			addFakePlanConfig(result)
 			sendResult(conn, msg, result)
+		case "session/fork":
+			appendLine(os.Getenv("JAZ_FAKE_ACP_FORK_LOG"), string(msg.Params))
+			sendResult(conn, msg, map[string]any{"sessionId": "forked-session"})
 		case "session/close":
 			sendResult(conn, msg, map[string]any{})
 		case "session/set_mode":

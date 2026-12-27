@@ -30,6 +30,7 @@ func (m *Manager) promptAnswered(job *jobState, id string) {
 }
 
 func (m *Manager) promptSent(job *jobState) {
+	defer m.refreshStatusLine(job)
 	job.mu.Lock()
 	defer job.mu.Unlock()
 	if turn := job.turn; turn != nil {

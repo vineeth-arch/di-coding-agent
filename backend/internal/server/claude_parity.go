@@ -105,7 +105,11 @@ func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session st
 	threadID := session.ID
 	if conversation {
 		if threadID, err = forker.ForkThread(r.Context(), session.ID, checkpoint.MessageID); err != nil {
-			writeError(w, http.StatusInternalServerError, err)
+			status := http.StatusInternalServerError
+			if errors.Is(err, acp.ErrForkUnsupported) {
+				status = http.StatusNotImplemented
+			}
+			writeError(w, status, err)
 			return
 		}
 	}

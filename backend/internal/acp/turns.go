@@ -278,6 +278,7 @@ func (m *Manager) finishTurn(done chan struct{}, job *jobState) {
 	if m.TurnFinished != nil {
 		m.TurnFinished(context.Background(), snapshot)
 	}
+	m.refreshStatusLine(job)
 	job.mu.Lock()
 	job.finishing = nil
 	if done != nil {

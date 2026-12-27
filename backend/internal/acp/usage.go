@@ -51,6 +51,9 @@ func (m *Manager) recordSessionUsage(sessionID string, accumulator *usageAccumul
 	if written {
 		m.refreshGoalUsage(sessionID)
 		m.publishSessionChanged(sessionID)
+		if job, err := m.job(sessionID); err == nil {
+			m.refreshStatusLine(job)
+		}
 	}
 }
 

@@ -105,6 +105,7 @@ type jobState struct {
 	turnMu                sync.Mutex
 	agentSession          sessionevents.AgentSession
 	publishedSession      sessionevents.AgentSession
+	statusLine            StatusLineRunner
 	suggestedPrompt       string
 	backgroundTasks       map[string]sessionevents.AgentTask
 	backgroundWork        bool

@@ -203,6 +203,7 @@ func (m *Manager) setSessionConfig(ctx context.Context, job *jobState, id, value
 	}
 	job.mu.Unlock()
 	m.publishAgentSession(job)
+	m.refreshStatusLine(job)
 	return nil
 }
 

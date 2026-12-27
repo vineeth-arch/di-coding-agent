@@ -98,6 +98,24 @@ func TestRewindBothRestoresNothingWhenForkFails(t *testing.T) {
 	}
 }
 
+type unsupportedForker struct{ ACPManager }
+
+func (unsupportedForker) ForkThread(context.Context, string, string) (string, error) {
+	return "", acp.ErrForkUnsupported
+}
+
+func TestRewindConversationMapsUnsupportedAgentTo501(t *testing.T) {
+	s, session, file, cp := rewindFixture(t)
+	s.ACP = unsupportedForker{}
+	res := rewind(s, session, `{"checkpoint_id":"`+cp.ID+`","restore":"both"}`)
+	if res.Code != http.StatusNotImplemented {
+		t.Fatalf("status = %d", res.Code)
+	}
+	if got, _ := os.ReadFile(file); string(got) != "two" {
+		t.Fatalf("files restored: %q", got)
+	}
+}
+
 func TestRewindRefusedWhileTurnRunning(t *testing.T) {
 	s, session, file, cp := rewindFixture(t)
 	session.Status = storage.StatusRunning
