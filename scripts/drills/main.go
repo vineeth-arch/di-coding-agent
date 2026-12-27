@@ -53,6 +53,7 @@ func main() {
 		{"migration-backup", migrationBackup},
 		{"port-taken", portTaken},
 		{"shutdown-draining", shutdownDraining},
+		{"shutdown-starting", shutdownStarting},
 	}
 	for _, name := range names {
 		known := false
@@ -447,6 +448,20 @@ func shutdownDraining(e *env) string {
 	return report(fmt.Sprintf("draining=%t state=%q", draining, b.cmd.ProcessState), draining && exited && clean(b))
 }
 
+// shutdownStarting stops the backend while an agent has not answered initialize.
+func shutdownStarting(e *env) string {
+	return report(shutdown(e, 5*time.Second, func(e *env) *backend {
+		e.configure("mute")
+		b := e.up()
+		b.api("POST", "/v1/threads", map[string]any{
+			"agent": "drill", "directory": e.path("work"), "title": "drill",
+			"initial_message": map[string]any{"text": first}, "client_message_id": "drill-one",
+		})
+		e.wait("the agent to start", 15*time.Second, func() bool { return len(e.pids("agent")) > 0 })
+		return b
+	}))
+}
+
 // userMessages counts the user messages in a thread's history carrying marker.
 func userMessages(b *backend, id, marker string) int {
 	var walk func(any) int
@@ -693,6 +708,9 @@ func agent(dir, mode string) {
 		}
 		switch msg.Method {
 		case "initialize":
+			if mode == "mute" {
+				continue
+			}
 			if mode == "stubborn" {
 				signal.Ignore(syscall.SIGTERM)
 			}
