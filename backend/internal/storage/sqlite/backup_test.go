@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
@@ -264,5 +265,49 @@ func TestOnlyNewestThreeBackupsAreKept(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Fatalf("backups = %v, want %v", got, want)
+	}
+}
+
+func TestUpgradeIsMarkedWhileItRuns(t *testing.T) {
+	root, _ := oldData(t)
+	addMigrations(t, "CREATE TABLE added_by_upgrade(x)")
+	marker := filepath.Join(root, "backups", "db", ".migrating")
+	interval, free := heartbeatInterval, freeSpace
+	t.Cleanup(func() { heartbeatInterval, freeSpace = interval, free })
+	heartbeatInterval = 10 * time.Millisecond
+	var first, later time.Time
+	freeSpace = func(dir string) (uint64, error) {
+		read := func() time.Time {
+			data, err := os.ReadFile(marker)
+			if err != nil {
+				t.Fatalf("no marker during the backup: %v", err)
+			}
+			at, err := time.Parse(time.RFC3339Nano, string(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return at
+		}
+		first = read()
+		time.Sleep(100 * time.Millisecond)
+		later = read()
+		return free(dir)
+	}
+	openNew(t, root)
+	if !later.After(first) {
+		t.Fatalf("marker not refreshed: %v then %v", first, later)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("marker left after upgrading: %v", err)
+	}
+	// And removed when the upgrade fails.
+	addMigrations(t, "CREATE TABLE added_by_upgrade(x)", "NOT SQL")
+	freeSpace = free
+	if store, err := New(root); err == nil {
+		store.Close()
+		t.Fatal("bad migration succeeded")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("marker left after a failed upgrade: %v", err)
 	}
 }

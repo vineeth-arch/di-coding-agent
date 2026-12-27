@@ -105,6 +105,7 @@ func openStore(root string) (_ *Store, err error) {
 	if err != nil {
 		return nil, err
 	}
+	defer pending.done()
 	for _, dir := range []string{store.SessionsDir(), store.WorkspacesDir()} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err

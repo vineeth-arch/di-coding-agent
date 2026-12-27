@@ -26,7 +26,8 @@ const (
 )
 
 var (
-	freeSpace = diskFree
+	freeSpace         = diskFree
+	heartbeatInterval = 5 * time.Second
 	// backupFiles is everything a backup may hold.
 	backupFiles = []string{"jaz.sqlite", "jazmem.sqlite", keyFile}
 	backupID    = regexp.MustCompile(`^\d{8}T\d{6}\.\d{6}Z$`)
@@ -49,6 +50,7 @@ type upgrade struct {
 	root string
 	id   string
 	from int64
+	stop func()
 }
 
 func backupsDir(root string) string {
@@ -69,11 +71,56 @@ func prepareUpgrade(root string) (*upgrade, error) {
 	if !hasData || from >= to {
 		return nil, nil
 	}
-	up := &upgrade{root: root, from: from, id: time.Now().UTC().Format(backupIDLayout)}
+	stop, err := markMigrating(root)
+	if err != nil {
+		return nil, err
+	}
+	up := &upgrade{root: root, from: from, id: time.Now().UTC().Format(backupIDLayout), stop: stop}
 	if err := writeBackup(root, up.id, from, to); err != nil {
+		stop()
 		return nil, fmt.Errorf("your data was not updated because it could not be backed up first: %w", err)
 	}
 	return up, nil
+}
+
+// markMigrating keeps a fresh timestamp in .migrating, so the desktop shell
+// can tell a long upgrade from a stuck server.
+func markMigrating(root string) (func(), error) {
+	if err := os.MkdirAll(backupsDir(root), 0o700); err != nil {
+		return nil, err
+	}
+	marker := filepath.Join(backupsDir(root), ".migrating")
+	beat := func() error {
+		return writeAtomic(marker, []byte(time.Now().UTC().Format(time.RFC3339Nano)))
+	}
+	if err := beat(); err != nil {
+		return nil, err
+	}
+	ticker := time.NewTicker(heartbeatInterval)
+	quit, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-ticker.C:
+				_ = beat()
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-stopped
+		_ = os.Remove(marker)
+	}, nil
+}
+
+func (u *upgrade) done() {
+	if u != nil {
+		u.stop()
+	}
 }
 
 // failed keeps every backup of an earlier version: a later step can fail after
