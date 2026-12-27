@@ -104,7 +104,7 @@ test('archiving offers Undo, which restores the thread and so its child threads'
 
   const toast = render(() => toasts[0])
   expect(toast.html).toContain('Archived')
-  [toasts[0].props.children].flat().find((e) => e?.props?.children === 'Undo').props.onClick()
+  ;[toasts[0].props.children].flat().find((e) => e?.props?.children === 'Undo').props.onClick()
   await settled()
   // The store archives and restores a thread's whole subtree from its root.
   expect(archived).toEqual([['thread', true], ['thread', false]])
