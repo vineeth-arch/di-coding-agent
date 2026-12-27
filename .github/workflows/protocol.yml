@@ -96,4 +96,5 @@ jobs:
       - name: Build and launch-check the app
         env:
           CI: '' # a check build, so it needs no release credentials
+          CSC_FOR_PULL_REQUEST: 'true' # ad-hoc signing only; the job holds no certificate or secret
         run: ./scripts/build-macos.sh --no-bump
