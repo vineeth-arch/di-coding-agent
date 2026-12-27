@@ -258,4 +258,7 @@ test('groups by mark, most urgent first with Done last, and the Not done filter 
 
   const notDone = sidebarSessionSections(sessions, { groupBy: 'none', show: 'unfinished' })
   expect(notDone.ungrouped.map((item) => item.session.id).sort()).toEqual(['b', 'c', 'd', 'e'])
+
+  const doneOnly = sidebarSessionSections(sessions, { groupBy: 'none', show: 'done' })
+  expect(doneOnly.ungrouped.map((item) => item.session.id)).toEqual(['a'])
 })

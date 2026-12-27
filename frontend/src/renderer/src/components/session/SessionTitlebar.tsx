@@ -1,7 +1,7 @@
 import { type ReactNode, useMemo, useRef, useState } from 'react'
-import { Network, PanelsTopLeft } from 'lucide-react'
+import { Circle, Network, PanelsTopLeft } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
-import { Popover } from '@/components/ui/Popover'
+import { MenuRow, Popover } from '@/components/ui/Popover'
 import { SidePanelControl } from '@/components/session/SidePanelControl'
 import type { useSidePanelState } from '@/components/session/SidePanelState'
 import { SidePanelTabs } from '@/components/session/SidePanelTabs'
@@ -10,6 +10,7 @@ import { TokenStats } from '@/components/session/TokenStats'
 import { CloudThreadControls } from '@/components/session/CloudThreadControls'
 import { ThreadShareButton } from '@/components/share/ThreadShareButton'
 import { ThreadModelPicker } from '@/components/session/ThreadModelPicker'
+import { canMark, MarkBadge, markLabel, SESSION_MARKS, useSessionMark, useSetSessionMark } from '@/components/sidebar/sessionMarks'
 import { SupervisedLabel } from '@/components/session/ToolPermissionCard'
 import type { ChatMessage, PluginView, Session, SessionEvent } from '@/lib/api/types'
 import { useTitlebarActions, useTitlebarSlot } from '@/lib/titlebar'
@@ -45,6 +46,7 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
   const slot = useMemo(() => header ? header({ open: open && mode === 'overview', onToggle: () => toggleMode('overview') }) : <>
     <ThreadModelPicker key={session.id} session={session} running={Boolean(running)} />
     <TokenStats session={session} />
+    {canMark(session) ? <ThreadMarkPill session={session} /> : null}
     <CloudThreadControls session={session} onOpenDiff={openDiff} onOpenOverview={openOverview} />
   </>, [header, open, mode, toggleMode, openDiff, openOverview, session, running])
   useTitlebarSlot(slot)
@@ -87,4 +89,67 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
   }, [session, openFile, openDiff, pluginViews, swarmAvailable, viewsOpen, openView, open, mode, isMobile, tabs, activeId, sideChatAvailable, overviewLabel, selectTab, reorderTabs, closeTab, addTab, duplicateTab, toggleMode])
   useTitlebarActions(actions)
   return null
+}
+
+function ThreadMarkPill({ session }: { session: Session }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const mark = useSessionMark(session)
+  const setMark = useSetSessionMark()
+  const label = mark ? markLabel(mark) : 'Not done'
+  return (
+    <Popover
+      open={menuOpen}
+      onClose={() => setMenuOpen(false)}
+      placement="below"
+      align="start"
+      trigger={
+        <button
+          type="button"
+          title={mark ? `${label} (click to change)` : 'Not done — click to mark as done (Shift+click for menu)'}
+          aria-label={`Thread status: ${label}`}
+          onClick={(e) => {
+            if (!mark && !e.shiftKey) {
+              setMark(session.id, 'done')
+              return
+            }
+            setMenuOpen((v) => !v)
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setMenuOpen(true)
+          }}
+          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-2 text-[11px] font-medium text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          {mark ? <MarkBadge mark={mark} /> : <Circle size={12} strokeWidth={1.75} className="text-ink-3" />}
+          <span>{label}</span>
+        </button>
+      }
+    >
+      <div role="menu" className="min-w-[156px] p-1">
+        {SESSION_MARKS.map((m) => (
+          <MenuRow
+            key={m.id}
+            selected={mark === m.id}
+            onClick={() => {
+              setMenuOpen(false)
+              setMark(session.id, mark === m.id ? null : m.id)
+            }}
+          >
+            <MarkBadge mark={m.id} />
+            <span className="flex-1">{m.label}</span>
+          </MenuRow>
+        ))}
+        {mark ? (
+          <MenuRow
+            onClick={() => {
+              setMenuOpen(false)
+              setMark(session.id, null)
+            }}
+          >
+            Clear status
+          </MenuRow>
+        ) : null}
+      </div>
+    </Popover>
+  )
 }

@@ -177,7 +177,7 @@ export function lowestLeft(p?: ProviderQuota): number | undefined {
   return lefts.length ? Math.round(Math.min(...lefts)) : undefined
 }
 
-// Backend alert levels (thresholds editable in Studio), mildest first.
+// Backend alert levels (thresholds editable in Settings > Usage), mildest first.
 const LEVELS = ['ok', 'notice', 'checkpoint', 'handoff', 'exhausted'] as const
 const LEVEL_TEXT: Record<string, string> = {
   notice: 'is getting low',

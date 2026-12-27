@@ -10,7 +10,6 @@ import {
 } from '@/lib/dom/escapeLayers'
 import { useIsMobile } from '@/lib/hooks/useIsMobile'
 import { ACPAgentsSettings } from './ACPAgentsSettings'
-import { AgentProvidersSettings } from './AgentProvidersSettings'
 import { AppearanceSettings } from './AppearanceSettings'
 import { ArchivedThreadsSettings } from './ArchivedThreadsSettings'
 import { CloudACPSettings } from './CloudACPSettings'
@@ -23,17 +22,13 @@ import { BrowserSettings } from './BrowserSettings'
 import { CloudSettings } from './CloudSettings'
 import { GeneralSettings } from './GeneralSettings'
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings'
-import { MCPSettings } from './MCPSettings'
-import { PluginsSettings } from './PluginsSettings'
 import { MemorySettings } from './MemorySettings'
+import { ProvidersPage } from './ProvidersPage'
+import { ToolsPage } from './ToolsPage'
+import { UsagePage } from './UsagePage'
 import { PersonalizationSettings } from './PersonalizationSettings'
 import { SettingsNav } from './SettingsNav'
-import {
-  type SettingsSection,
-  useExperimentalFeaturesEnabled,
-  visibleSettingsSections,
-} from './sections'
-import { UsageSettings } from './UsageSettings'
+import { type SettingsSection, visibleSettingsSections } from './sections'
 import { VaultSettings } from './VaultSettings'
 import { VoiceSettings } from '@/components/settings/VoiceSettings'
 
@@ -59,7 +54,6 @@ export function SettingsOverlay({
   const hasCloud = useHasCloud()
   const cloudOnly = useIsCloudOnly()
   const cloudAdmin = useIsCloudAdmin()
-  const [experimentalEnabled] = useExperimentalFeaturesEnabled()
   const escapeLayerID = useRef<string | null>(null)
   if (!escapeLayerID.current) escapeLayerID.current = createEscapeLayerID('settings')
   // Phone: the nav is a full-screen drawer over the content rather than a fixed
@@ -99,7 +93,7 @@ export function SettingsOverlay({
     else menuButton.current?.focus()
   }, [open, isMobile, navOpen])
 
-  const visibleSections = visibleSettingsSections(experimentalEnabled, hasCloud, !cloudOnly, cloudAdmin)
+  const visibleSections = visibleSettingsSections(hasCloud, !cloudOnly, cloudAdmin)
   const current = visibleSections.find((item) => item.id === section) ?? visibleSections[0]
 
   useEffect(() => {
@@ -204,12 +198,14 @@ function SectionContent({
       return <AppearanceSettings />
     case 'keyboard':
       return <KeyboardShortcutsSettings />
-    case 'mcp':
-      return <MCPSettings />
+    case 'tools':
     case 'plugins':
-      return <PluginsSettings selectedPlugin={selectedPlugin} onSelectPlugin={onSelectPlugin} />
+    case 'mcp':
+    case 'registry':
+    case 'discover':
+      return <ToolsPage section={section} onNavigate={onNavigate} selectedPlugin={selectedPlugin} onSelectPlugin={onSelectPlugin} />
     case 'providers':
-      return <AgentProvidersSettings />
+      return <ProvidersPage onOpenAgents={() => onNavigate('agents')} />
     case 'agents':
       return hasCloud ? <CloudACPSettings /> : <ACPAgentsSettings onOpenProviders={() => onNavigate('providers')} />
     case 'archived':
@@ -231,6 +227,6 @@ function SectionContent({
     case 'browser':
       return <BrowserSettings />
     case 'usage':
-      return <UsageSettings />
+      return <UsagePage />
   }
 }

@@ -35,6 +35,7 @@ const SHOW_LABEL: Record<SidebarShowFilter, string> = {
   all: 'All',
   active: 'Active',
   unread: 'Unread',
+  done: 'Done',
   unfinished: 'Not done',
 }
 
@@ -98,7 +99,7 @@ const SUBMENU_PANEL_CLASS =
 
 const PRIMARY_GROUP_OPTIONS: SidebarGroupBy[] = ['date', 'status', 'mark', 'project']
 const SORT_OPTIONS: SidebarSortBy[] = ['updated', 'created']
-const SHOW_OPTIONS: SidebarShowFilter[] = ['all', 'active', 'unread', 'unfinished']
+const SHOW_OPTIONS: SidebarShowFilter[] = ['all', 'active', 'unread', 'done', 'unfinished']
 
 function SubmenuRow({
   label,

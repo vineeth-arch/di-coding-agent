@@ -6,10 +6,12 @@ import {
   Boxes,
   Brain,
   ChartNoAxesColumn,
+  Compass,
   Globe,
   Keyboard,
   Laptop,
   Layers,
+  Library,
   Lock,
   type LucideIcon,
   MonitorSmartphone,
@@ -19,6 +21,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Wrench,
 } from 'lucide-react'
 import { useSyncExternalStore } from 'react'
 
@@ -36,8 +39,11 @@ export type SettingsSection =
   | 'admin'
   | 'usage'
   | 'keyboard'
+  | 'tools'
   | 'mcp'
   | 'plugins'
+  | 'registry'
+  | 'discover'
   | 'providers'
   | 'agents'
   | 'voice'
@@ -52,7 +58,8 @@ export type SettingsNavItem = {
   group: SettingsGroup
   fullHeight?: boolean
   wide?: boolean
-  experimental?: boolean
+  // A tab of another page: reachable by link and search, but not listed in the menu.
+  parent?: SettingsSection
   requiresCloud?: boolean
   requiresCloudAdmin?: boolean
   requiresLocal?: boolean
@@ -66,8 +73,11 @@ export const SETTINGS_SECTIONS: SettingsNavItem[] = [
   { id: 'memory', label: 'Memory', icon: Brain, group: 'workspace', requiresLocalOrCloud: true },
   { id: 'vault', label: 'Vault', icon: Lock, group: 'workspace', requiresLocalOrCloud: true },
   { id: 'agents', label: 'Agents (ACP)', icon: Bot, group: 'workspace', requiresLocalOrCloud: true },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle, group: 'workspace', wide: true },
-  { id: 'mcp', label: 'MCP servers', icon: Plug, group: 'workspace' },
+  { id: 'tools', label: 'Tools', icon: Wrench, group: 'workspace', wide: true },
+  { id: 'plugins', label: 'Plugins', icon: Puzzle, group: 'workspace', wide: true, parent: 'tools' },
+  { id: 'mcp', label: 'MCP servers', icon: Plug, group: 'workspace', wide: true, parent: 'tools' },
+  { id: 'registry', label: 'Skills registry', icon: Library, group: 'workspace', wide: true, parent: 'tools' },
+  { id: 'discover', label: 'Discover MCP servers', icon: Compass, group: 'workspace', wide: true, parent: 'tools' },
   { id: 'machines', label: 'Connected Machines', icon: Laptop, group: 'workspace', requiresCloud: true },
   { id: 'usage', label: 'Usage', icon: ChartNoAxesColumn, group: 'workspace' },
   { id: 'archived', label: 'Archived threads', icon: ArchiveRestore, group: 'workspace' },
@@ -76,7 +86,7 @@ export const SETTINGS_SECTIONS: SettingsNavItem[] = [
   { id: 'notifications', label: 'Notifications', icon: Bell, group: 'app' },
   { id: 'keyboard', label: 'Keyboard shortcuts', icon: Keyboard, group: 'app' },
   { id: 'voice', label: 'Voice', icon: AudioLines, group: 'app', requiresLocalOrCloud: true },
-  { id: 'providers', label: 'Model Providers', icon: Boxes, group: 'app', requiresLocal: true },
+  { id: 'providers', label: 'Model Providers', icon: Boxes, group: 'app' },
   { id: 'browser', label: 'Browser', icon: Globe, group: 'app', requiresLocal: true },
   { id: 'computer', label: 'Computer Use', icon: MonitorSmartphone, group: 'app', requiresLocal: true },
 ]
@@ -93,21 +103,16 @@ export function settingsReference(text: string) {
   }
 }
 
-const EXPERIMENTAL_FEATURES_ENABLED_KEY = 'jaz.experimentalFeatures.enabled'
-const EXPERIMENTAL_FEATURES_EVENT = 'jaz:experimental-features'
-const DEFAULT_EXPERIMENTAL_FEATURES_ENABLED = true
+// The stored key predates the name: the earlier switch defaulted on and only
+// stored "false", so anything but "true" means off.
+const ADVANCED_PAGES_KEY = 'jaz.experimentalFeatures.enabled'
+const ADVANCED_PAGES_EVENT = 'jaz:advanced-pages'
 
-export function useExperimentalFeaturesEnabled(): [boolean, (enabled: boolean) => void] {
-  const enabled = useSyncExternalStore(
-    subscribe,
-    experimentalFeaturesEnabled,
-    () => DEFAULT_EXPERIMENTAL_FEATURES_ENABLED,
-  )
-  return [enabled, setExperimentalFeaturesEnabled]
+export function useShowAdvancedPages(): [boolean, (show: boolean) => void] {
+  return [useSyncExternalStore(subscribe, showAdvancedPages, () => false), setShowAdvancedPages]
 }
 
 export function visibleSettingsSections(
-  experimentalEnabled: boolean,
   hasCloud = false,
   localBackend = true,
   cloudAdmin = false,
@@ -117,42 +122,33 @@ export function visibleSettingsSections(
     if (item.requiresCloudAdmin && !cloudAdmin) return false
     if (item.requiresLocal && !localBackend) return false
     if (item.requiresLocalOrCloud && !localBackend && !hasCloud) return false
-    if (!import.meta.env?.DEV && !experimentalEnabled && item.experimental) return false
     return true
   })
 }
 
-function experimentalFeaturesEnabled(): boolean {
-  if (typeof window === 'undefined') return DEFAULT_EXPERIMENTAL_FEATURES_ENABLED
+export function showAdvancedPages(): boolean {
   try {
-    const stored = window.localStorage.getItem(EXPERIMENTAL_FEATURES_ENABLED_KEY)
-    if (stored === null) return DEFAULT_EXPERIMENTAL_FEATURES_ENABLED
-    return stored === 'true'
+    return window.localStorage.getItem(ADVANCED_PAGES_KEY) === 'true'
   } catch {
-    return DEFAULT_EXPERIMENTAL_FEATURES_ENABLED
+    return false
   }
 }
 
-function setExperimentalFeaturesEnabled(enabled: boolean) {
-  if (typeof window === 'undefined') return
+export function setShowAdvancedPages(show: boolean) {
   try {
-    if (enabled === DEFAULT_EXPERIMENTAL_FEATURES_ENABLED) {
-      window.localStorage.removeItem(EXPERIMENTAL_FEATURES_ENABLED_KEY)
-    } else {
-      window.localStorage.setItem(EXPERIMENTAL_FEATURES_ENABLED_KEY, String(enabled))
-    }
+    window.localStorage.setItem(ADVANCED_PAGES_KEY, String(show))
   } catch {
     return
   }
-  window.dispatchEvent(new Event(EXPERIMENTAL_FEATURES_EVENT))
+  window.dispatchEvent(new Event(ADVANCED_PAGES_EVENT))
 }
 
 function subscribe(callback: () => void): () => void {
   const listener = () => callback()
-  window.addEventListener(EXPERIMENTAL_FEATURES_EVENT, listener)
+  window.addEventListener(ADVANCED_PAGES_EVENT, listener)
   window.addEventListener('storage', listener)
   return () => {
-    window.removeEventListener(EXPERIMENTAL_FEATURES_EVENT, listener)
+    window.removeEventListener(ADVANCED_PAGES_EVENT, listener)
     window.removeEventListener('storage', listener)
   }
 }
