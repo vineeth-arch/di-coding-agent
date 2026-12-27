@@ -1,7 +1,11 @@
 import type { CloudGitRepoSpec } from '@/lib/api/cloudThreadRepos'
 import { createFileRoute, useLocation, useNavigate } from '@tanstack/react-router'
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Columns2 } from 'lucide-react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ThreadRepoPicker } from '@/components/cloud/GitHubRepoPicker'
+import { choiceOf, ComparePicker, type Pick } from '@/components/compare/ComparePicker'
+import { duplicatePairs } from '@/components/compare/model'
+import { startComparison } from '@/components/compare/start'
 import { EnvironmentUserSecretsDialog } from '@/components/environments/EnvironmentUserSecrets'
 import { useThreadEnvironment } from '@/components/environments/useThreadEnvironment'
 import { ExecutionLocationPicker, type ExecutionLocation } from '@/components/home/ExecutionLocationPicker'
@@ -20,6 +24,7 @@ import { hasSecret } from '@/components/session/secrets'
 import { appendToDraft, discardDraft, useComposerDraft } from '@/components/session/useComposerDraft'
 import { AgentModelControls, useNewThreadControls, useNewThreadVoice } from '@/components/session/useNewThreadControls'
 import { FastModeOption, PureModeOption, SupervisedOption } from '@/components/session/NativeModelOptions'
+import { SwitchRow } from '@/components/ui/Switch'
 import { useToast } from '@/components/ui/toast'
 import { missingEnvironmentSecrets, type EnvironmentUserSecret } from '@/lib/api/cloudEnvironments'
 import { useCloudMachinesQuery } from '@/lib/hooks/useCloudCatalogQueries'
@@ -130,6 +135,14 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
     setSpaceId(search.space ?? '')
   }, [search.space])
 
+  // Comparing needs a local Git folder, since each model gets its own worktree.
+  const canCompare = !cloud.active && !targetIsCloud && !canvas && Boolean(worktreeControl)
+  const [compare, setCompare] = useState(false)
+  const [compareCount, setCompareCount] = useState(2)
+  const comparing = compare && canCompare
+  const picks = useRef<Pick[]>([])
+  const onPick = useCallback((index: number, pick: Pick) => { picks.current[index] = pick }, [])
+
   const canStart = !access || Boolean(access.execution)
   const { environment, choices: environmentChoices, modal: environmentsModal } = useThreadEnvironment(
     cloud.active && !isViewer && cloud.capabilities.cloud_environments === true,
@@ -138,6 +151,45 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
   )
 
   const openingAttempt = useMemo(() => storedOpeningAttempt(draftKey), [draftKey])
+  const discardSentDraft = () => {
+    discardDraft(draftKey, 'local')
+    void deleteAttachmentDraft(draftKey, 'local')
+  }
+  const startComparing = async (text: string, options: SendMessageOptions) => {
+    const chosen = picks.current.slice(0, compareCount)
+    if (chosen.length < compareCount || chosen.some((pick) => !pick.ready)) {
+      toast('A chosen model is not ready yet. Try again in a moment.', 'danger')
+      return
+    }
+    const choices = chosen.map((pick) => choiceOf(pick.config))
+    if (duplicatePairs(choices)) {
+      toast('Choose a different model for each.', 'danger')
+      return
+    }
+    setCreating(true)
+    try {
+      const { id, started } = await startComparison({
+        draftKey,
+        directory: path,
+        choices,
+        submission: {
+          inputs: chosen.map((pick) => ({ ...pick.config, worktree: true, space_id: spaceId })),
+          text,
+          options,
+          files: options.files?.length ?? 0,
+        },
+      })
+      // The message stays in the box until a model has it.
+      void started.then((any) => {
+        if (any) discardSentDraft()
+        invalidateSessionLists(queryClient)
+      })
+      await navigate({ to: '/compare/$compareId', params: { compareId: id } })
+    } catch (error) {
+      toast(`Couldn't compare: ${(error as Error).message}`, 'danger')
+      setCreating(false)
+    }
+  }
   const handleStart = async (text?: string, options: SendMessageOptions = {}, fromApp = false) => {
     if (isViewer) {
       toast('Viewers have read-only access in this workspace.', 'danger')
@@ -158,6 +210,10 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
     }
     if (!canStart) {
       toast('Check the project workspace before starting a chat.', 'danger')
+      return
+    }
+    if (comparing && text !== undefined && !fromApp) {
+      await startComparing(text, options)
       return
     }
     if (controls.reasoningBlocked) {
@@ -199,10 +255,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         (initialSessionPrompt) => {
           const sessionId = initialSessionPrompt.sessionId
           // A prompt from outside is only in the box if the box was empty.
-          if (!fromApp || currentDraft().text === text) {
-            discardDraft(draftKey, 'local')
-            void deleteAttachmentDraft(draftKey, 'local')
-          }
+          if (!fromApp || currentDraft().text === text) discardSentDraft()
           invalidateSessionLists(queryClient, { session: sessionId })
           void navigate({
             to: '/sessions/$sessionId',
@@ -310,7 +363,18 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         </>
       ) : (
         <>
-          {worktreeControl}
+          {comparing ? null : worktreeControl}
+          {canCompare ? (
+            <SwitchRow
+              inline
+              icon={<Columns2 size={13} className="shrink-0" />}
+              label="Compare models"
+              title="Send the same message to 2 or 3 models, each in its own worktree"
+              checked={compare}
+              disabled={creating || isViewer}
+              onChange={setCompare}
+            />
+          ) : null}
           <span className="flex-1" />
           {!cloud.active && <ThreadModeSwitch canvas={canvas} onChange={setCanvas} disabled={creating} />}
         </>
@@ -322,7 +386,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
     <>
       {isMobile ? (
         <NewThreadOptions title={optionsTitle} subtitle={optionsSubtitle || undefined}>
-          {agentControls}
+          {comparing ? null : agentControls}
           {setupControls}
         </NewThreadOptions>
       ) : null}
@@ -335,12 +399,13 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         disabled={isViewer || !runtimeAvailable || !canStart}
         placeholder={isViewer ? 'Viewers cannot start new chats' : undefined}
         notice={access?.notice}
-        goalAvailable={!cloud.active && acpAgentSupportsGoal(runtime)}
-        leftSlot={isMobile ? null : agentControls}
+        goalAvailable={!cloud.active && !comparing && acpAgentSupportsGoal(runtime)}
+        leftSlot={isMobile || comparing ? null : agentControls}
         shelf={isMobile ? null : setupControls}
-        banner={controls.isCloudTarget ? <CloudSpendBanner capError={spendCapError} onClearError={() => setSpendCapError(null)} /> : null}
+        banner={controls.isCloudTarget ? <CloudSpendBanner capError={spendCapError} onClearError={() => setSpendCapError(null)} />
+          : comparing ? <ComparePicker count={compareCount} onCount={setCompareCount} disabled={creating || isViewer} onPick={onPick} /> : null}
         canvas={!cloud.active && canvas}
-        optionsSlot={controls.fastMode || pureAvailable ? <>
+        optionsSlot={!comparing && (controls.fastMode || pureAvailable) ? <>
           {controls.fastMode ? <FastModeOption {...controls.fastMode} disabled={creating || isViewer} /> : null}
           {pureAvailable ? <PureModeOption checked={pureMode} onChange={setPureMode} disabled={creating || isViewer} /> : null}
           {pureAvailable ? <SupervisedOption checked={supervised} onChange={setSupervised} disabled={creating || isViewer} /> : null}
@@ -351,7 +416,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         // them.
         fileRoot={cloud.active && !executionDirectory ? undefined : executionDirectory}
         onSend={(text, options) => handleStart(text, options)}
-        onVoice={!isViewer && voiceAvailable ? () => void handleStart() : undefined}
+        onVoice={!isViewer && !comparing && voiceAvailable ? () => void handleStart() : undefined}
       />
     </>
   )
