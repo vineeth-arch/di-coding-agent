@@ -10,6 +10,7 @@ const bundle = await build({
   entrypoints: [fileURLToPath(new URL('./BackendBanner.tsx', import.meta.url))],
   target: 'browser',
   format: 'cjs',
+  tsconfig: fileURLToPath(new URL('../../../../../tsconfig.json', import.meta.url)),
   external: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'lucide-react', 'motion/react'],
   define: { 'import.meta.env': '{}' },
 })
