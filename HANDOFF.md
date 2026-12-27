@@ -11,10 +11,11 @@ Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge
 | 1C failover and paid API | `rel/1c` | Merged |
 | 1D interface recovery | `rel/1d` | Merged |
 | 1B backend survival | `rel/1b` | Being built, not reviewed |
-| 1E data safety | `rel/1e` | Being built, not reviewed |
+| 1E data safety | `rel/1e` | Merged |
 
-- Next: review and merge 1E, then 1B; run the full suites; `scripts/drills/run.sh` must pass three times in a row; then Wave 2 contracts.
-- Drills that fail until 1B and 1E land: sigterm-at-healthy, shutdown-busy-detached, reopen-slow-quit, crash-loop-after-output, newer-db, migration-backup, port-taken.
+- Next: review and merge 1B; run the full suites; `scripts/drills/run.sh` must pass three times in a row; then Wave 2 contracts.
+- Drills that fail until 1B lands: sigterm-at-healthy, shutdown-busy-detached, crash-loop-after-output, port-taken.
+- Data: backups are in `<data root>/backups/db/<id>`; `latest.json` there names the one a failed update rolls back to. `jaz backup list` and `jaz backup restore <id>` run from the app's bundled backend with the app closed. `before-restore-*` folders are never pruned. A key file set through `JAZ_SECRET_KEY_FILE` outside the data folder is not backed up.
 - Behaviour change to announce: API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Studio > Providers. An OpenCode provider the app does not know counts as paid. OpenCode without a provider is an error and never falls back to OpenRouter.
 - Known limits: the failover setting "preferred order" has no editor; a network failure ends the turn without switching provider, and there is no automatic retry yet; Claude's own `settings.json` (`env`, `apiKeyHelper`) is not checked for paid logins.
 - Tests use a temporary `DICODING_HOME` (`frontend/bunfig.toml` preload). Never run them against the installed app's data.
