@@ -386,6 +386,8 @@ func startServer(
 		Providers:             providerSource,
 		AgentCatalog:          catalog,
 		AuthKey:               authKey,
+		InstanceID:            os.Getenv("JAZ_INSTANCE_ID"),
+		Version:               version,
 		ServerConfig:          serverConfig,
 		Instructions:          inst,
 		Prompts:               prompts,

@@ -103,6 +103,7 @@ type Manager struct {
 	// decisionLister feeds project decisions to model-switch handovers; guarded by mu.
 	decisionLister DecisionLister
 	privacy        *privacy.Service
+	launchPolicy   LaunchPolicy
 
 	mu             sync.RWMutex
 	budgetMu       sync.Mutex

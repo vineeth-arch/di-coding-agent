@@ -1,3 +1,4 @@
+import type { BackendStatus } from '../shared/backendStatus'
 import type { ClaudeVoiceAPI } from '@shared/claudeVoice'
 
 export {}
@@ -52,6 +53,9 @@ declare global {
       setNativeTheme: (source: 'light' | 'dark' | 'system') => void
       setWindowButtonsVisible: (visible: boolean) => void
       startLocalBackend: () => Promise<{ ok: boolean; url?: string; key?: string; error?: string }>
+      getBackendStatus?: () => Promise<BackendStatus>
+      onBackendStatus?: (handler: (status: BackendStatus) => void) => () => void
+      openLogs?: () => Promise<void>
       beginOidcSignIn?: () => Promise<{ redirectUri?: string } | void>
       onOidcCallback?: (handler: (url: string) => void) => () => void
       pickDirectory?: (defaultPath?: string) => Promise<string | null>

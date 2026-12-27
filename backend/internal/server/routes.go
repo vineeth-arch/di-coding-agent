@@ -123,6 +123,9 @@ func (s *Server) withWorkspaceRequests(handler http.Handler) http.Handler {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, healthResponse{
 		OK:           true,
+		InstanceID:   s.InstanceID,
+		Version:      s.Version,
+		Draining:     s.draining.Load(),
 		AuthRequired: s.AuthKey != "",
 		Capabilities: healthCapabilities{
 			SessionFileRead: true,
@@ -149,7 +152,11 @@ func (s *Server) handleServerDiscovery(w http.ResponseWriter, r *http.Request) {
 }
 
 type healthResponse struct {
-	OK           bool               `json:"ok"`
+	OK bool `json:"ok"`
+	// InstanceID lets the launcher recognise the process it started.
+	InstanceID   string             `json:"instance_id,omitempty"`
+	Version      string             `json:"version,omitempty"`
+	Draining     bool               `json:"draining,omitempty"`
 	AuthRequired bool               `json:"auth_required"`
 	Capabilities healthCapabilities `json:"capabilities"`
 }
