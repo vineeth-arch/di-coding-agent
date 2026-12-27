@@ -109,6 +109,20 @@ afterEach(async () => {
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
+// Must stay first: the login shell is read once per launch.
+test('reading the login shell does not freeze the app and happens once', async () => {
+  let ticks = 0
+  const interval = setInterval(() => ticks++, 50)
+  const started = backend.startLocalBackend()
+  await Bun.sleep(800)
+  clearInterval(interval)
+  expect(ticks).toBeGreaterThan(8)
+  expect((await started).ok).toBe(true)
+  await backend.terminateLocalBackend({ timeoutMs: 2_000 }, 'test')
+  expect((await backend.startLocalBackend()).ok).toBe(true)
+  expect(readFileSync(join(dir, 'shellRuns'), 'utf8').trim().split('\n')).toHaveLength(1)
+})
+
 test('a crashed backend restarts after 0.5, 2 and 5 s, then reports why it gave up', async () => {
   expect((await backend.startLocalBackend()).ok).toBe(true)
   const delays = []

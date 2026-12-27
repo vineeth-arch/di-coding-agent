@@ -1,8 +1,9 @@
-import { execFileSync, type ChildProcess, spawn } from 'node:child_process'
+import { execFile, execFileSync, type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { app, powerMonitor } from 'electron'
 import { createBackendEventStream } from '@main/notificationStream'
 import { setPowerActivity } from '@main/powerActivity'
@@ -211,17 +212,17 @@ function formatLogValue(value: LogValue): string {
   return String(value)
 }
 
-function localBackendEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env }
+let loginEnv: Promise<NodeJS.ProcessEnv> | null = null
+
+// An interactive login shell can take seconds, so it is read without blocking and once per launch.
+async function readLoginEnv(): Promise<NodeJS.ProcessEnv> {
+  const env: NodeJS.ProcessEnv = {}
   if (process.platform !== 'darwin') return env
-  const shell = env['SHELL']?.trim() || '/bin/zsh'
+  const shell = process.env['SHELL']?.trim() || '/bin/zsh'
   try {
-    const out = execFileSync(shell, ['-l', '-i', '-c', loginShellEnvCommand()], {
-      encoding: 'utf8',
-      timeout: 3_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    for (const entry of out.split(/\r?\n/)) {
+    const run = promisify(execFile)(shell, ['-l', '-i', '-c', loginShellEnvCommand()], { encoding: 'utf8', timeout: 3_000 })
+    run.child.stdin?.end()
+    for (const entry of (await run).stdout.split(/\r?\n/)) {
       if (!entry.startsWith('__JAZ_ENV__')) continue
       const index = entry.indexOf('=')
       if (index <= '__JAZ_ENV__'.length) continue
@@ -472,7 +473,7 @@ function backendSpawnSpec(): BackendSpawnSpec {
   return { command, args, cwd, packaged: app.isPackaged }
 }
 
-function spawnBackend(): ChildProcess {
+function spawnBackend(shellEnv: NodeJS.ProcessEnv): ChildProcess {
   const spec = backendSpawnSpec()
   backendLog('spawn start', {
     command: spec.command,
@@ -483,7 +484,7 @@ function spawnBackend(): ChildProcess {
   return spawn(spec.command, spec.args, {
     cwd: spec.cwd,
     detached: true,
-    env: { ...localBackendEnv(), JAZ_INSTANCE_ID: instanceID },
+    env: { ...process.env, ...shellEnv, JAZ_INSTANCE_ID: instanceID },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 }
@@ -616,8 +617,9 @@ async function runStart(started: number): Promise<LocalBackendResult> {
       backendLog('port taken', { error })
       return { ok: false, error }
     }
-    if (started !== generation) return { ok: false, error: 'backend stopped' }
     if (status.state !== 'restarting') setStatus({ state: 'starting' })
+    const shellEnv = await (loginEnv ??= readLoginEnv())
+    if (started !== generation) return { ok: false, error: 'backend stopped' }
     exitError = null
     hungReason = null
     outputTail = ''
@@ -626,7 +628,7 @@ async function runStart(started: number): Promise<LocalBackendResult> {
     startupRoot = ''
     let proc: ChildProcess
     try {
-      proc = spawnBackend()
+      proc = spawnBackend(shellEnv)
     } catch (err) {
       backendLog('spawn failed', { error: err instanceof Error ? err.message : String(err) })
       recordFailure(redact(err instanceof Error ? err.message : String(err)))
