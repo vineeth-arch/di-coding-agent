@@ -24,6 +24,7 @@ const (
 )
 
 var (
+	checkpointGitTimeout  = 60 * time.Second
 	errCheckpointTooLarge = errors.New("working tree over 200 MB; checkpoint skipped")
 	threadIDPattern       = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	threadLocks           sync.Map // thread id -> *sync.Mutex
@@ -129,7 +130,10 @@ func shadowGit(ctx context.Context, gitDir, cwd string, args ...string) (string,
 		"--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "core.attributesFile=/dev/null",
 		"-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "core.quotepath=off",
 		"-c", "user.name=Jaz", "-c", "user.email=jaz@localhost"}, args...)
+	ctx, cancel := context.WithTimeout(ctx, checkpointGitTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.WaitDelay = time.Second
 	cmd.Dir = cwd
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "GIT_") {
@@ -148,6 +152,16 @@ func shadowGit(ctx context.Context, gitDir, cwd string, args ...string) (string,
 // snapshotTree commits the current work tree to the shadow repo; the caller
 // holds the thread lock.
 func snapshotTree(ctx context.Context, gitDir, cwd string) (string, error) {
+	// A git that was killed leaves its locks behind. Only this process writes
+	// the shadow repo and the thread lock is held, so they are always stale.
+	for _, pattern := range []string{"index.lock", "HEAD.lock", "refs/heads/*.lock"} {
+		locks, _ := filepath.Glob(filepath.Join(gitDir, pattern))
+		for _, lock := range locks {
+			if err := os.Remove(lock); err != nil {
+				return "", err
+			}
+		}
+	}
 	if _, err := os.Stat(filepath.Join(gitDir, "HEAD")); err != nil {
 		if err := os.MkdirAll(gitDir, 0o700); err != nil {
 			return "", err
