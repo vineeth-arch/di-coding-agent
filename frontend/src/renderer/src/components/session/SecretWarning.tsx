@@ -18,25 +18,26 @@ export function useSecretGuard(): { confirm: (found: FoundSecret[], remove: () =
       },
     })
   })
-  const dialog = (
+  // Mounted only while asking: a closed modal still needs a document to portal into.
+  const dialog = asking && (
     <Modal
-      open={asking !== null}
-      onClose={() => asking?.choose('cancel')}
+      open
+      onClose={() => asking.choose('cancel')}
       size="sm"
       title="This looks like it contains a secret"
       description="Anything you send reaches the model and stays in the thread."
       footer={(
         <>
-          <Button onClick={() => asking?.choose('cancel')}>Cancel</Button>
+          <Button onClick={() => asking.choose('cancel')}>Cancel</Button>
           <span className="flex gap-2">
-            <Button variant="danger" onClick={() => asking?.choose('send')}>Send anyway</Button>
-            <Button variant="primary" onClick={() => asking?.choose('remove')}>Remove it</Button>
+            <Button variant="danger" onClick={() => asking.choose('send')}>Send anyway</Button>
+            <Button variant="primary" onClick={() => asking.choose('remove')}>Remove it</Button>
           </span>
         </>
       )}
     >
       <ul className="flex flex-col gap-1.5 text-[13px]">
-        {asking?.found.map((secret) => (
+        {asking.found.map((secret) => (
           <li key={secret.start} className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span className="text-ink">{secret.kind}</span>
             <code className="font-mono text-[12px] break-all text-ink-3">{secret.masked}</code>
