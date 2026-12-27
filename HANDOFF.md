@@ -1,6 +1,6 @@
 # Agent Handoff — Design Insaeit Agent
 
-## 2026-12-27 — Reliability program, Wave 1 merged, Wave 2 next
+## 2026-12-27 — Reliability program, Wave 2 merged, Wave 3 next
 
 Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge to `main` before Wave 4; only the owner merges. No upstream sync until it ships.
 
@@ -20,11 +20,12 @@ Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge
 - Lane 2A merged: Supervised threads (new chat option, Claude Code only). Every command and file change waits for Allow; other agents are refused because none was shown to ask every time. A supervised thread cannot start routines, message bots or ordinary threads (`jaztools/supervised.go`), or write through `fs/write_text_file`. Tested with a fake agent only: try it with the real Claude adapter before release. The user's own Claude hooks still run without asking.
 - Lane 2D merged: preview sizes, AI drafts of commit and pull request text (`internal/committext`). Drafts run with no tools (`UtilityPromptRequest.NoTools`), so only in Claude Code threads. Not seen in the running app.
 - Lane 2C merged: drafts survive restarts, prompt history, stash (⌘⇧X), Zen view (Ctrl+Shift+O), warning before a key is sent. Only seen on a test page. The new-chat page wiring has no test of its own. Comments attached to a selection are still saved to disk with a key in them.
-- Being built: 2B (`rel/2b`), 2F (`rel/2f`, resume after a limit resets).
+- Lane 2B merged: keys, order, paid billing and automatic switching are in Settings > Model Providers; plugins, MCP, skills and discover in Settings > Tools; "Show advanced pages" replaces the experimental switch; Done filter and archive Undo. The Kimi API has its own switch ID (`provider:kimi`), because it shared one with the Kimi agent. Archiving from the overview panel or a feed card has no Undo.
+- Lane 2F merged: a chat stopped by a limit continues once after the reset (`server/limit_wait.go`, `failover/wait.go`). The continuation's turn ID starts with `limit-reset-`; such a turn never books another wait. Off switch: Settings > Model Providers. Notice and Cancel were seen on a scratch backend with a sample wait; it has never run against a real limit. Any newer turn, model change or archive removes the wait. Routine, bot and child threads never wait. Cloud and iOS clients do not show the notice.
 - Shutdown and the next start end what agents left running, dev servers they started included. Three starts in a row that die with the same turn open fail that turn. A starting agent has 60 s to answer and 2 minutes to open its session. Turn goroutines are deliberately not wrapped in `safego`: a panic there can leave a lock held, so the process restarts and resumes instead.
 - Data: backups are in `<data root>/backups/db/<id>`; `latest.json` there names the one a failed update rolls back to. `jaz backup list` and `jaz backup restore <id>` run from the app's bundled backend with the app closed. `before-restore-*` folders are never pruned. A key file set through `JAZ_SECRET_KEY_FILE` outside the data folder is not backed up.
-- Behaviour change to announce: API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Studio > Providers. An OpenCode provider the app does not know counts as paid. OpenCode without a provider is an error and never falls back to OpenRouter.
-- Known limits: the failover setting "preferred order" has no editor; a network failure ends the turn without switching provider, and there is no automatic retry yet; Claude's own `settings.json` (`env`, `apiKeyHelper`) is not checked for paid logins.
+- Behaviour change to announce: API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Settings > Model Providers. An OpenCode provider the app does not know counts as paid. OpenCode without a provider is an error and never falls back to OpenRouter.
+- Known limits: a network failure ends the turn without switching provider, and there is no automatic retry yet; Claude's own `settings.json` (`env`, `apiKeyHelper`) is not checked for paid logins.
 - Tests use a temporary `DICODING_HOME` (`frontend/bunfig.toml` preload). Never run them against the installed app's data.
 - v0.1.24 performs the first update to this work with its old 5-second kill: quit the app and install that DMG by hand once.
 
