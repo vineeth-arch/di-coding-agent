@@ -72,7 +72,7 @@ func prepareUpgrade(root string) (*upgrade, error) {
 		return nil, err
 	}
 	if from > to {
-		return nil, fmt.Errorf("This data was saved by a newer version of Design Insaeit Agent (data version %d, this app supports %d). Install the newer app, or restore a backup with: jaz backup restore <id>", from, to)
+		return nil, fmt.Errorf("This data was saved by a newer version of Design Insaeit Agent (data version %d, this app supports %d). Install the newer app, or restore a backup with: %s", from, to, restoreCommand("<id>"))
 	}
 	if !hasData || from == to {
 		return nil, nil
@@ -137,19 +137,28 @@ func (u *upgrade) failed(err error) error {
 		return err
 	}
 	pruneBackups(u.root, func(m backupManifest) bool { return m.FromVersion == u.from })
-	return fmt.Errorf("%w\nYour data from before this update is saved. Restore it with: jaz backup restore %s", err, u.original())
+	return fmt.Errorf("%w\nYour data from before this update is saved. Restore it with: %s", err, restoreCommand(original(u.root, u.id, u.from, u.to)))
 }
 
-// original is the newest backup of the earliest version this update started from.
-func (u *upgrade) original() string {
-	id, from := u.id, u.from
-	backups, _ := ListBackups(u.root)
+// original is the newest backup of the earliest version the update to version to
+// started from.
+func original(root, id string, from, to int64) string {
+	backups, _ := ListBackups(root)
 	for _, b := range backups {
-		if b.ToVersion == u.to && b.FromVersion < from {
+		if b.ToVersion == to && b.FromVersion < from {
 			id, from = b.ID, b.FromVersion
 		}
 	}
 	return id
+}
+
+// restoreCommand names this program by path: the app does not put it on PATH.
+func restoreCommand(id string) string {
+	program, err := os.Executable()
+	if err != nil {
+		program = "jaz"
+	}
+	return fmt.Sprintf("%q backup restore %s", program, id)
 }
 
 func (u *upgrade) succeeded() {
@@ -214,6 +223,13 @@ func writeBackup(root, id string, from, to int64) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// The caller holds the data lock, so these are from a crash.
+	leftovers, _ := filepath.Glob(filepath.Join(dir, ".partial-*"))
+	for _, leftover := range leftovers {
+		if err := os.RemoveAll(leftover); err != nil {
+			return err
+		}
+	}
 	var names []string
 	var total int64
 	for _, name := range backupFiles {
@@ -258,8 +274,13 @@ func writeBackup(root, id string, from, to int64) error {
 	if err := writeJSON(filepath.Join(partial, "manifest.json"), manifest); err != nil {
 		return err
 	}
-	final := filepath.Join(dir, id)
-	if err := os.Rename(partial, final); err != nil {
+	if err := os.Rename(partial, filepath.Join(dir, id)); err != nil {
+		return err
+	}
+	// The desktop shell restores this one when the update fails, so a retry must
+	// not point it at partly updated data.
+	latest := filepath.Join(dir, original(root, id, from, to))
+	if manifest, err = readManifest(latest); err != nil {
 		return err
 	}
 	return writeJSON(filepath.Join(dir, "latest.json"), struct {
@@ -267,7 +288,7 @@ func writeBackup(root, id string, from, to int64) error {
 		FromVersion int64  `json:"from_version"`
 		ToVersion   int64  `json:"to_version"`
 		CreatedAt   string `json:"created_at"`
-	}{final, from, to, now})
+	}{latest, manifest.FromVersion, to, manifest.CreatedAt})
 }
 
 func copyForBackup(source, target string) error {

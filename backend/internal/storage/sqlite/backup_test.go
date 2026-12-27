@@ -330,7 +330,7 @@ func TestNewerDataIsRefusedBeforeAnyWrite(t *testing.T) {
 		store.Close()
 		t.Fatal("opened data saved by a newer version")
 	}
-	want := fmt.Sprintf("This data was saved by a newer version of Design Insaeit Agent (data version %d, this app supports %d). Install the newer app, or restore a backup with: jaz backup restore <id>", version+5, version)
+	want := fmt.Sprintf("This data was saved by a newer version of Design Insaeit Agent (data version %d, this app supports %d). Install the newer app, or restore a backup with: %s", version+5, version, restoreCommand("<id>"))
 	if err.Error() != want {
 		t.Fatalf("error = %q", err)
 	}
@@ -393,7 +393,7 @@ func TestFailedMigrationLeavesDataTheOldAppCanOpen(t *testing.T) {
 		t.Fatal("bad migration succeeded")
 	}
 	id := filepath.Base(latestBackup(t, root)["dir"].(string))
-	if !strings.Contains(err.Error(), "jaz backup restore "+id) {
+	if !strings.Contains(err.Error(), " backup restore "+id) {
 		t.Fatalf("error does not say how to restore: %v", err)
 	}
 	migrationFS = real
@@ -423,8 +423,11 @@ func TestRetriesKeepTheBackupFromBeforeTheFirstAttempt(t *testing.T) {
 		t.Fatalf("original data backup was pruned: %v", err)
 	}
 	// A later attempt starts from partly updated data; the advice must not.
-	if !strings.Contains(last.Error(), "jaz backup restore "+filepath.Base(original)) {
+	if !strings.Contains(last.Error(), " backup restore "+filepath.Base(original)) {
 		t.Fatalf("advice does not name the original data: %v", last)
+	}
+	if got := latestBackup(t, root)["dir"]; got != original {
+		t.Fatalf("a rollback would restore partly updated data: %v, want %v", got, original)
 	}
 	if ids := dirNames(t, filepath.Join(root, "backups", "db")); len(ids) != 1+keepBackups+1 {
 		t.Fatalf("retries are not bounded: %v", ids)

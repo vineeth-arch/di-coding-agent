@@ -212,6 +212,25 @@ test('a backend upgrading its database is not treated as hung', async () => {
   }
 })
 
+test('a start gets its full time after a database upgrade ends', async () => {
+  fast()
+  backend.backendTiming.startMs = 300 // 1.5 s in a dev build
+  control({ hang: 'all' })
+  mkdirSync(join(dir, 'root', 'backups', 'db'), { recursive: true })
+  writeFileSync(migratingFile, new Date().toISOString())
+  try {
+    const started = backend.startLocalBackend()
+    await Bun.sleep(2_200)
+    rmSync(migratingFile)
+    await Bun.sleep(600)
+    control({})
+    expect((await started).ok).toBe(true)
+    expect(spawns()).toHaveLength(1)
+  } finally {
+    rmSync(migratingFile, { force: true })
+  }
+}, 20_000)
+
 test('a backend that never becomes healthy ends in failed, not in starting', async () => {
   fast()
   backend.backendTiming.startMs = 600

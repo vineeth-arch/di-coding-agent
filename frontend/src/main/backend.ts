@@ -670,9 +670,12 @@ async function runStart(started: number): Promise<LocalBackendResult> {
 
   const proc = child
   // A dev start may compile the backend first.
-  const deadline = Date.now() + backendTiming.startMs * (app.isPackaged ? 1 : 5)
+  const startMs = backendTiming.startMs * (app.isPackaged ? 1 : 5)
+  let deadline = Date.now() + startMs
   let authError: string | null = null
-  while (Date.now() < deadline || (proc && migrating())) {
+  while (Date.now() < deadline) {
+    // The full time counts again once a database upgrade ends.
+    if (proc && migrating()) deadline = Date.now() + startMs
     if (started !== generation) return { ok: false, error: 'backend stopped' }
     const health = await readHealth()
     if (health?.ok && health.instanceID === instanceID) {
