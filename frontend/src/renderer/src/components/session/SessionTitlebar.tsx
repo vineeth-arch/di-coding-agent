@@ -10,6 +10,7 @@ import { TokenStats } from '@/components/session/TokenStats'
 import { CloudThreadControls } from '@/components/session/CloudThreadControls'
 import { ThreadShareButton } from '@/components/share/ThreadShareButton'
 import { ThreadModelPicker } from '@/components/session/ThreadModelPicker'
+import { SupervisedLabel } from '@/components/session/ToolPermissionCard'
 import type { ChatMessage, PluginView, Session, SessionEvent } from '@/lib/api/types'
 import { useTitlebarActions, useTitlebarSlot } from '@/lib/titlebar'
 
@@ -57,10 +58,11 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
     }}>{view.title}</button>)}</div></Popover> : null
     const swarm = swarmAvailable ? <IconButton size="sm" aria-label="Swarm overview" title="Swarm overview" aria-pressed={open && mode === 'tabs' && activeId === 'swarm'} onClick={() => addTab('swarm')}><Network size={15} /></IconButton> : null
     const share = <ThreadShareButton id={session.id} ownerUserId={session.owner_user_id} changedAt={session.updated_at} />
+    const supervised = session.supervised ? <SupervisedLabel /> : null
     const environment = <EnvironmentPopover session={session} transcript={transcript} onOpenDiff={openDiff} onAddTab={addTab} onOpenFile={openFile} />
     const control = <SidePanelControl open={open} mode={mode} overviewLabel={overviewLabel} onToggle={toggleMode} />
     if (!isMobile) {
-      return <div className="flex items-center gap-1">{environment}{share}{views}{swarm}{open ? null : control}</div>
+      return <div className="flex items-center gap-1">{supervised}{environment}{share}{views}{swarm}{open ? null : control}</div>
     }
     return (
       <div className="flex min-w-0 items-center gap-1" style={{ width: open && mode === 'tabs' ? '100%' : undefined }}>
@@ -74,6 +76,7 @@ export function SessionTitlebar({ session, isMobile, panel, sideChatAvailable, h
           onAdd={addTab}
           onDuplicate={duplicateTab}
         /> : null}
+        {supervised}
         {environment}
         {share}
         {views}

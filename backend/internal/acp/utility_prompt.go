@@ -21,6 +21,9 @@ type UtilityPromptRequest struct {
 	Model           string
 	ReasoningEffort string
 	Timeout         time.Duration
+	// NoTools is for a message that carries text the user did not write. Only
+	// an agent that can be supervised accepts it.
+	NoTools bool
 }
 
 func (m *Manager) RunUtilityPrompt(ctx context.Context, req UtilityPromptRequest) (string, error) {
@@ -40,6 +43,7 @@ func (m *Manager) RunUtilityPrompt(ctx context.Context, req UtilityPromptRequest
 		StoredModel:     true,
 		ReasoningEffort: req.ReasoningEffort,
 		ParentID:        req.SessionID,
+		Supervised:      req.NoTools,
 	})
 	if err != nil {
 		return "", err
@@ -68,7 +72,7 @@ func (m *Manager) RunUtilityPrompt(ctx context.Context, req UtilityPromptRequest
 	}
 	defer ac.close()
 
-	acpSession, err := m.newUtilitySession(callCtx, ac, spawnReq.ACPAgent, cfg, cwd, spawnReq.Supervised)
+	acpSession, err := m.newUtilitySession(callCtx, ac, spawnReq.ACPAgent, cfg, cwd, spawnReq.Supervised, req.NoTools)
 	if err != nil {
 		return "", err
 	}
@@ -102,9 +106,13 @@ func (m *Manager) RunUtilityPrompt(ctx context.Context, req UtilityPromptRequest
 	return "", fmt.Errorf("empty utility prompt response")
 }
 
-func (m *Manager) newUtilitySession(ctx context.Context, ac *agentConn, agent string, cfg AgentConfig, cwd string, supervised bool) (acpSessionInfo, error) {
+func (m *Manager) newUtilitySession(ctx context.Context, ac *agentConn, agent string, cfg AgentConfig, cwd string, supervised, noTools bool) (acpSessionInfo, error) {
+	meta := applySupervised(supervised, nil)
+	if noTools {
+		nestedMap(nestedMap(meta, "claudeCode"), "options")["tools"] = []string{}
+	}
 	session, err := m.newACPProtocolSession(ctx, ac, "utility", newSessionRequest{
-		Meta:       applySupervised(supervised, nil),
+		Meta:       meta,
 		Cwd:        cwd,
 		MCPServers: []json.RawMessage{},
 	})

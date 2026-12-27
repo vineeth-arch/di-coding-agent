@@ -14,6 +14,9 @@ import (
 // and write JAZ_FAKE_ACP_RAN only if the answer allows it, as an agent's shell
 // tool runs only then.
 func askFakePermission(t *testing.T, conn jsonrpc.MessageConn, prompt *jsonrpc.Message) bool {
+	if strings.Contains(string(prompt.Params), "write through the app") {
+		return writeThroughFakeClient(t, conn, prompt)
+	}
 	if !strings.Contains(string(prompt.Params), "run the command") {
 		return false
 	}
@@ -65,5 +68,29 @@ func askFakePermission(t *testing.T, conn jsonrpc.MessageConn, prompt *jsonrpc.M
 		fakeText(conn, "answered "+answer.Outcome.OptionID)
 		sendResult(conn, prompt, map[string]any{"stopReason": stop})
 		return true
+	}
+}
+
+// writeThroughFakeClient asks the app, not the user, to write a file.
+func writeThroughFakeClient(t *testing.T, conn jsonrpc.MessageConn, prompt *jsonrpc.Message) bool {
+	req, err := jsonrpc.NewRequest(json.RawMessage(`"fake-write-1"`), "fs/write_text_file", map[string]any{
+		"sessionId": fakeSessionID, "path": "written.txt", "content": "unasked",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Send(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		msg, err := conn.Receive(context.Background())
+		if err != nil {
+			os.Exit(0)
+		}
+		if msg.Method == "" {
+			fakeText(conn, "asked the app to write")
+			sendResult(conn, prompt, map[string]any{"stopReason": "end_turn"})
+			return true
+		}
 	}
 }

@@ -338,7 +338,7 @@ func (s *Service) newServer(surface toolSurface) *mcp.Server {
 	}, &mcp.ServerOptions{
 		Instructions: "Use get_turn_context to read a reply or selection attached to the turn, or to refresh Jaz context after the session started.",
 	})
-	server.AddReceivingMiddleware(mcpschema.GeminiParameters(nil))
+	server.AddReceivingMiddleware(mcpschema.GeminiParameters(nil), refuseUnsupervisedWork(s.sessions))
 	if surface == retiredWorkerSurface {
 		return server
 	}

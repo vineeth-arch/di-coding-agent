@@ -370,3 +370,30 @@ func TestSupervisedUtilityPromptIsSupervised(t *testing.T) {
 		t.Fatalf("ran = %v, requests:\n%s", p.ran(), p.requests())
 	}
 }
+
+func TestNoToolsUtilityPromptGetsNoTools(t *testing.T) {
+	p := newSupervisedJaz(t)
+	id := p.spawn(acp.SpawnRequest{})
+	_, err := p.manager.RunUtilityPrompt(p.ctx, acp.UtilityPromptRequest{SessionID: id, ACPAgent: acp.AgentCodex, Message: "draft", NoTools: true})
+	if !errors.Is(err, acp.ErrSupervisedUnsupported) {
+		t.Fatalf("no-tools prompt on codex = %v", err)
+	}
+	_, _ = p.manager.RunUtilityPrompt(p.ctx, acp.UtilityPromptRequest{SessionID: id, ACPAgent: acp.AgentClaude, Message: "run the command", NoTools: true})
+	if p.ran() || !strings.Contains(p.requests(), `"tools":[]`) || !strings.Contains(p.requests(), `"ask":["Bash"`) {
+		t.Fatalf("ran = %v, requests:\n%s", p.ran(), p.requests())
+	}
+}
+
+func TestSupervisedThreadCannotWriteThroughTheApp(t *testing.T) {
+	for _, supervised := range []bool{true, false} {
+		p := newSupervisedJaz(t)
+		dir := t.TempDir()
+		id := p.spawn(acp.SpawnRequest{Supervised: supervised, Directory: dir})
+		p.send(id, "write through the app")
+		p.finish(id)
+		_, err := os.Stat(filepath.Join(dir, "written.txt"))
+		if wrote := err == nil; wrote == supervised {
+			t.Errorf("supervised = %v, wrote = %v", supervised, wrote)
+		}
+	}
+}
