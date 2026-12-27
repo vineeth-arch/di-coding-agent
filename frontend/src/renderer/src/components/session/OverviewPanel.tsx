@@ -40,6 +40,8 @@ import { CloudGitSection } from './CloudGitSection'
 import { OverviewActivity } from './OverviewActivity'
 import { countOf } from './overviewCopy'
 import { useRepoActions } from './useRepoActions'
+import { PRWatchSection } from './PRWatchSection'
+import { ProjectScriptsSection } from './ProjectScriptsSection'
 import { MarkPicker } from '@/components/sidebar/sessionMarks'
 import { RepoStatus } from './RepoStatus'
 import { RepoDraft, type RepoText } from './RepoDraft'
@@ -80,6 +82,8 @@ export function OverviewPanel({
         ) : showGit ? (
           <GitSection key={session.id} sessionId={session.id} repo={repo} queueAction={queue?.actionHandler} />
         ) : null}
+        {showGit ? <PRWatchSection key={`watch-${session.id}`} session={session} /> : null}
+        {!isCloudSession && repo.cwd ? <ProjectScriptsSection key={`scripts-${session.id}`} session={session} /> : null}
         <ManageSection
           session={session}
           repo={repo}

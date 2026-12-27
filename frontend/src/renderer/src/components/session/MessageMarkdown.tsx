@@ -2,10 +2,13 @@ import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
   createContext,
+  Fragment,
   memo,
+  useCallback,
   useContext,
   useId,
   useMemo,
+  useState,
   type ComponentProps,
   type ComponentType,
   type ReactNode,
@@ -37,6 +40,7 @@ import { encodeMention } from './mentionCodec'
 import { MentionPill } from '@/components/session/mentions'
 import { pluginIdFromTarget } from './pluginMentions'
 import { botIdFromTarget } from '@/lib/bots'
+import { markdownSplitter, type MarkdownBlock } from './markdownBlocks'
 
 const PreviewLinkContext = createContext<((url: string) => void) | null>(null)
 export function usePreviewLink() {
@@ -239,6 +243,35 @@ const USER_REMARK_PLUGINS = [...CHAT_REMARK_PLUGINS, remarkLineBreaks]
 const REHYPE_PLUGINS = [[rehypeKatex, { trust: false }]] satisfies Options['rehypePlugins']
 const STREAMING_REHYPE_PLUGINS = [rehypeStreamReveal, ...REHYPE_PLUGINS]
 
+type BlockProps = Omit<Options, 'children' | 'remarkPlugins'> & {
+  block: MarkdownBlock
+  remarkPlugins: NonNullable<Options['remarkPlugins']>
+  streaming: boolean
+}
+
+// One block of a growing reply. A block whose text holds is never drawn again,
+// so the end of the stream leaves it alone too.
+const ReplyBlock = memo(function ReplyBlock({ block, remarkPlugins, streaming, ...options }: BlockProps) {
+  const { start, text, priorHeadings } = block
+  return (
+    <Markdown
+      {...options}
+      remarkPlugins={priorHeadings
+        ? remarkPlugins.map((plugin) => (plugin === remarkHeadingAnchors ? [remarkHeadingAnchors, { after: priorHeadings }] : plugin))
+        : remarkPlugins}
+      rehypePlugins={streaming ? [[rehypeStreamReveal, { base: start }], ...REHYPE_PLUGINS] : REHYPE_PLUGINS}
+    >
+      {text}
+    </Markdown>
+  )
+}, (previous, next) =>
+  previous.block.text === next.block.text &&
+  previous.block.start === next.block.start &&
+  previous.block.priorHeadings === next.block.priorHeadings &&
+  previous.remarkPlugins === next.remarkPlugins &&
+  previous.components === next.components &&
+  previous.urlTransform === next.urlTransform)
+
 const MarkdownFileImage: NonNullable<Components['img']> = ({ src, ...props }) => {
   const files = useFileLinks()
   const source = markdownImageSource(src ?? '', files?.documentPath)
@@ -270,6 +303,7 @@ function BaseMarkdown({
   documentCards = false,
   Table = MarkdownTable,
   streaming = false,
+  blocks,
   rootRef,
 }: {
   text: string
@@ -280,6 +314,7 @@ function BaseMarkdown({
   documentCards?: boolean
   Table?: TableComponent
   streaming?: boolean
+  blocks?: MarkdownBlock[]
   rootRef?: Ref<HTMLDivElement>
 }) {
   const files = useFileLinks()
@@ -290,18 +325,26 @@ function BaseMarkdown({
     return plugins
   }, [documentCards, files, mentions, remarkPlugins])
   const components = useMemo<Components>(() => ({ a: Link, img: MarkdownFileImage, pre: CodeBlock, table: Table, 'connect-card': ConnectCard, 'markdown-document': MarkdownDocument }), [Link, Table])
+  const urlTransform = useCallback<NonNullable<Options['urlTransform']>>((url, key, node) => (key === 'src' && node.tagName === 'img') || isFileURL(url)
+    ? url
+    : (files ? resolveFileLink(url, files.documentPath) : parseFileReference(url)) || botIdFromTarget(url) || pluginIdFromTarget(url) ? url : defaultUrlTransform(url), [files])
   return (
     <div ref={rootRef} className={className} data-markdown-root>
-      <Markdown
-        remarkPlugins={plugins}
-        rehypePlugins={streaming ? STREAMING_REHYPE_PLUGINS : REHYPE_PLUGINS}
-        components={components}
-        urlTransform={(url, key, node) => (key === 'src' && node.tagName === 'img') || isFileURL(url)
-          ? url
-          : (files ? resolveFileLink(url, files.documentPath) : parseFileReference(url)) || botIdFromTarget(url) || pluginIdFromTarget(url) ? url : defaultUrlTransform(url)}
-      >
-        {text}
-      </Markdown>
+      {blocks ? blocks.map((block, index) => (
+        <Fragment key={index}>
+          {index ? '\n' : null}
+          <ReplyBlock block={block} streaming={streaming} remarkPlugins={plugins} components={components} urlTransform={urlTransform} />
+        </Fragment>
+      )) : (
+        <Markdown
+          remarkPlugins={plugins}
+          rehypePlugins={streaming ? STREAMING_REHYPE_PLUGINS : REHYPE_PLUGINS}
+          components={components}
+          urlTransform={urlTransform}
+        >
+          {text}
+        </Markdown>
+      )}
     </div>
   )
 }
@@ -425,5 +468,10 @@ export const MessageMarkdown = memo(function MessageMarkdown({ text }: { text: s
   const skills = useQuery(skillsQuery())
   const prepared = useMemo(() => linkifyKnownSkills(text, skills.data ?? []), [text, skills.data])
   const reveal = useStreamReveal(prepared)
-  return <BaseMarkdown rootRef={reveal.root} text={reveal.text} streaming={reveal.streaming} className="chat-prose" Link={MessageMarkdownLink} remarkPlugins={CHAT_REMARK_PLUGINS} documentCards Table={ReplyTable} />
+  // Once a reply has grown it is drawn block by block, and stays that way.
+  const [grown, setGrown] = useState(false)
+  if (reveal.streaming && !grown) setGrown(true)
+  const [split] = useState(markdownSplitter)
+  const blocks = useMemo(() => (grown ? split(reveal.text) : undefined), [grown, split, reveal.text])
+  return <BaseMarkdown blocks={blocks} rootRef={reveal.root} text={reveal.text} streaming={reveal.streaming} className="chat-prose" Link={MessageMarkdownLink} remarkPlugins={CHAT_REMARK_PLUGINS} documentCards Table={ReplyTable} />
 })

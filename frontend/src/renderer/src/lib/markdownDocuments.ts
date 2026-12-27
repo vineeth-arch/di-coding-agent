@@ -31,9 +31,11 @@ export function headingAnchors() {
   }
 }
 
-export function remarkHeadingAnchors() {
+// `after` holds the headings, one a line, that come before this tree.
+export function remarkHeadingAnchors({ after = '' }: { after?: string } = {}) {
   return (tree: Node) => {
     const anchor = headingAnchors()
+    after.split('\n').slice(0, -1).forEach(anchor)
     const visit = (node: Node) => {
       if (node.type === 'heading') {
         const text = (child: Node): string => child.value ?? child.children?.map(text).join('') ?? ''

@@ -28,8 +28,10 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/memoryservice"
 	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
 	"github.com/gluonfield/jaz/backend/internal/projects"
+	"github.com/gluonfield/jaz/backend/internal/projectscripts"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/providershub"
+	"github.com/gluonfield/jaz/backend/internal/prwatch"
 	"github.com/gluonfield/jaz/backend/internal/quota"
 	"github.com/gluonfield/jaz/backend/internal/registry"
 	"github.com/gluonfield/jaz/backend/internal/runtimefiles"
@@ -52,6 +54,7 @@ type diCodingDeps struct {
 	Usage        usagecore.Service
 	Projects     *projects.Service `optional:"true"`
 	Privacy      *privacy.Service  `optional:"true"`
+	Lifecycle    fx.Lifecycle      `optional:"true"`
 }
 
 type DIModuleServices struct {
@@ -65,6 +68,8 @@ type DIModuleServices struct {
 	Projects       *projects.Service
 	Privacy        *privacy.Service
 	DevStudio      *devstudio.Service
+	PRWatch        *prwatch.Service
+	ProjectScripts *projectscripts.Service
 	ACP            *acp.Manager
 	Store          *sqlitestore.Store
 	// Ops is bound to the HTTP server in cmd/jaz/serve.go once it exists.
@@ -160,6 +165,12 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 	ops := &diops.Late{}
 	reg.SetRuntime(deps.Store, ops)
 	ds.SetOps(ops)
+	watch := prwatch.NewService(deps.Store, ops)
+	scripts := projectscripts.NewService(deps.Store, deps.Layout.Root)
+	if deps.Lifecycle != nil {
+		deps.Lifecycle.Append(fx.StartStopHook(watch.Start, watch.Stop))
+		deps.Lifecycle.Append(fx.StartStopHook(scripts.Start, scripts.Stop))
+	}
 	return &DIModuleServices{
 		Store:          deps.Store,
 		Ops:            ops,
@@ -173,6 +184,8 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		Projects:       deps.Projects,
 		Privacy:        deps.Privacy,
 		DevStudio:      ds,
+		PRWatch:        watch,
+		ProjectScripts: scripts,
 		ACP:            deps.ACP,
 	}
 }
@@ -210,7 +223,7 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		},
 	}
 
-	return server.Routes{
+	routes := server.Routes{
 		{Pattern: "GET /v1/di/providers", Handler: http.HandlerFunc(ph.List)},
 		{Pattern: "POST /v1/di/providers/{id}/test", Handler: http.HandlerFunc(ph.TestConnection)},
 		{Pattern: "PUT /v1/di/providers/{id}/policy", Handler: http.HandlerFunc(ph.SetPolicy)},
@@ -260,6 +273,8 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "PUT /v1/di/devstudio/repo", Handler: http.HandlerFunc(dh.SetRepo)},
 		{Pattern: "POST /v1/di/agents/stop-all", Handler: http.HandlerFunc(dh.StopAllAgents)},
 	}
+	routes = append(routes, prWatchRoutes(di)...)
+	return append(routes, projectScriptRoutes(di)...)
 }
 
 func decisionStore(store *sqlitestore.Store) *memoryservice.DecisionStore {
