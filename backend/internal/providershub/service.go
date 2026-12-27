@@ -155,6 +155,13 @@ func (s *Service) SetPolicy(policy ProviderPolicy) (ProviderPolicy, error) {
 		return ProviderPolicy{}, err
 	}
 	policies[policy.ID] = policy
+	// An agent's card shows its billing provider's switch, so saving the card
+	// saves that switch.
+	if entry, ok := s.agentProvider(policy.ID); ok && paidProvider(entry) {
+		backing := policyFor(entry.ID, policies, false, false, 0)
+		backing.PaidAPIEnabled = policy.PaidAPIEnabled
+		policies[entry.ID] = backing
+	}
 	if s.store != nil {
 		raw, err := json.Marshal(policies)
 		if err != nil {
@@ -191,6 +198,18 @@ func (s *Service) modelProvider(id string) provider.ResolvedModelProvider {
 		configs = s.providers.Providers()
 	}
 	return provider.ResolveModelProvider(id, configs)
+}
+
+// agentProvider is the model provider that bills an agent as configured, when
+// its own login does not decide.
+func (s *Service) agentProvider(agent string) (provider.ResolvedModelProvider, bool) {
+	var billed string
+	if s.acp != nil {
+		if cfg, ok, _ := s.acp.AgentConfig(agent); ok {
+			billed = acp.BilledModelProvider(agent, cfg)
+		}
+	}
+	return s.modelProvider(billed), billed != ""
 }
 
 // paidProvider reports a model provider that bills per use.
@@ -245,11 +264,6 @@ func (s *Service) inspectACP(ctx context.Context, name string, policies map[stri
 		ToolCompatible: true,
 		Models:         []ModelDescriptor{},
 	}
-	if id == acp.AgentOpenCode {
-		view.Kind = KindLocalRuntime
-		view.Mode = ModeLocal
-	}
-
 	cfg, ok, _ := s.acp.AgentConfig(id)
 	if !ok {
 		if builtinCfg, bOK := acp.BuiltinAgents().Agent(id); bOK {
@@ -269,9 +283,20 @@ func (s *Service) inspectACP(ctx context.Context, name string, policies map[stri
 	if auth.AuthKind != "" && auth.AuthKind != acp.AuthKindNone {
 		view.AuthMethod = auth.AuthKind
 	}
-	if auth.APIKeyConfigured && !auth.Authenticated {
+	switchID := ""
+	entry, billed := s.agentProvider(id)
+	switch {
+	case billed && paidProvider(entry):
+		switchID = entry.ID
+	case billed && provider.IsLocalProvider(entry.ID, entry.Meta.BaseURL):
+		view.Kind, view.Mode = KindLocalRuntime, ModeLocal
+	case auth.AuthKind == acp.AuthKindAPIKey || auth.APIKeyConfigured && !auth.Authenticated,
+		id == acp.AgentCodex && auth.AuthKind != acp.AuthKindOAuth && acp.CodexAPIKeyLogin(auth.AuthPath):
+		switchID = id
+	}
+	if switchID != "" {
 		view.PaidAPI = true
-		view.PaidAPIEnabled = policy.PaidAPIEnabled
+		view.PaidAPIEnabled = s.PaidAPIAllowed(switchID)
 		view.Mode = ModePaidAPI
 	}
 
