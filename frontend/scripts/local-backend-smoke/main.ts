@@ -308,7 +308,7 @@ async function run() {
   window.webContents.debugger.attach()
   await window.webContents.debugger.sendCommand('Network.enable')
   await window.webContents.debugger.sendCommand('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-  await until(() => evaluate('!navigator.onLine && fixture.offline()'))
+  await until(() => evaluate('!navigator.onLine && !fixture.offline()'))
   assert.equal((await evaluate('fixture.health()')).ok, true)
   assert.equal((await evaluate(`Promise.race([
     fixture.chat(),
@@ -529,7 +529,7 @@ async function run() {
   assert.equal(remoteMutations, 0)
   stage = 'real outage and recovery'
   healthy = false
-  await until(() => evaluate('document.documentElement.dataset.status === "reconnecting" && document.body.textContent.includes("Reconnecting to backend")'))
+  await until(() => evaluate('document.documentElement.dataset.status === "reconnecting" && document.body.textContent.includes("Reconnecting…")'))
   healthy = true
   await until(() => evaluate('document.documentElement.dataset.status === "connected"'))
   stage = 'reject other origins, opaque frames and other targets'

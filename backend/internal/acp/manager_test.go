@@ -1557,6 +1557,10 @@ func newFakeNamedAgentManagerWithOptions(t *testing.T, store acp.Store, root, ag
 	for _, change := range configure {
 		change(&cfg)
 	}
+	if named := cfg.Agents[agent]; agent == acp.AgentOpenCode && named.ModelProvider == "" {
+		named.ModelProvider = "openrouter"
+		cfg.Agents[agent] = named
+	}
 	return acp.NewManager(store, cfg, log.New(io.Discard))
 }
 

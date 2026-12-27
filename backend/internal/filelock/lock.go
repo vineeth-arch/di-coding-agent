@@ -1,6 +1,9 @@
 package filelock
 
-import "os"
+import (
+	"os"
+	"time"
+)
 
 func Lock(path string) (func(), error) {
 	return acquire(path, true)
@@ -8,6 +11,18 @@ func Lock(path string) (func(), error) {
 
 func TryLock(path string) (func(), error) {
 	return acquire(path, false)
+}
+
+// LockWithin polls for the lock until wait has passed.
+func LockWithin(path string, wait time.Duration) (func(), error) {
+	deadline := time.Now().Add(wait)
+	for {
+		release, err := TryLock(path)
+		if err == nil || !time.Now().Before(deadline) {
+			return release, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func acquire(path string, wait bool) (func(), error) {

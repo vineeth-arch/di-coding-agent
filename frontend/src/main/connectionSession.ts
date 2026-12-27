@@ -179,8 +179,8 @@ export function createConnectionSession(deps: Dependencies) {
     return { url: LOCAL_URL, token: registered.token, ticket: access.ticket, remembered: false }
   }
 
-  async function issueLocal(generation: number): Promise<LocalSession> {
-    const local = await deps.startLocal()
+  async function issueLocal(generation: number, started?: Awaited<ReturnType<typeof deps.startLocal>>): Promise<LocalSession> {
+    const local = started ?? await deps.startLocal()
     if (generation !== localGeneration) {
       throw new Error('Local startup was cancelled')
     }
@@ -266,6 +266,13 @@ export function createConnectionSession(deps: Dependencies) {
     }
   }
 
+  // A restarted backend came back with another key. Its start is still waiting for this.
+  async function refreshLocal(key: string): Promise<void> {
+    if (snapshot.phase !== 'connected' || snapshot.url !== LOCAL_URL) return
+    const { token } = await issueLocal(localGeneration, { ok: true, url: LOCAL_URL, key: key || undefined })
+    change({ phase: 'connected', url: LOCAL_URL, session: { url: LOCAL_URL, token, remembered: false }, error: null, localPending: false })
+  }
+
   ipcMain.on(CONNECTION_SESSION_CHANNEL, (event, request: SessionMutation | { operation: 'read' }) => {
     try {
       event.returnValue = { value: request.operation === 'read' ? read(event) : update(event, request) }
@@ -274,5 +281,5 @@ export function createConnectionSession(deps: Dependencies) {
     }
   })
   ipcMain.handle(LOCAL_SESSION_CHANNEL, local)
-  return { attach, authorizeOwner, authorize, current: () => snapshot, stop: () => clear(null) }
+  return { attach, authorizeOwner, authorize, refreshLocal, current: () => snapshot, stop: () => clear(null) }
 }

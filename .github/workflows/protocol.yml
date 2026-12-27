@@ -27,6 +27,13 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+      # The Go voice tests run the real voice client.
+      - name: Install dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Verify standalone protocol and generated DTOs
         working-directory: protocol
         run: |
@@ -80,11 +87,14 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
-      - name: Test process, storage and recovery code
-        working-directory: backend
-        run: go test ./cmd/... ./internal/acp/... ./internal/subprocess/... ./internal/sessionrecovery/... ./internal/storage/...
       - name: Install dependencies
         working-directory: frontend
         run: bun install --frozen-lockfile
+      - name: Test process, storage and recovery code
+        working-directory: backend
+        run: go test ./cmd/... ./internal/acp/... ./internal/subprocess/... ./internal/sessionrecovery/... ./internal/storage/...
       - name: Build and launch-check the app
+        env:
+          CI: '' # a check build, so it needs no release credentials
+          CSC_FOR_PULL_REQUEST: 'true' # ad-hoc signing only; the job holds no certificate or secret
         run: ./scripts/build-macos.sh --no-bump

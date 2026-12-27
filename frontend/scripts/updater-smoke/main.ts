@@ -40,7 +40,7 @@ const timeout = setTimeout(() => {
   console.error('Restart UI check timed out')
   fixtureProcess.child?.kill('SIGKILL')
   app.exit(1)
-}, 30_000)
+}, 60_000)
 
 async function run() {
   await app.whenReady()
@@ -177,7 +177,7 @@ async function run() {
   await waitFor(retryDOM)
 
   let healthCalls = 0
-  globalThis.fetch = async () => new Response(JSON.stringify({ ok: ++healthCalls > 1, auth_required: false }))
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: ++healthCalls > 1, auth_required: false, instance_id: fixtureProcess.instanceID }))
   useActualBackend()
   assert.equal((await startLocalBackend()).ok, true)
   await fixtureProcess.ready
@@ -201,7 +201,7 @@ async function run() {
   assert.equal(installs, 2)
   await capture('responsive.png')
   while (installs === 2) {
-    assert.ok(performance.now() - shutdownStart < 8_000)
+    assert.ok(performance.now() - shutdownStart < 25_000)
     await delay(10)
   }
   const preparationMs = performance.now() - shutdownStart
@@ -227,7 +227,7 @@ async function run() {
     observations,
     installs,
     preparations,
-    shutdown: 'Production terminateLocalBackend; synthetic owned child ignores SIGTERM and is killed after the unchanged 5-second grace period.',
+    shutdown: 'Production terminateLocalBackend; synthetic owned child ignores SIGTERM and is killed after the 20-second grace period.',
     otherFailures: 'Deferred preparation rejection, asynchronous installer error, missing install IPC handler; updater calls and health responses are fixture boundaries.',
   }, null, 2))
   window.destroy()

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/provider"
+	"github.com/gluonfield/jaz/backend/internal/providershub"
 	"github.com/gluonfield/jaz/backend/internal/runtimeenv"
 	"github.com/gluonfield/jaz/backend/internal/runtimefiles"
 	agentsettings "github.com/gluonfield/jaz/backend/internal/settings"
@@ -32,6 +33,10 @@ func NewVoiceCredentials(store *sqlitestore.Store, catalog acp.AgentCatalog, pro
 			}
 			if key == "" {
 				return live.Credential{}, fmt.Errorf("add your OpenAI API key in Model Providers")
+			}
+			hub := providershub.NewService(layout.Root, nil, nil, providers, store)
+			if err := hub.RequirePaidAPI(provider.ProviderOpenAI, "OpenAI voice"); err != nil {
+				return live.Credential{}, err
 			}
 			return live.Credential{Token: key}, nil
 		}

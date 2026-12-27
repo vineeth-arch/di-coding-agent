@@ -77,9 +77,13 @@ func New(root string) (*Store, error) {
 		return nil, err
 	}
 	// Startup recovers running turns left by the previous owner.
-	release, err := filelock.TryLock(filepath.Join(root, "jaz.sqlite.lock"))
+	release, err := lockRoot(root)
 	if err != nil {
-		return nil, fmt.Errorf("could not acquire exclusive Jaz storage lock in %q: %v", root, err)
+		return nil, err
+	}
+	if err := finishRestore(root); err != nil {
+		release()
+		return nil, err
 	}
 	store, err := openStore(root)
 	if err != nil {
@@ -93,6 +97,15 @@ func New(root string) (*Store, error) {
 	return store, nil
 }
 
+// lockRoot waits for a previous process that is still closing.
+func lockRoot(root string) (func(), error) {
+	release, err := filelock.LockWithin(filepath.Join(root, "jaz.sqlite.lock"), lockWait)
+	if err != nil {
+		return nil, fmt.Errorf("another copy is using the data folder %q; close it and try again: %w", root, err)
+	}
+	return release, nil
+}
+
 func openStore(root string) (_ *Store, err error) {
 	store := &Store{
 		root: root, compactionWake: make(chan struct{}, 1),
@@ -101,6 +114,11 @@ func openStore(root string) (_ *Store, err error) {
 	if err := os.Chmod(root, 0o700); err != nil {
 		return nil, err
 	}
+	pending, err := prepareUpgrade(root)
+	if err != nil {
+		return nil, err
+	}
+	defer pending.done()
 	for _, dir := range []string{store.SessionsDir(), store.WorkspacesDir()} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
@@ -136,8 +154,9 @@ func openStore(root string) (_ *Store, err error) {
 	store.db = db
 	store.searchQueries = search.New(db)
 	if err := store.migrate(); err != nil {
-		return nil, err
+		return nil, pending.failed(err)
 	}
+	pending.succeeded()
 	if err := store.protectSecrets(); err != nil {
 		return nil, err
 	}

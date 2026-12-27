@@ -48,7 +48,14 @@ type Service struct {
 	now       func() time.Time
 	// locks serialises every read-modify-write of one session's checkpoint.
 	locks sync.Map // sessionID -> *sync.Mutex
+	// limited remembers when a provider last hit a limit; limits belong to the
+	// account, so every session shares them.
+	limited sync.Map // provider -> time.Time
 }
+
+const limitCooldown = 10 * time.Minute
+
+var errProviderList = errors.New("list providers")
 
 const maxHandoffHistory = 50
 
@@ -68,8 +75,10 @@ func (s *Service) UpdateCheckpoint(sessionID string, fn func(*TaskCheckpoint)) (
 	mu.Lock()
 	defer mu.Unlock()
 	cp, err := s.LoadCheckpoint(sessionID)
-	if err != nil {
+	if errors.Is(err, storage.ErrSettingNotFound) {
 		cp = TaskCheckpoint{SessionID: sessionID}
+	} else if err != nil {
+		return TaskCheckpoint{}, fmt.Errorf("read checkpoint: %w", err)
 	}
 	fn(&cp)
 	cp.SessionID = sessionID
@@ -104,10 +113,18 @@ func (s *Service) Policy() RoutingPolicy {
 		return policy
 	}
 	setting, err := s.store.LoadSetting(settingsNamespace, policyKey)
-	if err != nil {
+	if errors.Is(err, storage.ErrSettingNotFound) {
 		return policy
 	}
-	_ = json.Unmarshal(setting.Value, &policy)
+	if err == nil {
+		err = json.Unmarshal(setting.Value, &policy)
+	}
+	if err != nil {
+		// An unreadable policy may hold the user's stop; assume it does.
+		policy = DefaultPolicy()
+		policy.Stopped = true
+		return policy
+	}
 	if policy.MaxHandoffsPerRun <= 0 {
 		policy.MaxHandoffsPerRun = 3
 	}
@@ -282,16 +299,24 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		defer mu.Unlock()
 		// The caller built cp from an earlier read; the stored copy owns the
 		// history, the success marker and reconciled tool operations.
-		if stored, err := s.LoadCheckpoint(cp.SessionID); err == nil {
+		stored, err := s.LoadCheckpoint(cp.SessionID)
+		switch {
+		case err == nil:
 			cp.HandoffHistory = stored.HandoffHistory
 			cp.LastSucceededAt = stored.LastSucceededAt
 			cp.PendingToolOps = MergeOperations(cp.PendingToolOps, stored.PendingToolOps)
+		case !errors.Is(err, storage.ErrSettingNotFound):
+			return HandoffResult{Classification: classification}, fmt.Errorf("read checkpoint: %w", err)
 		}
 	}
 	steps := make([]string, 0, 13)
+	switch classification.Category {
+	case FailureQuotaExhausted, FailureRateLimited:
+		s.limited.Store(strings.ToLower(cp.CurrentProvider), s.now())
+	}
 
 	// 1-2. Pause active agent & ensure file writes have quiesced.
-	if s.runtime != nil && cp.SessionID != "" {
+	if s.runtime != nil && cp.SessionID != "" && !req.TurnEnded {
 		if err := s.runtime.PauseAndQuiesce(ctx, cp.SessionID); err != nil {
 			return HandoffResult{Classification: classification, Checkpoint: cp}, err
 		}
@@ -338,8 +363,8 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	}
 	steps = append(steps, "4_save_checkpoint", "5_record_repo_state")
 
-	// Auth errors never trigger blind quota failover unless user explicitly requested manual switch.
-	if classification.Category == FailureAuthError && !req.ManualOverride {
+	// Auth and network errors never trigger blind quota failover unless the user explicitly requested a manual switch.
+	if (classification.Category == FailureAuthError || classification.Category == FailureNetworkFailure) && !req.ManualOverride {
 		return HandoffResult{
 			OK:             false,
 			Classification: classification,
@@ -359,6 +384,9 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 
 	// 6-7. Select eligible target provider and verify tool & permission compatibility.
 	target, targetModel, err := s.selectTarget(ctx, policy, req, cp)
+	if errors.Is(err, errProviderList) {
+		return HandoffResult{Classification: classification, Checkpoint: cp}, err
+	}
 	if err != nil {
 		return HandoffResult{
 			OK:                 false,
@@ -386,7 +414,12 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 
 	// 9. Start or resume native session on target provider.
 	if s.runtime != nil && cp.SessionID != "" {
-		choice := ModelChoice{Agent: target, Model: targetModel, ModelProvider: req.TargetModelProvider, ReasoningEffort: req.TargetEffort, StrictModel: req.ManualOverride}
+		modelProvider := req.TargetModelProvider
+		if agent, ok := s.runtime.AgentFor(target); ok && modelProvider == "" && agent != target {
+			// The target is a model provider that another agent runs.
+			modelProvider = target
+		}
+		choice := ModelChoice{Agent: target, Model: targetModel, ModelProvider: modelProvider, ReasoningEffort: req.TargetEffort, StrictModel: req.ManualOverride}
 		if err := s.runtime.SwitchAgent(ctx, cp.SessionID, choice); err != nil {
 			return HandoffResult{Classification: classification, Checkpoint: cp}, err
 		}
@@ -444,16 +477,26 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 
 	var views []providershub.ProviderView
 	if s.providers != nil {
-		views, _ = s.providers.List(ctx)
+		var err error
+		if views, err = s.providers.List(ctx); err != nil {
+			return "", "", fmt.Errorf("%w: %w", errProviderList, err)
+		}
 	}
-	quotas := map[string]float64{}
+	quotas, stale := map[string]float64{}, map[string]bool{}
 	if s.quota != nil {
 		snap := s.quota.Snapshot(ctx, false)
 		for _, q := range snap.Providers {
-			if q.Session != nil && q.Session.RemainingPercent != nil {
-				quotas[q.Provider] = *q.Session.RemainingPercent
-			} else if q.Weekly != nil && q.Weekly.RemainingPercent != nil {
-				quotas[q.Provider] = *q.Weekly.RemainingPercent
+			if q.Availability == quota.StatusStale {
+				stale[q.Provider] = true
+				continue
+			}
+			for _, w := range []*quota.WindowQuota{q.Session, q.Weekly} {
+				if w == nil || w.RemainingPercent == nil {
+					continue
+				}
+				if rem, ok := quotas[q.Provider]; !ok || *w.RemainingPercent < rem {
+					quotas[q.Provider] = *w.RemainingPercent
+				}
 			}
 		}
 	}
@@ -467,6 +510,11 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 		if s.runtime != nil {
 			agent, ok := s.runtime.AgentFor(v.ID)
 			if !ok || agent == strings.ToLower(cp.CurrentProvider) {
+				continue
+			}
+			// With no installed model the agent would use its own default,
+			// which another provider serves.
+			if agent != v.ID && len(v.Models) == 0 {
 				continue
 			}
 		}
@@ -488,17 +536,25 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 		if rem, ok := quotas[v.ID]; ok && rem <= 0 {
 			continue
 		}
+		if at, ok := s.limited.Load(v.ID); ok && s.now().Sub(at.(time.Time)) < limitCooldown {
+			continue
+		}
 		eligible = append(eligible, v)
 	}
 	if len(eligible) == 0 {
 		return "", "", fmt.Errorf("no eligible fallback provider available")
 	}
 
+	// A provider with stale limits is chosen only when no other is left.
+	if fresh := slices.DeleteFunc(slices.Clone(eligible), func(v providershub.ProviderView) bool { return stale[v.ID] }); len(fresh) > 0 {
+		eligible = fresh
+	}
+
 	if policy.Mode == ModeTaskBased && req.TaskType != "" {
 		if preferred, ok := policy.TaskPreferences[req.TaskType]; ok {
 			for _, v := range eligible {
 				if v.ID == strings.ToLower(preferred) {
-					return v.ID, v.DefaultModel, nil
+					return v.ID, targetModelOf(v), nil
 				}
 			}
 		}
@@ -515,18 +571,31 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 			}
 			return strings.Compare(a.ID, b.ID)
 		})
-		return eligible[0].ID, eligible[0].DefaultModel, nil
+		return eligible[0].ID, targetModelOf(eligible[0]), nil
 	}
 
 	for _, pref := range policy.PreferredOrder {
 		pref = strings.ToLower(strings.TrimSpace(pref))
 		for _, v := range eligible {
 			if v.ID == pref {
-				return v.ID, v.DefaultModel, nil
+				return v.ID, targetModelOf(v), nil
 			}
 		}
 	}
-	return eligible[0].ID, eligible[0].DefaultModel, nil
+	return eligible[0].ID, targetModelOf(eligible[0]), nil
+}
+
+// targetModelOf is the model to start on: a local runtime's installed one,
+// preferring its default and then one that supports tools.
+func targetModelOf(v providershub.ProviderView) string {
+	if v.Mode != providershub.ModeLocal || len(v.Models) == 0 ||
+		slices.ContainsFunc(v.Models, func(m providershub.ModelDescriptor) bool { return m.ID == v.DefaultModel }) {
+		return v.DefaultModel
+	}
+	if i := slices.IndexFunc(v.Models, func(m providershub.ModelDescriptor) bool { return m.SupportsTools }); i >= 0 {
+		return v.Models[i].ID
+	}
+	return v.Models[0].ID
 }
 
 func captureGitState(ctx context.Context, dir string, cp *TaskCheckpoint) {

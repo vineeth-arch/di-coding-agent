@@ -387,7 +387,7 @@ func TestHTTPModuleWiresWithNewStore(t *testing.T) {
 
 func routeTestMemory(t *testing.T) func(Config, runtimefiles.Layout, *sqlitestore.Store) (*memoryservice.Service, error) {
 	return func(cfg Config, layout runtimefiles.Layout, store *sqlitestore.Store) (*memoryservice.Service, error) {
-		memory, err := NewMemory(cfg, layout)
+		memory, err := NewMemory(cfg, layout, store)
 		if err != nil {
 			return nil, err
 		}

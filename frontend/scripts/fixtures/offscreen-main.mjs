@@ -17,7 +17,7 @@ async function run() {
   const script = await readFile(join(output, 'renderer.js'))
   const server = createServer((request, response) => {
     if (request.url === '/renderer.js') {
-      response.writeHead(200, { 'Content-Type': 'text/javascript' })
+      response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' })
       return response.end(script)
     }
     response.writeHead(200, { 'Content-Type': 'text/html' })
