@@ -649,6 +649,7 @@ func sessionFromDB(row threaddb.Thread) (storage.Session, error) {
 		Archived:               row.Archived != 0,
 		Pinned:                 row.Pinned != 0,
 		UserMark:               row.UserMark,
+		SnoozedUntil:           row.SnoozedUntilMs,
 		Supervised:             row.Supervised != 0,
 		CreatedAt:              msToTime(row.CreatedAtMs),
 		UpdatedAt:              msToTime(row.UpdatedAtMs),

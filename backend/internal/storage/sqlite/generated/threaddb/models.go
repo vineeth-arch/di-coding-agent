@@ -64,4 +64,5 @@ type Thread struct {
 	PendingAgent             sql.NullString `json:"pending_agent"`
 	PureMode                 int64          `json:"pure_mode"`
 	Supervised               int64          `json:"supervised"`
+	SnoozedUntilMs           int64          `json:"snoozed_until_ms"`
 }

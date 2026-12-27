@@ -12,6 +12,7 @@ import { useIsMobile } from '@/lib/hooks/useIsMobile'
 import { ACPAgentsSettings } from './ACPAgentsSettings'
 import { AppearanceSettings } from './AppearanceSettings'
 import { ArchivedThreadsSettings } from './ArchivedThreadsSettings'
+import { ChatImportSettings } from './ChatImportSettings'
 import { CloudACPSettings } from './CloudACPSettings'
 import { ComputerSettings } from '@/components/settings/ComputerSettings'
 import { ConnectedMachinesSettings } from '@/components/settings/ConnectedMachinesSettings'
@@ -165,6 +166,7 @@ export function SettingsOverlay({
                   selectedPlugin={selectedPlugin}
                   onSelectPlugin={onSelectPlugin}
                   onNavigate={onSectionChange}
+                  onClose={onClose}
                 />
               </div>
             </section>
@@ -180,11 +182,13 @@ function SectionContent({
   selectedPlugin,
   onSelectPlugin,
   onNavigate,
+  onClose,
 }: {
   section: SettingsSection
   selectedPlugin?: string
   onSelectPlugin?: (pluginID: string | null) => void
   onNavigate: (section: SettingsSection, options?: SectionNavigationOptions) => void
+  onClose: () => void
 }) {
   const hasCloud = useHasCloud()
   switch (section) {
@@ -210,6 +214,8 @@ function SectionContent({
       return hasCloud ? <CloudACPSettings /> : <ACPAgentsSettings onOpenProviders={() => onNavigate('providers')} />
     case 'archived':
       return <ArchivedThreadsSettings />
+    case 'import':
+      return <ChatImportSettings onOpenThread={onClose} />
     case 'personalization':
       return <PersonalizationSettings />
     case 'memory':

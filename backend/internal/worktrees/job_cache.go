@@ -24,7 +24,7 @@ func trimJobCaches(ctx context.Context, root string, caches []jobCache, budget, 
 	if len(caches) == 0 {
 		return nil
 	}
-	free, err := freeBytes(root)
+	free, err := FreeBytes(root)
 	if err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func trimJobCaches(ctx context.Context, root string, caches []jobCache, budget, 
 			return err
 		}
 		total -= cache.bytes
-		free, err = freeBytes(root)
+		free, err = FreeBytes(root)
 		if err != nil {
 			return err
 		}

@@ -7,6 +7,7 @@ import {
   Brain,
   ChartNoAxesColumn,
   Compass,
+  FolderInput,
   Globe,
   Keyboard,
   Laptop,
@@ -48,6 +49,7 @@ export type SettingsSection =
   | 'agents'
   | 'voice'
   | 'archived'
+  | 'import'
 
 export type SettingsGroup = 'workspace' | 'app'
 
@@ -81,6 +83,7 @@ export const SETTINGS_SECTIONS: SettingsNavItem[] = [
   { id: 'machines', label: 'Connected Machines', icon: Laptop, group: 'workspace', requiresCloud: true },
   { id: 'usage', label: 'Usage', icon: ChartNoAxesColumn, group: 'workspace' },
   { id: 'archived', label: 'Archived threads', icon: ArchiveRestore, group: 'workspace' },
+  { id: 'import', label: 'Import chats', icon: FolderInput, group: 'workspace', requiresLocal: true },
   { id: 'general', label: 'General', icon: SlidersHorizontal, group: 'app' },
   { id: 'appearance', label: 'Appearance', icon: Palette, group: 'app' },
   { id: 'notifications', label: 'Notifications', icon: Bell, group: 'app' },

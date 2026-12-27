@@ -636,10 +636,10 @@ func migrationBackup(e *env) string {
 	data := e.freshData()
 	db := filepath.Join(data, "jaz.sqlite")
 	const newest = "SELECT max(version_id) FROM goose_db_version"
-	if v := sqlite(db, newest); v != "130" {
+	if v := sqlite(db, newest); v != "131" {
 		fail("newest migration is %s; teach this drill to undo it", v)
 	}
-	sqlite(db, "ALTER TABLE threads DROP COLUMN supervised; DELETE FROM goose_db_version WHERE version_id=130;")
+	sqlite(db, "ALTER TABLE threads DROP COLUMN snoozed_until_ms; DELETE FROM goose_db_version WHERE version_id=131;")
 	files := func() map[string]bool {
 		out := map[string]bool{}
 		fs.WalkDir(os.DirFS(data), ".", func(p string, d fs.DirEntry, err error) error {
@@ -653,7 +653,7 @@ func migrationBackup(e *env) string {
 	before := files()
 	b := e.start(data, freeAddr())
 	b.healthy(20 * time.Second)
-	if v := sqlite(db, newest); v != "130" {
+	if v := sqlite(db, newest); v != "131" {
 		fail("migration did not run, version %s", v)
 	}
 	var backups []string
@@ -668,7 +668,7 @@ func migrationBackup(e *env) string {
 			backups = append(backups, p)
 		}
 	}
-	return report(fmt.Sprintf("migration 130 ran, backups=%d %s", len(backups), strings.Join(backups, ",")), len(backups) > 0)
+	return report(fmt.Sprintf("migration 131 ran, backups=%d %s", len(backups), strings.Join(backups, ",")), len(backups) > 0)
 }
 
 func portTaken(e *env) string {

@@ -187,6 +187,8 @@ type Session struct {
 	Pinned          bool            `json:"pinned,omitempty"`
 	// UserMark is the person's own status for the thread; see ValidUserMark.
 	UserMark string `json:"user_mark,omitempty"`
+	// SnoozedUntil hides the idle, read thread until then, in Unix milliseconds.
+	SnoozedUntil int64 `json:"snoozed_until_ms,omitempty"`
 	// Supervised asks the person before each command or edit; fixed at creation.
 	Supervised bool `json:"supervised,omitempty"`
 	// PendingAgent is the selection the thread switches to before its next
