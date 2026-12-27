@@ -352,8 +352,8 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 	}
 	steps = append(steps, "4_save_checkpoint", "5_record_repo_state")
 
-	// Auth errors never trigger blind quota failover unless user explicitly requested manual switch.
-	if classification.Category == FailureAuthError && !req.ManualOverride {
+	// Auth and network errors never trigger blind quota failover unless the user explicitly requested a manual switch.
+	if (classification.Category == FailureAuthError || classification.Category == FailureNetworkFailure) && !req.ManualOverride {
 		return HandoffResult{
 			OK:             false,
 			Classification: classification,
