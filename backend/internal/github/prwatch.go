@@ -31,6 +31,7 @@ type PRStatus struct {
 	Mergeable string // MERGEABLE, CONFLICTING, UNKNOWN
 	Head      string
 	Failed    []FailedCheck // finished as failed on Head
+	Running   bool          // Actions jobs on Head have yet to finish
 }
 
 type FailedCheck struct {
@@ -99,6 +100,9 @@ func (s *Service) PRStatus(ctx context.Context, repo string, number int) (PRStat
 	status := PRStatus{State: pr.State, Mergeable: pr.Mergeable, Head: pr.HeadRefOid}
 	for _, c := range pr.StatusCheckRollup {
 		switch {
+		// A job that waits for a person's approval is not running.
+		case (c.Status == "QUEUED" || c.Status == "IN_PROGRESS") && jobURL.MatchString(c.DetailsURL):
+			status.Running = true
 		case c.Status == "COMPLETED" && (c.Conclusion == "FAILURE" || c.Conclusion == "TIMED_OUT" || c.Conclusion == "STARTUP_FAILURE"):
 			check := FailedCheck{Name: c.Name, URL: c.DetailsURL}
 			if m := jobURL.FindStringSubmatch(c.DetailsURL); m != nil {

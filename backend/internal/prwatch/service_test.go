@@ -250,6 +250,22 @@ func TestOneCheckWithSeveralEventsGivesOneWake(t *testing.T) {
 	}
 }
 
+func TestFailuresOfOneCommitWaitForItsOtherJobs(t *testing.T) {
+	r := newRig()
+	r.on(t)
+	r.gh.status.Failed, r.gh.status.Running = failed("test"), true
+	r.tick()
+	if len(r.ops.prompts) != 0 {
+		t.Fatal("woke while other jobs were running")
+	}
+	r.gh.status.Failed, r.gh.status.Running = append(failed("test"), failed("lint")...), false
+	r.tick()
+	r.tick()
+	if len(r.ops.prompts) != 1 || !strings.Contains(r.ops.prompts[0], "test") || !strings.Contains(r.ops.prompts[0], "lint") {
+		t.Fatalf("prompts = %q", r.ops.prompts)
+	}
+}
+
 func TestStrangersAndBotsNeverWake(t *testing.T) {
 	r := newRig()
 	r.on(t)

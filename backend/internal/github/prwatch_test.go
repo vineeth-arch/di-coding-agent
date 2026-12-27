@@ -15,7 +15,7 @@ case "$*" in
   echo '{"number":3,"state":"OPEN","url":"https://github.com/o/r/pull/3"}' ;;
 "pr view 3"*) echo '{"state":"OPEN","mergeable":"CONFLICTING","headRefOid":"abc","statusCheckRollup":[
   {"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/5/job/77"},
-  {"__typename":"CheckRun","name":"lint","status":"IN_PROGRESS","conclusion":""},
+  {"__typename":"CheckRun","name":"lint","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://github.com/o/r/actions/runs/5/job/78"},
   {"__typename":"CheckRun","name":"ok","status":"COMPLETED","conclusion":"SUCCESS"},
   {"__typename":"StatusContext","context":"ci/ext","state":"ERROR","targetUrl":"https://ci.example/1"}]}' ;;
 *"issues/3/comments"*) echo '[{"id":1,"body":"hi","author_association":"OWNER","user":{"login":"a","type":"User"}}]'; echo '[{"id":2,"body":"yo","author_association":"NONE","user":{"login":"b","type":"Bot"}}]' ;;
@@ -34,7 +34,7 @@ func TestPullRequestWatchQueries(t *testing.T) {
 		t.Fatalf("ref = %+v, %v", ref, err)
 	}
 	status, err := s.PRStatus(ctx, "o/r", 3)
-	if err != nil || status.Head != "abc" || status.Mergeable != "CONFLICTING" || len(status.Failed) != 2 ||
+	if err != nil || status.Head != "abc" || status.Mergeable != "CONFLICTING" || !status.Running || len(status.Failed) != 2 ||
 		status.Failed[0].Name != "test" || status.Failed[0].JobID != 77 || status.Failed[1].Name != "ci/ext" || status.Failed[1].JobID != 0 {
 		t.Fatalf("status = %+v, %v", status, err)
 	}
