@@ -59,7 +59,8 @@ describe('stale permission requests', () => {
 
   test('snapshot copy of the live plan does not supersede itself', () => {
     const stored = request(5, 'p1')
-    const { seq: _s, first_seq: _f, projection_key: _k, ...snapshot } = stored
+    const snapshot = { ...stored }
+    for (const key of ['seq', 'first_seq', 'projection_key']) delete snapshot[key]
     const out = realPipeline([stored, snapshot], new Set(['p1']))
     expect(anchoredCards(out).map((c) => c.event.permission.id)).toEqual(['p1'])
   })

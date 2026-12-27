@@ -4,6 +4,29 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}/frontend"
 
+# A failed build must cost nothing: keep the version and the last good DMG until every check passes.
+mkdir -p dist
+KEEP="$(mktemp -d dist/.previous.XXXXXX)"
+MOUNT=""
+cp package.json "${KEEP}/package.json"
+finish() {
+  local status=$?
+  if [[ -n "${MOUNT}" ]]; then
+    hdiutil detach "${MOUNT}" -force >/dev/null 2>&1 || true
+    rmdir "${MOUNT}" 2>/dev/null || true
+  fi
+  if [[ "${status}" != 0 ]]; then
+    cp "${KEEP}/package.json" package.json
+    if compgen -G "${KEEP}/*.dmg*" >/dev/null; then
+      rm -f dist/*.dmg*
+      mv "${KEEP}/"*.dmg* dist/
+    fi
+    echo "==> Build failed; version and previous DMG restored" >&2
+  fi
+  rm -rf "${KEEP}"
+}
+trap finish EXIT
+
 # Automatically increment the patch version on every release build so macOS upgrades
 # replace /Applications/Design Insaeit Agent.app in place and preserve all settings.
 # Pass --no-bump (or DICODING_NO_BUMP=1) to keep the current version, or set DICODING_VERSION=x.y.z.
@@ -43,7 +66,9 @@ if [[ -z "${CSC_NAME:-}" ]] && ! security find-identity -v -p codesigning 2>/dev
   )
 fi
 
-rm -f "${ROOT_DIR}/frontend/dist/"*.dmg*
+if compgen -G "dist/*.dmg*" >/dev/null; then
+  mv dist/*.dmg* "${KEEP}/"
+fi
 bunx electron-builder --mac --arm64 ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"}
 
 # A valid signature does not prove the app can start. Load the framework once.
@@ -56,7 +81,6 @@ echo "==> Launch check passed"
 DMG="$(ls -t "${ROOT_DIR}/frontend/dist/"*.dmg | head -n1)"
 MOUNT="$(mktemp -d)"
 hdiutil attach -nobrowse -readonly -mountpoint "${MOUNT}" "${DMG}" >/dev/null
-trap 'hdiutil detach "${MOUNT}" -force >/dev/null 2>&1 || true; rmdir "${MOUNT}" 2>/dev/null || true' EXIT
 codesign --verify --deep --strict "${MOUNT}/Design Insaeit Agent.app"
 echo "==> DMG signature check passed"
 

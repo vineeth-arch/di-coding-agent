@@ -319,6 +319,7 @@ export function encodeScalar(v: string): string {
   const needsQuote =
     v === '' ||
     /^[[\]{}*&!%@`|>\-?:#,']/.test(v) ||
+    // eslint-disable-next-line no-control-regex -- control characters are what must be quoted
     /[:#]|[\u0000-\u001f\u007f"\\]/.test(v) ||
     /^\s|\s$/.test(v) ||
     RESERVED.test(v) ||

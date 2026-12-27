@@ -2,6 +2,8 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import { rendererConfig } from './vite.renderer'
 
+const backend = `http://${process.env.DICODING_ADDR ?? '127.0.0.1:5399'}`
+
 export default defineConfig(({ mode }) => ({
   root: resolve('src/renderer'),
   ...rendererConfig(mode),
@@ -14,10 +16,10 @@ export default defineConfig(({ mode }) => ({
     port: Number(process.env.WEB_RENDERER_PORT ?? 5181),
     strictPort: true,
     proxy: {
-      '/health': 'http://127.0.0.1:5399',
-      '/jazmem': 'http://127.0.0.1:5399',
-      '/mcp': 'http://127.0.0.1:5399',
-      '/v1': 'http://127.0.0.1:5399',
+      '/health': backend,
+      '/jazmem': backend,
+      '/mcp': backend,
+      '/v1': backend,
     },
   },
 }))
