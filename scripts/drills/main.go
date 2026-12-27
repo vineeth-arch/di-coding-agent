@@ -26,7 +26,6 @@ const (
 	first    = "DRILL-ONE"
 	second   = "DRILL-TWO"
 	recovery = "Continue from where you left off."
-	settle   = 3 * time.Second
 )
 
 func main() {
@@ -53,6 +52,7 @@ func main() {
 		{"newer-db", newerDB},
 		{"migration-backup", migrationBackup},
 		{"port-taken", portTaken},
+		{"shutdown-draining", shutdownDraining},
 	}
 	for _, name := range names {
 		known := false
@@ -262,9 +262,6 @@ func (b *backend) healthy(within time.Duration) time.Duration {
 func (e *env) up() *backend {
 	b := e.start(e.path("data"), freeAddr())
 	b.healthy(20 * time.Second)
-	// The backend handles SIGTERM only once startup has finished, shortly after
-	// /health answers; sigterm-at-healthy covers that window.
-	time.Sleep(time.Until(b.started.Add(settle)))
 	return b
 }
 
@@ -429,6 +426,27 @@ func shutdownBusy(e *env, mode string) string {
 	}))
 }
 
+// shutdownDraining holds shutdown open with an agent that ignores SIGTERM, and
+// wants /health to say the backend is going away.
+func shutdownDraining(e *env) string {
+	e.configure("stubborn")
+	b := e.up()
+	e.turn(b)
+	b.cmd.Process.Signal(syscall.SIGTERM)
+	draining := false
+	client := http.Client{Timeout: time.Second}
+	for !draining && !b.exited(0) {
+		if res, err := client.Get("http://" + b.addr + "/health"); err == nil {
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			draining = bytes.Contains(body, []byte(`"draining":true`))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	exited := b.exited(30 * time.Second)
+	return report(fmt.Sprintf("draining=%t state=%q", draining, b.cmd.ProcessState), draining && exited && clean(b))
+}
+
 // userMessages counts the user messages in a thread's history carrying marker.
 func userMessages(b *backend, id, marker string) int {
 	var walk func(any) int
@@ -461,21 +479,29 @@ func kill9(e *env) string {
 	e.configure("child")
 	b := e.up()
 	id := e.turn(b)
+	e.wait("the grandchild", 5*time.Second, func() bool { return len(e.pids("child")) > 0 })
 	old := e.pids("agent")
+	oldChildren := e.pids("child")
 	b.cmd.Process.Kill()
 	<-b.done
 	next := e.start(b.data, b.addr)
 	took := next.healthy(10 * time.Second)
-	time.Sleep(3 * time.Second)
+	// The turn is resumed after the leftovers are dealt with.
+	e.wait("the resumed turn", 20*time.Second, func() bool { return e.prompts(recovery) > 0 })
 	messages := userMessages(next, id, first)
-	agents, children := 0, len(e.alive("child"))
+	agents, children := 0, 0
 	for _, pid := range old {
 		if syscall.Kill(pid, 0) == nil {
 			agents++
 		}
 	}
+	for _, pid := range oldChildren {
+		if syscall.Kill(pid, 0) == nil {
+			children++
+		}
+	}
 	return report(fmt.Sprintf("healthy=%.2fs user_messages=%d old_agents_alive=%d/%d old_grandchildren_alive=%d recovery_prompts=%d",
-		took.Seconds(), messages, agents, len(old), children, e.prompts(recovery)), messages == 1 && agents == 0)
+		took.Seconds(), messages, agents, len(old), children, e.prompts(recovery)), messages == 1 && agents == 0 && children == 0)
 }
 
 func reopen(e *env, mode string) string {
@@ -488,6 +514,9 @@ func reopen(e *env, mode string) string {
 	overlap := !a.exited(0)
 	if !a.exited(20 * time.Second) {
 		fail("first backend did not exit")
+	}
+	if !clean(a) {
+		fail("first backend did not shut down cleanly: %s", a.cmd.ProcessState)
 	}
 	time.Sleep(time.Second)
 	if b.exited(0) {
@@ -510,6 +539,9 @@ func quitWithQueue(e *env, mode string) string {
 	took, ok := b.stop(30 * time.Second)
 	if !ok {
 		fail("did not exit within 30s")
+	}
+	if !clean(b) {
+		fail("did not shut down cleanly: %s", b.cmd.ProcessState)
 	}
 	during := e.prompts(second)
 	closed := strings.Count(b.stderr.String(), "database is closed")
@@ -561,8 +593,8 @@ func sqlite(db, query string) string {
 // freshData boots once, stops, and returns a copy of the data folder.
 func (e *env) freshData() string {
 	b := e.up()
-	if _, ok := b.stop(30 * time.Second); !ok {
-		fail("fresh backend did not stop")
+	if _, ok := b.stop(30 * time.Second); !ok || !clean(b) {
+		fail("fresh backend did not stop cleanly: %s", b.cmd.ProcessState)
 	}
 	must(0, os.CopyFS(e.path("copy"), os.DirFS(b.data)))
 	return e.path("copy")
@@ -661,6 +693,9 @@ func agent(dir, mode string) {
 		}
 		switch msg.Method {
 		case "initialize":
+			if mode == "stubborn" {
+				signal.Ignore(syscall.SIGTERM)
+			}
 			reply(msg.ID, map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true}})
 		case "session/new":
 			reply(msg.ID, map[string]any{"sessionId": fmt.Sprintf("drill-%d", os.Getpid())})
@@ -710,5 +745,8 @@ func agent(dir, mode string) {
 				reply(msg.ID, map[string]any{})
 			}
 		}
+	}
+	if mode == "stubborn" {
+		time.Sleep(time.Minute)
 	}
 }

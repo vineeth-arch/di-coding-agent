@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -63,6 +65,12 @@ import (
 )
 
 func runServe(args []string) error {
+	// Caught from here on: /health answers before startup has finished, and a
+	// signal in that window must still shut down cleanly. Startup runs to its
+	// end first, as fx skips every stop hook when its start context is cancelled.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
 	fxApp := fx.New(serveOptions(args)...)
 	if err := fxApp.Err(); err != nil {
 		return conciseError(err)
@@ -72,11 +80,19 @@ func runServe(args []string) error {
 	if err := fxApp.Start(ctx); err != nil {
 		return conciseError(err)
 	}
-	shutdown := <-fxApp.Wait()
+	var shutdown fx.ShutdownSignal
+	select {
+	case shutdown.Signal = <-signals:
+	case shutdown = <-fxApp.Wait():
+	}
 	fmt.Fprintf(os.Stderr, "jaz server stopping signal=%v exit_code=%d\n", shutdown.Signal, shutdown.ExitCode)
 	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return conciseError(fxApp.Stop(ctx))
+	err := conciseError(fxApp.Stop(ctx))
+	if err == nil && shutdown.ExitCode != 0 {
+		return errors.New("jaz server stopped after a failure")
+	}
+	return err
 }
 
 func serveOptions(args []string) []fx.Option {
@@ -298,6 +314,10 @@ func conciseError(err error) error {
 	if err == nil {
 		return nil
 	}
+	// A network error keeps its wrappers: its own text names the address.
+	if opErr, ok := errors.AsType[*net.OpError](err); ok {
+		return opErr
+	}
 	for unwrapped := errors.Unwrap(err); unwrapped != nil; unwrapped = errors.Unwrap(err) {
 		err = unwrapped
 	}
@@ -358,6 +378,7 @@ func startServer(
 	recordObservers *integrationingest.Observers,
 	ingestWriter integrationingest.MaterializingWriter,
 	di *app.DIModuleServices,
+	shutdowner fx.Shutdowner,
 ) error {
 	authKey := string(runtimeAuthKey)
 	var autoFailover server.AutoFailover
@@ -522,11 +543,7 @@ func startServer(
 			if err != nil {
 				return err
 			}
-			go func() {
-				if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
-					fmt.Fprintln(os.Stderr, "serve:", err)
-				}
-			}()
+			go serveHTTP(srv, listener, shutdowner)
 			handler.WarmSlowACPAuth()
 			if err := botService.Declare(ctx, cfg.Bots); err != nil {
 				_ = listener.Close()
@@ -600,6 +617,13 @@ func startServer(
 	})
 	app.StartSwarm(lc, swarmService, handler.NotifyQueuedThread)
 	return nil
+}
+
+func serveHTTP(srv *http.Server, listener net.Listener, shutdowner fx.Shutdowner) {
+	if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
+		fmt.Fprintln(os.Stderr, "serve:", err)
+		_ = shutdowner.Shutdown(fx.ExitCode(1))
+	}
 }
 
 func stopHTTPServer(ctx context.Context, srv *http.Server) error {
