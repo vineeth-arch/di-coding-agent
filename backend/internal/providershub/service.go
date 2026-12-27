@@ -241,9 +241,11 @@ func (s *Service) agentProvider(agent string) (provider.ResolvedModelProvider, b
 	return s.modelProvider(billed), billed != ""
 }
 
-// paidProvider reports a model provider that bills per use.
+// paidProvider reports a model provider that bills per use. One Jaz does not
+// know counts as paid: the agent may hold its own key for it.
 func paidProvider(entry provider.ResolvedModelProvider) bool {
-	return !provider.IsLocalProvider(entry.ID, entry.Meta.BaseURL) && (entry.Meta.PaidAPI || entry.Meta.RequiresAPIKey)
+	known := entry.BuiltIn || entry.Configured
+	return !provider.IsLocalProvider(entry.ID, entry.Meta.BaseURL) && (!known || entry.Meta.PaidAPI || entry.Meta.RequiresAPIKey)
 }
 
 // AllowLaunch is the acp.LaunchPolicy: an agent process that would bill per use

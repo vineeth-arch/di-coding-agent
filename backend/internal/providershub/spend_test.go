@@ -47,7 +47,7 @@ func TestAllowLaunchBlocksPaidUseUntilTheSwitchIsOn(t *testing.T) {
 			t.Errorf("%s subscription: %v", agent, err)
 		}
 	}
-	for _, id := range []string{"openrouter", "openai", "deepseek", "relay"} {
+	for _, id := range []string{"openrouter", "openai", "deepseek", "relay", "unlisted"} {
 		paid[id] = viaProvider(id)
 	}
 	for id, launch := range paid {
