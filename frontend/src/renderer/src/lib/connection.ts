@@ -43,6 +43,7 @@ import { clientRuntime } from '@/lib/clientRuntime'
 import { loadBrowserCredential, saveBrowserCredential, forgetBrowserCredential } from '@/lib/browserCredentials'
 import { queryClient } from '@/lib/query/queryClient'
 import { fetchHostedCloudConfig, fetchServerDiscovery, readAccess, readCloudAccess, type ServerDiscovery } from '@/lib/connectionProbe'
+import type { BackendStatus } from '@shared/backendStatus'
 import type { ResourceTicket, SessionSnapshot, VerifiedSession } from '@shared/connectionSession'
 import { LOCAL_BACKEND_URL as LOCAL_URL } from '@shared/localBackend'
 
@@ -58,6 +59,8 @@ export type ConnectionState = {
   oidcLoginUrl: string
   capabilities: ServerCapabilities
   user: CloudUser | null
+  // The local backend's process as the desktop shell, or a failed start, last reported it.
+  backend: BackendStatus | null
 }
 export type ConnectionMode = 'local' | 'remote'
 type ConnectionPreference = { mode: ConnectionMode; remoteUrl?: string }
@@ -99,6 +102,8 @@ export const ownsConnection = desktop?.owner ?? clientRuntime.windowKind === 'ma
 let authoritative = desktop?.snapshot
 let attempt: Attempt | null = null
 let pollTimer: ReturnType<typeof setTimeout> | undefined
+// Runs the pending probe now instead of at its timer.
+let resume: (() => void) | undefined
 const discoveryCache = new Map<string, DiscoverySuccess>()
 let state: ConnectionState = {
   status: 'checking',
@@ -106,6 +111,7 @@ let state: ConnectionState = {
   error: null,
   ...DEFAULT_META,
   user: null,
+  backend: null,
 }
 const listeners = new Set<() => void>()
 
@@ -183,6 +189,7 @@ function invalidate(): void {
   attempt?.controller.abort()
   attempt = null
   clearTimeout(pollTimer)
+  resume = undefined
   clearApiSession()
   void queryClient.cancelQueries()
   queryClient.clear()
@@ -350,7 +357,7 @@ async function probeAndVerify(value: Attempt, options: ProbeOptions): Promise<st
     if (!discovery.ok) {
       if (options.retryOnRecoverable && discovery.recoverable) {
         setState({ status: 'disconnected', error: discovery.error })
-        pollTimer = setTimeout(() => void run(false), 5000)
+        retryLater(() => void run(false))
         return discovery.error
       }
       if (!options.fallbackMeta) {
@@ -426,7 +433,7 @@ async function probeAndVerify(value: Attempt, options: ProbeOptions): Promise<st
           }
           if (options.retryOnRecoverable && refreshed.recoverable) {
             setState({ status: 'disconnected', error: refreshed.error })
-            pollTimer = setTimeout(() => void run(false), 5000)
+            retryLater(() => void run(false))
             return refreshed.error
           }
         }
@@ -465,7 +472,7 @@ async function probeAndVerify(value: Attempt, options: ProbeOptions): Promise<st
         }
         if (options.retryOnRecoverable && refreshed.recoverable) {
           setState({ status: 'disconnected', error: refreshed.error })
-          pollTimer = setTimeout(() => void run(false), 5000)
+          retryLater(() => void run(false))
           return refreshed.error
         }
         block(refreshed.error, false, meta)
@@ -473,7 +480,7 @@ async function probeAndVerify(value: Attempt, options: ProbeOptions): Promise<st
       }
       if (options.retryOnRecoverable && access.recoverable) {
         setState({ status: 'disconnected', error: access.error })
-        pollTimer = setTimeout(() => void run(false), 5000)
+        retryLater(() => void run(false))
         return access.error
       }
       block(access.error, false, meta)
@@ -494,11 +501,63 @@ async function probeAndVerify(value: Attempt, options: ProbeOptions): Promise<st
   return run(Boolean(options.useCachedDiscovery))
 }
 
+function retryLater(run: () => void): void {
+  resume = () => {
+    clearTimeout(pollTimer)
+    run()
+  }
+  pollTimer = setTimeout(run, 5000)
+}
+
+function backendDown(): boolean {
+  return Boolean(state.backend && state.backend.state !== 'ready' && isLocalBackendUrl(state.url))
+}
+
+function applyBackend(backend: BackendStatus): void {
+  const down = backend.state !== 'ready'
+  if (!isLocalBackendUrl(state.url)) {
+    setState({ backend })
+  } else if (down) {
+    setState({ backend, ...(state.status === 'connected' ? { status: 'reconnecting' as const, error: backend.reason ?? null } : {}) })
+  } else {
+    setState({ backend })
+    recover()
+  }
+}
+
+// The local backend is up again: don't wait for the next poll to find out.
+function recover(): void {
+  if (state.status === 'connected') return
+  if (!ownsConnection) {
+    if (state.status === 'reconnecting') setState({ status: 'connected', error: null, backend: null })
+  } else if (resume) {
+    resume()
+  } else if (state.status === 'disconnected' && state.error) {
+    void startLocal()
+  }
+}
+
+export async function retryBackend(): Promise<void> {
+  const result = await clientRuntime.startLocalBackend?.()
+  if (result && !result.ok) {
+    setState({ backend: { ...state.backend, state: 'failed', reason: result.error } })
+    return
+  }
+  setState({ backend: null })
+  recover()
+}
+
 // A single missed probe is usually a busy client or backend, not an outage.
-function schedulePoll(value: Attempt, candidate: Candidate, missed = false): void {
+function schedulePoll(value: Attempt, candidate: Candidate, missed = false, delay = 5000): void {
   clearTimeout(pollTimer)
+  resume = () => schedulePoll(value, candidate, missed, 0)
   pollTimer = setTimeout(async () => {
     if (!current(value)) {
+      return
+    }
+    // The shell is restarting its backend and says when it is back.
+    if (clientRuntime.onBackendStatus && backendDown()) {
+      schedulePoll(value, candidate, missed)
       return
     }
     const discovery = await discoverServer(value.url, value.controller.signal)
@@ -547,11 +606,12 @@ function schedulePoll(value: Attempt, candidate: Candidate, missed = false): voi
       }
       if (missed) {
         setState({ status: 'reconnecting', error: access.error })
-        if (ownsConnection && isLocalBackendUrl(value.url)) {
-          await clientRuntime.startLocalBackend?.()
+        if (ownsConnection && isLocalBackendUrl(value.url) && !clientRuntime.onBackendStatus) {
+          const started = await clientRuntime.startLocalBackend?.()
           if (!current(value)) {
             return
           }
+          if (started && !started.ok) setState({ backend: { state: 'failed', reason: started.error } })
         }
       }
     } else {
@@ -559,10 +619,10 @@ function schedulePoll(value: Attempt, candidate: Candidate, missed = false): voi
         setResourceTicket(value.url, access.ticket)
       }
       const nextUser = 'user' in access && access.user ? access.user : state.user
-      setState({ status: 'connected', error: null, user: nextUser })
+      setState({ status: 'connected', error: null, backend: null, user: nextUser })
     }
     schedulePoll(value, { ...candidate, token: cachedApiAuthToken(value.url), meta }, !access.ok)
-  }, 5000)
+  }, delay)
 }
 
 function consumeWebOidcCallback(): string | null {
@@ -920,6 +980,17 @@ if (clientRuntime.kind === 'electron' && ownsConnection && clientRuntime.onOidcC
   clientRuntime.onOidcCallback((rawUrl) => {
     void completeOidcCallback(rawUrl)
   })
+}
+
+if (clientRuntime.onBackendStatus) {
+  let reported = false
+  clientRuntime.onBackendStatus((status) => {
+    reported = true
+    applyBackend(status)
+  })
+  void clientRuntime.getBackendStatus?.().then((status) => {
+    if (!reported) applyBackend(status)
+  }, () => {})
 }
 
 bridge?.subscribe((snapshot) => {

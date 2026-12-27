@@ -63,13 +63,14 @@ async function settle() {
   }
 }
 
-async function fixture({ auth, authMe, authExchange, authRefresh, authLogout, cloudConfig, discovery, storedValues = [], sessionStoredValues = [], encryptCredential, decryptCredential, health, notifications = false, startLocalBackend, renderNotifications = false, owner = true, attached = true, windowKind = owner ? 'main' : 'board', initialSnapshot, feature, web = false, locationHref = 'http://localhost/', browserCredentials = new Map(), saveBrowserCredential, loadBrowserCredential, cloudUrl, localEnabled } = {}) {
+async function fixture({ auth, authMe, authExchange, authRefresh, authLogout, cloudConfig, discovery, storedValues = [], sessionStoredValues = [], encryptCredential, decryptCredential, health, notifications = false, startLocalBackend, renderNotifications = false, owner = true, attached = true, windowKind = owner ? 'main' : 'board', initialSnapshot, feature, web = false, locationHref = 'http://localhost/', browserCredentials = new Map(), saveBrowserCredential, loadBrowserCredential, cloudUrl, localEnabled, backendEvents = false } = {}) {
   const stored = new Map(storedValues)
   const sessionStored = new Map(sessionStoredValues)
   const configured = []
   const openedExternal = []
   let oidcBeginCalls = 0
   let oidcCallbackHandler = null
+  let backendHandler = null
   const windowListeners = new Map()
   const timers = new Map()
   let nextTimer = 0
@@ -131,6 +132,13 @@ async function fixture({ auth, authMe, authExchange, authRefresh, authLogout, cl
       encryptCredential,
       decryptCredential,
       startLocalBackend,
+      ...(backendEvents ? {
+        onBackendStatus: (handler) => {
+          backendHandler = handler
+          return () => {}
+        },
+        getBackendStatus: async () => ({ state: 'ready' }),
+      } : {}),
       beginOidcSignIn: async () => {
         oidcBeginCalls += 1
         return { redirectUri: 'http://127.0.0.1:43123/auth/callback' }
@@ -234,6 +242,7 @@ async function fixture({ auth, authMe, authExchange, authRefresh, authLogout, cl
     timers,
     session,
     browserCredentials,
+    backend: (status) => backendHandler(status),
   }
 }
 
@@ -520,6 +529,60 @@ test('a local backend that stays down across consecutive polls is restarted', as
   expect(starts).toBe(3)
   expect(await poll(true)).toBe('connected')
   expect(starts).toBe(3)
+})
+
+async function localFixture(options = {}) {
+  const state = { online: true, starts: 0 }
+  const fixtureResult = await fixture({
+    startLocalBackend: async () => {
+      state.starts += 1
+      return options.start?.(state.starts) ?? { ok: true, url: 'http://127.0.0.1:5399', key: 'local-bootstrap-key' }
+    },
+    discovery: () => state.online
+      ? Response.json({ ok: true, mode: 'local', auth: 'bearer', capabilities: {} })
+      : Response.json({ ok: false }, { status: 503 }),
+    auth: () => Response.json({ ok: true, auth_kind: 'bearer' }),
+    backendEvents: options.backendEvents,
+  })
+  const run = async (delay) => {
+    const [id, timer] = [...fixtureResult.timers.entries()].find(([, entry]) => entry.delay === delay)
+    fixtureResult.timers.delete(id)
+    await timer.callback()
+    await settle()
+  }
+  return { ...fixtureResult, state, run, status: () => fixtureResult.connection.useConnection() }
+}
+
+test('a restart reported by the shell shows as reconnecting, and ready recovers without waiting for the next poll', async () => {
+  const { backend, state, run, status, timers } = await localFixture({ backendEvents: true })
+  state.online = false
+  backend({ state: 'restarting', reason: 'The backend stopped unexpectedly.' })
+  expect(status()).toMatchObject({ status: 'reconnecting', backend: { state: 'restarting', reason: 'The backend stopped unexpectedly.' } })
+  await run(5_000)
+  await run(5_000)
+  expect(state.starts).toBe(1)
+  expect(status().status).toBe('reconnecting')
+  state.online = true
+  backend({ state: 'ready' })
+  await run(0)
+  expect(status()).toMatchObject({ status: 'connected', backend: null })
+  expect([...timers.values()].filter((timer) => timer.delay === 5_000)).toHaveLength(1)
+})
+
+test('without shell events, the reason a restart failed reaches the user and retry asks again', async () => {
+  const { connection, state, run, status } = await localFixture({
+    start: (n) => n === 2 || n === 3 ? { ok: false, error: 'Port 5399 is already in use.' } : undefined,
+  })
+  state.online = false
+  await run(5_000)
+  await run(5_000)
+  expect(status()).toMatchObject({ status: 'reconnecting', backend: { state: 'failed', reason: 'Port 5399 is already in use.' } })
+  await connection.retryBackend()
+  expect(status().backend).toMatchObject({ state: 'failed' })
+  state.online = true
+  await connection.retryBackend()
+  await run(0)
+  expect(status()).toMatchObject({ status: 'connected', backend: null })
 })
 
 test('an unauthenticated health probe does not unlock saved credentials', async () => {
