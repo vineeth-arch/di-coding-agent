@@ -229,6 +229,12 @@ func (e *env) start(data, addr string) *backend {
 }
 
 func (b *backend) exited(within time.Duration) bool {
+	// An exit that has happened wins over a zero wait, which select would not say.
+	select {
+	case <-b.done:
+		return true
+	default:
+	}
 	select {
 	case <-b.done:
 		return true
