@@ -27,3 +27,9 @@ export function toggleStash(draftKey: string, current: ComposerDraft): { next: C
 export function isStashKey(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; isComposing?: boolean }): boolean {
   return !e.isComposing && e.key.toLowerCase() === 'x' && Boolean(e.metaKey || e.ctrlKey) && Boolean(e.shiftKey) && !e.altKey
 }
+
+export function discardThreadDrafts(threadId: string): void {
+  const draftKey = `jaz.sessionDraft.${threadId}`
+  discardDraft(draftKey, 'local')
+  discardDraft(stashKey(draftKey), 'local')
+}

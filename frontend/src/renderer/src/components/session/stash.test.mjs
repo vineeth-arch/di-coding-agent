@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test'
-import { isStashKey, readStash, toggleStash } from './stash'
+import { discardThreadDrafts, isStashKey, readStash, toggleStash } from './stash'
+import { readStoredDraft, writeStoredDraft } from './useComposerDraft'
 
 const items = new Map()
 beforeEach(() => {
@@ -46,4 +47,13 @@ test('the shortcut is Command or Control, Shift and X', () => {
   expect(isStashKey({ ...press, shiftKey: false })).toBe(false)
   expect(isStashKey({ ...press, altKey: true })).toBe(false)
   expect(isStashKey({ ...press, isComposing: true })).toBe(false)
+})
+
+test('a deleted thread leaves neither a draft nor a stash', () => {
+  const key = 'jaz.sessionDraft.gone'
+  toggleStash(key, draft('aside'))
+  writeStoredDraft(key, 'local', draft('typed'))
+  discardThreadDrafts('gone')
+  expect(readStash(key)).toBeNull()
+  expect(readStoredDraft(key, 'local')).toBeNull()
 })
