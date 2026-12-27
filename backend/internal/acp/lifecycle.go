@@ -97,11 +97,17 @@ func waited(wait func()) <-chan struct{} {
 	return done
 }
 
-// CloseContext is Close, giving up on whatever is still running when ctx ends.
-func (m *Manager) CloseContext(ctx context.Context) {
+// Drain refuses every new turn and launch from now on, so nothing starts, and
+// no queued prompt runs, once shutdown has begun.
+func (m *Manager) Drain() {
 	m.admission.Lock()
 	m.closed = true
 	m.admission.Unlock()
+}
+
+// CloseContext is Close, giving up on whatever is still running when ctx ends.
+func (m *Manager) CloseContext(ctx context.Context) {
+	m.Drain()
 	m.stopLaunches()
 	launchCtx, cancelLaunchWait := context.WithTimeout(ctx, launchCloseTimeout)
 	Await(launchCtx, m.log, "agents still starting", waited(m.launches.Wait))

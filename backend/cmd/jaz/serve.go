@@ -621,6 +621,12 @@ func startServer(
 		return errors.Join(handler.ResumeQueuedTurns(), botService.WatchAll())
 	})
 	app.StartSwarm(lc, swarmService, handler.NotifyQueuedThread)
+	// Appended last so that it stops first.
+	lc.Append(fx.Hook{OnStop: func(context.Context) error {
+		handler.BeginDrain()
+		manager.Drain()
+		return nil
+	}})
 	return nil
 }
 
