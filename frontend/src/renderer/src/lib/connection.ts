@@ -541,7 +541,9 @@ function recover(): void {
 }
 
 export async function retryBackend(): Promise<void> {
-  const result = await clientRuntime.startLocalBackend?.()
+  const result = await clientRuntime.startLocalBackend?.().catch((error: unknown) => (
+    { ok: false, error: error instanceof Error ? error.message : 'Could not restart it.' }
+  ))
   if (result && !result.ok) {
     setState({ backend: { ...state.backend, state: 'failed', reason: result.error } })
     return

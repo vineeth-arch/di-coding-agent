@@ -6,8 +6,8 @@ const FILES = 5
 
 export function redact(text: string): string {
   return text
-    .replace(/((?:key|token)=["']?)[^\s&"']+/gi, '$1***')
-    .replace(/((?:key|token)"\s*:\s*")[^"]+/gi, '$1***')
+    .replace(/((?:key|token|secret|password)=["']?)[^\s&"']+/gi, '$1***')
+    .replace(/((?:key|token|secret|password)"\s*:\s*")[^"]+/gi, '$1***')
     .replace(/(Bearer\s+)[\w.~+/=-]+/gi, '$1***')
     .replace(/\b(sk-|gh[a-z]_|github_pat_)[\w-]{8,}/g, '$1***')
     .replace(/(\b[a-z][\w+.-]*:\/\/)[^\s/"']+@/gi, '$1***@')

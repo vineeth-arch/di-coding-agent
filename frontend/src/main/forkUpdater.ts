@@ -195,11 +195,16 @@ restore() {
   dir=$(plutil -extract dir raw -o - "$B") && at=$(plutil -extract created_at raw -o - "$B") || return
   at=$(printf %s "$at" | sed -E 's/\\.[0-9]+//; s/Z$/+0000/; s/([+-][0-9]{2}):([0-9]{2})$/\\1\\2/')
   at=$(date -j -f %Y-%m-%dT%H:%M:%S%z "$at" +%s) && [ "$at" -ge ${began} ] || return
-  for n in jaz.sqlite jazmem.sqlite; do cp "$dir/$n" "$D/$n.restore" || return; done
-  for n in jaz.sqlite jazmem.sqlite; do
-    mv "$D/$n" "$D/$n.failed-update"
-    rm -f "$D/$n-wal" "$D/$n-shm"
-    mv "$D/$n.restore" "$D/$n"
+  [ -s "$dir/jaz.sqlite" ] || return
+  files=jaz.sqlite; [ -e "$dir/jazmem.sqlite" ] && files="$files jazmem.sqlite"
+  for n in $files; do cp "$dir/$n" "$D/$n.restore" || return; done
+  # Each step leaves a usable database behind if this stops halfway.
+  for n in $files; do
+    rm -f "$D/$n.failed-update" "$D/$n.failed-update-wal"
+    ln "$D/$n" "$D/$n.failed-update"
+    mv -f "$D/$n-wal" "$D/$n.failed-update-wal"
+    rm -f "$D/$n-shm"
+    mv -f "$D/$n.restore" "$D/$n"
   done
 }
 

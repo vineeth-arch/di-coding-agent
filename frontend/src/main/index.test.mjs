@@ -16,6 +16,7 @@ const app = {
   requestSingleInstanceLock: () => false,
   setAsDefaultProtocolClient: noop,
   isReady: () => ready,
+  whenReady: () => Promise.resolve(),
   quit: () => quits.push('quit'),
   on: (name, handler) => (handlers[name] = handler),
 }
@@ -24,9 +25,10 @@ const stops = []
 let launcherTeardowns = 0
 
 const stubs = {
-  electron: { app, BrowserWindow: class {}, Menu: {}, dialog: {}, ipcMain: {}, nativeTheme: {}, screen: {}, session: {}, shell: {} },
+  electron: { app, BrowserWindow: class {}, Menu: {}, dialog: {}, ipcMain: {}, nativeTheme: {}, powerMonitor: { on: (name, handler) => (handlers[name] = handler) }, screen: {}, session: {}, shell: {} },
   '../assets/jaz-icon-1024.png?asset': { default: '' },
   './backend': {
+    onBackendKeyChange: noop,
     startLocalBackend: noop,
     stopLocalBackend: () => stops.push('fire-and-forget'),
     terminateLocalBackend: (options) => {
@@ -99,4 +101,14 @@ test('quitting waits up to 20 s for the backend, then quits', async () => {
   const last = quitEvent()
   handlers['before-quit'](last)
   expect(last.prevented).toBe(false)
+})
+
+test('logging out or shutting down the Mac is never held up', async () => {
+  await import('./index?system-ending')
+  await setImmediate()
+  handlers.shutdown()
+  const event = quitEvent()
+  handlers['before-quit'](event)
+  expect(event.prevented).toBe(false)
+  expect(stops).toHaveLength(2)
 })

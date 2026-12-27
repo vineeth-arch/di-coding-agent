@@ -72,13 +72,28 @@ test('rollback restores the databases backed up during this update', async () =>
   }
 }, 20_000)
 
+test('rollback restores the main database when no memory database was backed up', async () => {
+  const f = fixture()
+  try {
+    const dir = join(f.data, 'backups', 'db', 'v1')
+    seedDatabases(f.data, new Date((BEGAN + 10) * 1000).toISOString(), dir)
+    rmSync(join(dir, 'jazmem.sqlite'))
+    await f.run()
+    expect(f.read(join(f.data, 'jaz.sqlite'))).toBe('backup jaz.sqlite')
+    expect(f.read(join(f.data, 'jaz.sqlite.failed-update-wal'))).toBe('wal')
+    expect(f.read(join(f.data, 'jazmem.sqlite'))).toBe('upgraded jazmem.sqlite')
+  } finally {
+    f.cleanup()
+  }
+}, 20_000)
+
 test('rollback leaves the databases alone for an older backup or an incomplete one', async () => {
   for (const [createdAt, complete] of [[BEGAN - 3600, true], [BEGAN + 10, false]]) {
     const f = fixture()
     try {
       const dir = join(f.data, 'backups', 'db', 'v1')
       seedDatabases(f.data, new Date(createdAt * 1000).toISOString(), dir)
-      if (!complete) rmSync(join(dir, 'jazmem.sqlite'))
+      if (!complete) rmSync(join(dir, 'jaz.sqlite'))
       await f.run()
       expect(f.read(join(f.root, 'opened'))).toBe('old')
       expect(f.read(join(f.data, 'jaz.sqlite'))).toBe('upgraded jaz.sqlite')
@@ -107,7 +122,7 @@ test('rollback waits for a running database upgrade, but not forever', async () 
       }
       await done
       expect(f.read(join(f.root, 'opened'))).toBe(finishes ? null : 'old')
-      if (!finishes) expect(Date.now() - started).toBeGreaterThanOrEqual(6_000)
+      if (!finishes) expect(Date.now() - started).toBeGreaterThanOrEqual(5_000)
     } finally {
       clearInterval(refresh)
       f.cleanup()

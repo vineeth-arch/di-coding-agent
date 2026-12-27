@@ -16,7 +16,7 @@ import type { BackendStatus } from '@shared/backendStatus'
 
 const LOCAL_HEALTH_URL = `${LOCAL_BACKEND_URL}/health`
 // Mutable so that tests do not have to wait out the real windows.
-export const backendTiming = { startMs: 30_000, healthMs: 2_000, pollMs: 5_000, hangMs: 30_000, stopMs: 20_000, drainMs: 30_000 }
+export const backendTiming = { startMs: 60_000, healthMs: 2_000, pollMs: 5_000, hangMs: 30_000, stopMs: 20_000, drainMs: 30_000 }
 const RESTART_DELAYS_MS = [500, 2_000, 5_000]
 const FAILURE_WINDOW_MS = 5 * 60_000
 const LOGIN_ENV_KEYS = ['PATH', 'JAZ_BUNDLED_TELEGRAM_APP_ID', 'JAZ_BUNDLED_TELEGRAM_APP_HASH'] as const
@@ -669,7 +669,8 @@ async function runStart(started: number): Promise<LocalBackendResult> {
   }
 
   const proc = child
-  const deadline = Date.now() + backendTiming.startMs
+  // A dev start may compile the backend first.
+  const deadline = Date.now() + backendTiming.startMs * (app.isPackaged ? 1 : 5)
   let authError: string | null = null
   while (Date.now() < deadline || (proc && migrating())) {
     if (started !== generation) return { ok: false, error: 'backend stopped' }

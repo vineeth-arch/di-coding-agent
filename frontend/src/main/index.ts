@@ -9,12 +9,13 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
 } from 'electron'
 import appIcon from '../assets/jaz-icon-1024.png?asset'
-import { startLocalBackend, terminateLocalBackend } from './backend'
+import { onBackendKeyChange, startLocalBackend, terminateLocalBackend } from './backend'
 import { registerBackendIpc } from './backendIpc'
 import { attachBrowserNavigationCommands, attachBrowserNavigationShortcuts } from '@main/browserNavigation'
 import { attachBrowserCloseShortcut } from '@main/browserCloseShortcut'
@@ -107,6 +108,7 @@ const connectionSession = createConnectionSession({
     }),
   stopConsumers: () => notifications.stop(),
 })
+onBackendKeyChange((key) => connectionSession.refreshLocal(key))
 
 app.on('open-url', (event, url) => {
   event.preventDefault()
@@ -476,11 +478,15 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
+// Holding a quit cancels a logout, restart or shutdown, so then the backend is only told to stop.
+let systemEnding = false
+void app.whenReady().then(() => powerMonitor.on('shutdown', () => { systemEnding = true }))
+
 let quit: 'idle' | 'stopping' | 'ready' = 'idle'
 app.on('before-quit', (event) => {
   if (quit === 'ready') return
   // Hold the quit until the backend has had its drain time and really exited.
-  event.preventDefault()
+  if (!systemEnding) event.preventDefault()
   if (quit === 'stopping') return
   quit = 'stopping'
   oidcGate.clear()
@@ -491,6 +497,6 @@ app.on('before-quit', (event) => {
   if (app.isReady()) teardownLauncher()
   void terminateLocalBackend({ timeoutMs: 20_000, forceTimeoutMs: 1_000 }, 'before_quit').finally(() => {
     quit = 'ready'
-    app.quit()
+    if (!systemEnding) app.quit()
   })
 })
