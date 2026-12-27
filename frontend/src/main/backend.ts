@@ -5,18 +5,28 @@ import { join } from 'node:path'
 import { app, powerMonitor } from 'electron'
 import { createBackendEventStream } from '@main/notificationStream'
 import { setPowerActivity } from '@main/powerActivity'
-import { logMain } from './diagnostics'
+import { logMain, logsDir } from './diagnostics'
+import { appendLog, redact } from './logFile'
 import { localBackendCommand } from './backendCommand'
 import { LOCAL_BACKEND_URL } from '@shared/localBackend'
+import type { BackendStatus } from '@shared/backendStatus'
 
 const LOCAL_HEALTH_URL = `${LOCAL_BACKEND_URL}/health`
 const START_TIMEOUT_MS = 30_000
+const RESTART_DELAYS_MS = [500, 2_000, 5_000]
+const FAILURE_WINDOW_MS = 5 * 60_000
 const LOGIN_ENV_KEYS = ['PATH', 'JAZ_BUNDLED_TELEGRAM_APP_ID', 'JAZ_BUNDLED_TELEGRAM_APP_HASH'] as const
 
 let child: ChildProcess | null = null
 let exitError: string | null = null
-let stderrTail = ''
-let stdoutBuffer = ''
+let outputTail = ''
+// True from a start request until an intentional stop; only then is an exit unexpected.
+let wanted = false
+let starting: Promise<LocalBackendResult> | null = null
+let restartTimer: NodeJS.Timeout | null = null
+let failures: number[] = []
+let status: BackendStatus = { state: 'stopped' }
+const statusListeners = new Set<(status: BackendStatus) => void>()
 let startupKey = ''
 let startupRoot = ''
 const backendWork = {}
@@ -29,6 +39,42 @@ const activity = createBackendEventStream(
 function stopActivityStream(): void {
   activity.stop()
   powerMonitor.removeListener('resume', activity.reconnect)
+}
+
+const backendLogPath = (): string => join(logsDir(), 'backend.log')
+
+export function getBackendStatus(): BackendStatus {
+  return status
+}
+
+export function onBackendStatus(listener: (status: BackendStatus) => void): void {
+  statusListeners.add(listener)
+}
+
+function setStatus(next: BackendStatus): void {
+  status = { ...next, logPath: backendLogPath() }
+  for (const listener of statusListeners) listener(status)
+}
+
+function recordFailure(reason: string): void {
+  const now = Date.now()
+  failures = [...failures.filter((at) => now - at < FAILURE_WINDOW_MS), now]
+  const delay = RESTART_DELAYS_MS[failures.length - 1]
+  if (delay === undefined) {
+    backendLog('giving up after repeated failures', { reason })
+    setStatus({ state: 'failed', reason })
+    return
+  }
+  setStatus({ state: 'restarting', reason, attempt: failures.length, nextRetryAt: now + delay })
+  restartTimer = setTimeout(() => {
+    restartTimer = null
+    void ensureBackend()
+  }, delay)
+}
+
+function clearRestart(): void {
+  if (restartTimer) clearTimeout(restartTimer)
+  restartTimer = null
 }
 
 type HealthStatus = {
@@ -200,11 +246,35 @@ function captureStartupLine(line: string): void {
   if (root) startupRoot = root[1].trim()
 }
 
-function captureStartupOutput(chunk: Buffer): void {
-  stdoutBuffer += chunk.toString()
-  const lines = stdoutBuffer.split(/\r?\n/)
-  stdoutBuffer = lines.pop() ?? ''
-  for (const line of lines) captureStartupLine(line)
+// Line-buffered so that a secret split across two chunks is still masked.
+function captureOutput(stream: NodeJS.ReadableStream, echo: NodeJS.WriteStream, onLine?: (line: string) => void): void {
+  let buffer = ''
+  const keep = (line: string): void => {
+    onLine?.(line)
+    const clean = `${redact(line)}\n`
+    outputTail = (outputTail + clean).slice(-2_000)
+    try {
+      appendLog(backendLogPath(), clean)
+    } catch {
+      // a full or read-only disk must not take the backend down
+    }
+  }
+  stream.on('data', (chunk: Buffer) => {
+    echo.write(`[jaz] ${chunk}`)
+    const lines = (buffer + chunk.toString()).split(/\r?\n/)
+    buffer = lines.pop() ?? ''
+    lines.forEach(keep)
+  })
+  stream.on('end', () => {
+    if (buffer) keep(buffer)
+    buffer = ''
+  })
+}
+
+function exitReason(code: number | null, signal: NodeJS.Signals | null): string {
+  const how = signal ? `was killed by ${signal}` : `exited with code ${code}`
+  const tail = outputTail.trim().split('\n').slice(-5).join('\n')
+  return `backend ${how}${tail ? `: ${tail}` : ''}`
 }
 
 // The process listening on the backend port (POSIX only; Windows keeps the old backend).
@@ -381,7 +451,30 @@ function waitForExit(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
   })
 }
 
-export async function startLocalBackend(): Promise<LocalBackendResult> {
+export function startLocalBackend(): Promise<LocalBackendResult> {
+  // Asking again after the supervisor gave up is a fresh chance.
+  if (status.state === 'failed') failures = []
+  wanted = true
+  clearRestart()
+  return ensureBackend()
+}
+
+function ensureBackend(): Promise<LocalBackendResult> {
+  starting ??= runStart()
+    .then((result) => {
+      if (!wanted) return result
+      if (result.ok) setStatus({ state: 'ready' })
+      // A child that exited has already been counted; anything else is final.
+      else if (!child && status.state === 'starting') setStatus({ state: 'failed', reason: redact(result.error ?? '') })
+      return result
+    })
+    .finally(() => {
+      starting = null
+    })
+  return starting
+}
+
+async function runStart(): Promise<LocalBackendResult> {
   backendLog('start requested', { has_child: Boolean(child), child_pid: child?.pid })
   if (!child) await reapOrphan()
   let health = await readHealth()
@@ -394,9 +487,10 @@ export async function startLocalBackend(): Promise<LocalBackendResult> {
   if (health?.ok) return localBackendStartResult(health, child ? 'spawned' : 'adopted')
 
   if (!child) {
+    if (!wanted) return { ok: false, error: 'backend stopped' }
+    if (status.state !== 'restarting') setStatus({ state: 'starting' })
     exitError = null
-    stderrTail = ''
-    stdoutBuffer = ''
+    outputTail = ''
     startupKey = ''
     startupRoot = ''
     let proc: ChildProcess
@@ -404,40 +498,34 @@ export async function startLocalBackend(): Promise<LocalBackendResult> {
       proc = spawnBackend()
     } catch (err) {
       backendLog('spawn failed', { error: err instanceof Error ? err.message : String(err) })
+      recordFailure(redact(err instanceof Error ? err.message : String(err)))
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
     backendLog('spawned child', { pid: proc.pid, packaged: app.isPackaged })
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      captureStartupOutput(chunk)
-      process.stdout.write(`[jaz] ${chunk}`)
-    })
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      process.stderr.write(`[jaz] ${chunk}`)
-      stderrTail = (stderrTail + chunk.toString()).slice(-2_000)
-    })
-    proc.on('error', (err) => {
-      backendLog('child error', { pid: proc.pid, error: err.message })
+    if (proc.stdout) captureOutput(proc.stdout, process.stdout, captureStartupLine)
+    if (proc.stderr) captureOutput(proc.stderr, process.stderr)
+    const settle = (reason: () => string): void => {
       if (child !== proc) return
-      exitError = err.message
+      exitError = reason()
+      backendLog('child gone', { pid: proc.pid, detail: exitError })
       stopActivityStream()
       child = null
-    })
+      if (wanted) recordFailure(exitError)
+    }
+    proc.on('error', (err) => settle(() => redact(err.message)))
     proc.on('exit', (code, signal) => {
-      if (child !== proc) return
-      // a nonzero exit usually leaves the real reason on stderr; signal kills
-      // and clean exits get a plain message instead of "code null"
-      const detail = stderrTail.trim().split('\n').at(-1)
-      exitError = code
-        ? detail || `backend exited with code ${code}`
-        : `backend exited${signal ? ` (${signal})` : ''}`
-      backendLog('child exit', { pid: proc.pid, code, signal, detail: exitError })
       try {
         rmSync(pidFilePath())
       } catch {
         // already gone
       }
-      stopActivityStream()
-      child = null
+      // The last stderr lines can arrive after 'exit', but a grandchild may hold the pipe open forever.
+      const finish = (): void => settle(() => exitReason(code, signal))
+      const timer = setTimeout(finish, 200)
+      proc.once('close', () => {
+        clearTimeout(timer)
+        finish()
+      })
     })
     if (proc.pid) {
       try {
@@ -471,8 +559,16 @@ export async function startLocalBackend(): Promise<LocalBackendResult> {
   return { ok: false, error: 'timed out waiting for the backend to become healthy' }
 }
 
-export function stopLocalBackend(reason = 'stop'): void {
+function stopSupervising(): void {
+  wanted = false
+  failures = []
+  clearRestart()
   stopActivityStream()
+  setStatus({ state: 'stopped' })
+}
+
+export function stopLocalBackend(reason = 'stop'): void {
+  stopSupervising()
   const proc = takeLocalBackend()
   if (!proc) {
     backendLog('stop requested with no spawned child', { reason })
@@ -483,7 +579,7 @@ export function stopLocalBackend(reason = 'stop'): void {
 }
 
 export async function terminateLocalBackend(options: TerminateOptions = {}, reason = 'terminate'): Promise<void> {
-  stopActivityStream()
+  stopSupervising()
   const proc = takeLocalBackend()
   if (!proc) {
     backendLog('terminate requested with no spawned child', { reason })
