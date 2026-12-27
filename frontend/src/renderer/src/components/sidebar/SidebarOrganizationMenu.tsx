@@ -10,12 +10,15 @@ export interface SidebarViewState {
   groupBy: SidebarGroupBy
   sortBy: SidebarSortBy
   show: SidebarShowFilter
+  // Move finished chats into their own collapsed group.
+  tuck: boolean
 }
 
 export const DEFAULT_SIDEBAR_VIEW: SidebarViewState = {
   groupBy: 'project',
   sortBy: 'updated',
   show: 'all',
+  tuck: false,
 }
 
 const GROUP_BY_LABEL: Record<SidebarGroupBy, string> = {
@@ -37,6 +40,7 @@ const SHOW_LABEL: Record<SidebarShowFilter, string> = {
   unread: 'Unread',
   done: 'Done',
   unfinished: 'Not done',
+  snoozed: 'Snoozed',
 }
 
 const SECTION_HEADING: Record<SidebarGroupBy, string> = {
@@ -51,7 +55,8 @@ export function isDefaultSidebarView(view: SidebarViewState): boolean {
   return (
     view.groupBy === DEFAULT_SIDEBAR_VIEW.groupBy &&
     view.sortBy === DEFAULT_SIDEBAR_VIEW.sortBy &&
-    view.show === DEFAULT_SIDEBAR_VIEW.show
+    view.show === DEFAULT_SIDEBAR_VIEW.show &&
+    view.tuck === DEFAULT_SIDEBAR_VIEW.tuck
   )
 }
 
@@ -68,6 +73,7 @@ function storedSidebarView(): SidebarViewState {
         groupBy: isKeyOf(GROUP_BY_LABEL, parsed.groupBy) ? parsed.groupBy : DEFAULT_SIDEBAR_VIEW.groupBy,
         sortBy: isKeyOf(SORT_BY_LABEL, parsed.sortBy) ? parsed.sortBy : DEFAULT_SIDEBAR_VIEW.sortBy,
         show: isKeyOf(SHOW_LABEL, parsed.show) ? parsed.show : DEFAULT_SIDEBAR_VIEW.show,
+        tuck: parsed.tuck === true,
       }
     }
     if (localStorage.getItem(LEGACY_STORAGE_KEY) === 'recent') {
@@ -99,7 +105,7 @@ const SUBMENU_PANEL_CLASS =
 
 const PRIMARY_GROUP_OPTIONS: SidebarGroupBy[] = ['date', 'status', 'mark', 'project']
 const SORT_OPTIONS: SidebarSortBy[] = ['updated', 'created']
-const SHOW_OPTIONS: SidebarShowFilter[] = ['all', 'active', 'unread', 'done', 'unfinished']
+const SHOW_OPTIONS: SidebarShowFilter[] = ['all', 'active', 'unread', 'done', 'unfinished', 'snoozed']
 
 function SubmenuRow({
   label,
@@ -264,6 +270,13 @@ export function SidebarOrganizationMenu({
                 </MenuRow>
               ))}
             </SubmenuRow>
+
+            <div onMouseEnter={() => setSubmenu(null)}>
+              <div className="my-1 border-t border-border/70" />
+              <MenuRow role="menuitemcheckbox" selected={view.tuck} onClick={() => updateView({ tuck: !view.tuck })}>
+                Tuck away finished chats
+              </MenuRow>
+            </div>
 
             {onCreateProject ? (
               <div onMouseEnter={() => setSubmenu(null)}>
