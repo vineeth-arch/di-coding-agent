@@ -5,11 +5,8 @@ import { useTelemetryEnabled } from '@/lib/telemetry/useTelemetryEnabled'
 import { SettingsCard, SettingsHeader, SettingsRow } from '@/components/settings/SettingsCard'
 import { useExperimentalFeaturesEnabled } from './sections'
 
-// Reads the setting, or changes it when given a value. Exposed by the desktop preload script.
-type HoldToQuit = (enabled?: boolean) => Promise<boolean>
-
 function HoldToQuitRow() {
-  const holdToQuit = (globalThis.window as { jaz?: { holdToQuit?: HoldToQuit } } | undefined)?.jaz?.holdToQuit
+  const holdToQuit = globalThis.window?.jaz?.holdToQuit
   const [enabled, setEnabled] = useState(true)
   useEffect(() => {
     void holdToQuit?.().then(setEnabled)

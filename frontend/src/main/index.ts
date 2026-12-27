@@ -97,7 +97,7 @@ const assistant = createAssistant(
   },
 )
 const initialAssistantAction = extractAssistantDeepLinkArg(process.argv)
-if (initialAssistantAction) assistant.dispatch(initialAssistantAction)
+if (initialAssistantAction) void assistant.openLink(initialAssistantAction)
 const cloudConfig = readNodeCloudConfig(process.env)
 const connectionSession = createConnectionSession({
   rendererPath,
@@ -115,7 +115,7 @@ app.on('open-url', (event, url) => {
   event.preventDefault()
   const assistantAction = parseAssistantDeepLink(url)
   if (assistantAction) {
-    assistant.dispatch(assistantAction)
+    void assistant.openLink(assistantAction)
     return
   }
   oidcGate.consume(url, mainWindow)
@@ -124,7 +124,7 @@ app.on('open-url', (event, url) => {
 app.on('second-instance', (_event, argv) => {
   const assistantAction = extractAssistantDeepLinkArg(argv)
   if (assistantAction) {
-    assistant.dispatch(assistantAction)
+    void assistant.openLink(assistantAction)
     return
   }
   const appId = appLaunchArg(argv)

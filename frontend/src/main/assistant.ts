@@ -1,7 +1,7 @@
 import { setPowerActivity, setVoiceActivity } from '@main/powerActivity'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, screen, type Display, type IpcMainEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen, type Display, type IpcMainEvent } from 'electron'
 import {
   ASSISTANT_CHANNEL,
   parseAssistantAction,
@@ -21,6 +21,7 @@ type Placement = {
 }
 
 const SOUND_START = '/System/Library/Sounds/Tink.aiff'
+const LINK_PREVIEW_CHARS = 1_000
 const SOUND_SENT = '/System/Library/Sounds/Pop.aiff'
 
 function playCue(sound: string): void {
@@ -68,6 +69,7 @@ export function createAssistant(
   let hideTimer: NodeJS.Timeout | null = null
   let hovering = false
   let placementSerial = 0
+  let askingToSend = false
 
   const isOwner = (event: IpcMainEvent) =>
     owner !== null && !owner.isDestroyed() && event.sender === owner.webContents && event.senderFrame === owner.webContents.mainFrame
@@ -260,6 +262,30 @@ export function createAssistant(
     flushPending()
   }
 
+  // Any web page or app can open a link, and the agent acts on the text it carries.
+  async function openLink(action: AssistantAction): Promise<void> {
+    if (action.mode === 'send') {
+      if (askingToSend) return
+      askingToSend = true
+      try {
+        await app.whenReady()
+        const hidden = action.text.length - LINK_PREVIEW_CHARS
+        const { response } = await dialog.showMessageBox({
+          type: 'question',
+          message: 'Send this to your agent?',
+          detail: `A link wants to send:\n\n${action.text.slice(0, LINK_PREVIEW_CHARS)}${hidden > 0 ? `\n\n… and ${hidden} more characters` : ''}`,
+          buttons: ['Cancel', 'Send'],
+          defaultId: 0,
+          cancelId: 0,
+        })
+        if (response !== 1) return
+      } finally {
+        askingToSend = false
+      }
+    }
+    dispatch(action)
+  }
+
   function attach(win: BrowserWindow): void {
     owner = win
     ownerReady = false
@@ -296,5 +322,5 @@ export function createAssistant(
     pill = null
   }
 
-  return { attach, dispatch, teardown }
+  return { attach, openLink, teardown }
 }
