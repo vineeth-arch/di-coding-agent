@@ -60,13 +60,23 @@ test('hidden desktop restart paints progress, stays responsive and recovers thro
   await access(join(output, 'index.js'))
   const preflight = spawnSync(electron, ['-e', `require.resolve('electron-updater')`], { cwd: output, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' })
   expect({ status: preflight.status, error: preflight.stderr }).toEqual({ status: 0, error: '' })
+  // The observer source rarely changes; compiling it on every run took longer
+  // than the timeout when the full suite loaded the machine. Cache by hash.
+  let observeBinary = ''
   if (process.platform === 'darwin') {
-    const compilation = spawnSync('swiftc', ['-module-cache-path', join(output, 'swift-cache'), join(frontend, 'scripts/updater-smoke/observe.swift'), '-o', join(output, 'observe')], {
-      env: { ...process.env, TMPDIR: output }, encoding: 'utf8', timeout: 45_000,
-    })
-    expect({ status: compilation.status, error: compilation.status ? compilation.stderr : '' }).toEqual({ status: 0, error: '' })
+    const source = join(frontend, 'scripts/updater-smoke/observe.swift')
+    const hash = new Bun.CryptoHasher('sha256').update(await readFile(source)).digest('hex').slice(0, 16)
+    observeBinary = join(runs, `observe-${hash}`)
+    if (!await Bun.file(observeBinary).exists()) {
+      const staging = join(output, 'observe')
+      const compilation = spawnSync('swiftc', ['-module-cache-path', join(output, 'swift-cache'), source, '-o', staging], {
+        env: { ...process.env, TMPDIR: output }, encoding: 'utf8', timeout: 180_000,
+      })
+      expect({ status: compilation.status, error: compilation.status ? compilation.stderr : '' }).toEqual({ status: 0, error: '' })
+      await copyFile(staging, observeBinary)
+    }
   }
-  const observer = process.platform === 'darwin' ? Bun.spawn([join(output, 'observe'), output], {
+  const observer = process.platform === 'darwin' ? Bun.spawn([observeBinary, output], {
     env: { ...process.env, TMPDIR: output },
     stdout: 'pipe',
     stderr: 'pipe',
@@ -105,4 +115,4 @@ test('hidden desktop restart paints progress, stays responsive and recovers thro
   expect(report.heartbeatsDuringShutdown).toBeGreaterThan(100)
   expect(report.preparationMs).toBeGreaterThanOrEqual(5_000)
   console.log(`Restart UI evidence: ${output}`)
-}, 60_000)
+}, 240_000)

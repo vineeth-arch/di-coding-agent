@@ -16,7 +16,7 @@ import { deleteAttachmentDraft, saveAttachmentDraft } from '@/components/session
 import { fileAttachment } from '@/components/session/composerAttachmentTypes'
 import { useComposerDraft } from '@/components/session/useComposerDraft'
 import { AgentModelControls, useNewThreadControls, useNewThreadVoice } from '@/components/session/useNewThreadControls'
-import { FastModeOption } from '@/components/session/NativeModelOptions'
+import { FastModeOption, PureModeOption } from '@/components/session/NativeModelOptions'
 import { useToast } from '@/components/ui/toast'
 import { missingEnvironmentSecrets, type EnvironmentUserSecret } from '@/lib/api/cloudEnvironments'
 import { useCloudMachinesQuery } from '@/lib/hooks/useCloudCatalogQueries'
@@ -110,6 +110,8 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
   const { runtimeAvailable, runtime } = controls
   // Canvas threads show a board instead of a transcript; fixed at creation.
   const [canvas, setCanvas] = useState(false)
+  const [pureMode, setPureMode] = useState(false)
+  const pureAvailable = !cloud.active && !targetIsCloud && runtime === 'claude'
   // The backend places a project's chats in its folders; the default folder here
   // roots file mentions and, for a Cloud model on this machine, needs a grant.
   const { path, worktree, control: worktreeControl } = useProjectWorktree(!cloud.active && !targetIsCloud ? spaceId : '', creating)
@@ -167,6 +169,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         ...controls.sessionConfig(),
         worktree,
         ...(!cloud.active && canvas ? { artifact_surface: 'canvas' as const } : {}),
+        ...(pureAvailable && pureMode ? { pure_mode: true } : {}),
         ...(spaceId ? { space_id: spaceId } : {}),
         ...(cloud.active ? {
           environment_id: targetIsCloud ? environment.requestId : undefined,
@@ -329,7 +332,10 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         shelf={isMobile ? null : setupControls}
         banner={controls.isCloudTarget ? <CloudSpendBanner capError={spendCapError} onClearError={() => setSpendCapError(null)} /> : null}
         canvas={!cloud.active && canvas}
-        optionsSlot={controls.fastMode ? <FastModeOption {...controls.fastMode} disabled={creating || isViewer} /> : null}
+        optionsSlot={controls.fastMode || pureAvailable ? <>
+          {controls.fastMode ? <FastModeOption {...controls.fastMode} disabled={creating || isViewer} /> : null}
+          {pureAvailable ? <PureModeOption checked={pureMode} onChange={setPureMode} disabled={creating || isViewer} /> : null}
+        </> : null}
         draftStorageKey={draftKey}
         // Tokens freeze their absolute expansion at insert time, so re-picking
         // the project after tagging keeps old tags valid rather than rebasing
