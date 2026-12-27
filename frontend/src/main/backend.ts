@@ -1,5 +1,5 @@
 import { execFileSync, type ChildProcess, spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, powerMonitor } from 'electron'
@@ -12,7 +12,8 @@ import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 import type { BackendStatus } from '@shared/backendStatus'
 
 const LOCAL_HEALTH_URL = `${LOCAL_BACKEND_URL}/health`
-const START_TIMEOUT_MS = 30_000
+// Mutable so that tests do not have to wait out the real windows.
+export const backendTiming = { startMs: 30_000, healthMs: 2_000, pollMs: 5_000, hangMs: 30_000 }
 const RESTART_DELAYS_MS = [500, 2_000, 5_000]
 const FAILURE_WINDOW_MS = 5 * 60_000
 const LOGIN_ENV_KEYS = ['PATH', 'JAZ_BUNDLED_TELEGRAM_APP_ID', 'JAZ_BUNDLED_TELEGRAM_APP_HASH'] as const
@@ -23,10 +24,17 @@ let outputTail = ''
 // True from a start request until an intentional stop; only then is an exit unexpected.
 let wanted = false
 let starting: Promise<LocalBackendResult> | null = null
+// Bumped by every intentional stop, so that a start already under way gives up.
+let generation = 0
 let restartTimer: NodeJS.Timeout | null = null
 let failures: number[] = []
 let status: BackendStatus = { state: 'stopped' }
 const statusListeners = new Set<(status: BackendStatus) => void>()
+let readyKey: string | undefined
+let keyChanged: (key: string) => Promise<void> = async () => {}
+let healthTimer: NodeJS.Timeout | null = null
+let failingSince: number | null = null
+let hungReason: string | null = null
 let startupKey = ''
 let startupRoot = ''
 const backendWork = {}
@@ -51,12 +59,28 @@ export function onBackendStatus(listener: (status: BackendStatus) => void): void
   statusListeners.add(listener)
 }
 
+// Awaited before 'ready', so windows never probe the new backend with the old key.
+export function onBackendKeyChange(handler: (key: string) => Promise<void>): void {
+  keyChanged = handler
+}
+
+async function announceReady(key = ''): Promise<void> {
+  const previous = readyKey
+  readyKey = key
+  if (previous !== undefined && previous !== key) {
+    await keyChanged(key).catch((error: unknown) => logMain('local backend key handover failed', error))
+  }
+  if (wanted) setStatus({ state: 'ready' })
+}
+
 function setStatus(next: BackendStatus): void {
   status = { ...next, logPath: backendLogPath() }
   for (const listener of statusListeners) listener(status)
 }
 
 function recordFailure(reason: string): void {
+  // Whatever start is still waiting belongs to the process that just died.
+  starting = null
   const now = Date.now()
   failures = [...failures.filter((at) => now - at < FAILURE_WINDOW_MS), now]
   const delay = RESTART_DELAYS_MS[failures.length - 1]
@@ -70,6 +94,65 @@ function recordFailure(reason: string): void {
     restartTimer = null
     void ensureBackend()
   }, delay)
+}
+
+// The backend refreshes this file every few seconds while it upgrades its database.
+function migrating(): boolean {
+  try {
+    const file = join(startupRoot || defaultRootPath(), 'backups', 'db', '.migrating')
+    return Date.now() - statSync(file).mtimeMs < 30_000
+  } catch {
+    return false
+  }
+}
+
+function resetHangWindow(): void {
+  failingSince = null
+}
+
+function unwatchHealth(): void {
+  if (healthTimer) clearTimeout(healthTimer)
+  healthTimer = null
+  powerMonitor.removeListener('resume', resetHangWindow)
+  powerMonitor.removeListener('unlock-screen', resetHangWindow)
+}
+
+function watchHealth(): void {
+  unwatchHealth()
+  resetHangWindow()
+  powerMonitor.on('resume', resetHangWindow)
+  powerMonitor.on('unlock-screen', resetHangWindow)
+  const schedule = (): void => {
+    const due = Date.now() + backendTiming.pollMs
+    const timer = setTimeout(async () => {
+      // A late timer or a slow request means the machine slept or the clock moved: start counting again.
+      const start = Date.now()
+      if (start - due > 2 * backendTiming.pollMs) resetHangWindow()
+      const health = await readHealth()
+      if (healthTimer !== timer) return
+      if (Date.now() - start > backendTiming.healthMs + 2 * backendTiming.pollMs) resetHangWindow()
+      if (health?.ok) resetHangWindow()
+      else failingSince ??= Date.now()
+      if (failingSince !== null && Date.now() - failingSince >= backendTiming.hangMs && !migrating()) void replaceHung()
+      else schedule()
+    }, backendTiming.pollMs)
+    healthTimer = timer
+  }
+  schedule()
+}
+
+async function replaceHung(reason = 'backend stopped responding'): Promise<void> {
+  unwatchHealth()
+  backendLog('replacing hung backend', { pid: child?.pid })
+  const proc = child
+  if (!proc) {
+    stopActivityStream()
+    recordFailure(reason)
+    return
+  }
+  hungReason = reason
+  signalBackendProcess(proc, 'SIGTERM')
+  if (!(await waitForExit(proc, 5_000))) signalBackendProcess(proc, 'SIGKILL')
 }
 
 function clearRestart(): void {
@@ -220,6 +303,7 @@ async function localBackendStartResult(
   const result = await localBackendResult(health, source)
   if (result.ok) {
     backendLog('ready', { source, auth_required: health.authRequired, child_pid: child?.pid })
+    if (wanted) watchHealth()
     if (!health.authRequired || result.key) {
       activity.follow({ baseUrl: LOCAL_BACKEND_URL, token: result.key ?? '' })
       powerMonitor.removeListener('resume', activity.reconnect)
@@ -314,7 +398,7 @@ async function stopStaleBackend(): Promise<void> {
 
 async function readHealth(): Promise<HealthStatus | null> {
   try {
-    const res = await fetch(LOCAL_HEALTH_URL, { signal: AbortSignal.timeout(2_000) })
+    const res = await fetch(LOCAL_HEALTH_URL, { signal: AbortSignal.timeout(backendTiming.healthMs) })
     if (!res.ok) return null
     const body = (await res.json()) as { ok?: boolean; auth_required?: boolean; capabilities?: { thread_marks?: boolean } }
     return { ok: body.ok === true, authRequired: body.auth_required === true, current: body.capabilities?.thread_marks === true }
@@ -460,21 +544,25 @@ export function startLocalBackend(): Promise<LocalBackendResult> {
 }
 
 function ensureBackend(): Promise<LocalBackendResult> {
-  starting ??= runStart()
-    .then((result) => {
-      if (!wanted) return result
-      if (result.ok) setStatus({ state: 'ready' })
-      // A child that exited has already been counted; anything else is final.
-      else if (!child && status.state === 'starting') setStatus({ state: 'failed', reason: redact(result.error ?? '') })
+  if (starting) return starting
+  const started = generation
+  const attempt = runStart(started)
+    .then(async (result) => {
+      // Superseded by a stop, or its process died and was counted.
+      if (starting !== attempt) return result
+      if (result.ok) await announceReady(result.key)
+      // Every attempt has to end in ready, failed or a scheduled restart.
+      else if (!child) setStatus({ state: 'failed', reason: redact(result.error ?? '') })
       return result
     })
     .finally(() => {
-      starting = null
+      if (starting === attempt) starting = null
     })
-  return starting
+  starting = attempt
+  return attempt
 }
 
-async function runStart(): Promise<LocalBackendResult> {
+async function runStart(started: number): Promise<LocalBackendResult> {
   backendLog('start requested', { has_child: Boolean(child), child_pid: child?.pid })
   if (!child) await reapOrphan()
   let health = await readHealth()
@@ -487,9 +575,10 @@ async function runStart(): Promise<LocalBackendResult> {
   if (health?.ok) return localBackendStartResult(health, child ? 'spawned' : 'adopted')
 
   if (!child) {
-    if (!wanted) return { ok: false, error: 'backend stopped' }
+    if (started !== generation) return { ok: false, error: 'backend stopped' }
     if (status.state !== 'restarting') setStatus({ state: 'starting' })
     exitError = null
+    hungReason = null
     outputTail = ''
     startupKey = ''
     startupRoot = ''
@@ -506,7 +595,8 @@ async function runStart(): Promise<LocalBackendResult> {
     if (proc.stderr) captureOutput(proc.stderr, process.stderr)
     const settle = (reason: () => string): void => {
       if (child !== proc) return
-      exitError = reason()
+      exitError = hungReason ?? reason()
+      unwatchHealth()
       backendLog('child gone', { pid: proc.pid, detail: exitError })
       stopActivityStream()
       child = null
@@ -539,30 +629,37 @@ async function runStart(): Promise<LocalBackendResult> {
     child = proc
   }
 
-  const deadline = Date.now() + START_TIMEOUT_MS
+  const proc = child
+  const deadline = Date.now() + backendTiming.startMs
   let authError: string | null = null
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline || (proc && migrating())) {
+    if (started !== generation) return { ok: false, error: 'backend stopped' }
     health = await readHealth()
     if (health?.ok) {
       const result = await localBackendStartResult(health, 'spawned')
       if (result.ok) return result
       authError = result.error ?? null
     }
-    if (!child) {
+    if (child !== proc) {
       backendLog('child exited before healthy', { error: exitError ?? 'backend exited' })
       return { ok: false, error: exitError ?? 'backend exited' }
     }
     await new Promise((r) => setTimeout(r, 500))
   }
-  if (authError) return { ok: false, error: authError }
-  backendLog('start timed out', { timeout_ms: START_TIMEOUT_MS })
-  return { ok: false, error: 'timed out waiting for the backend to become healthy' }
+  backendLog('start timed out', { timeout_ms: backendTiming.startMs })
+  const error = authError ?? 'timed out waiting for the backend to become healthy'
+  if (proc && child === proc) void replaceHung(error)
+  return { ok: false, error }
 }
 
 function stopSupervising(): void {
   wanted = false
+  generation += 1
+  readyKey = undefined
+  starting = null
   failures = []
   clearRestart()
+  unwatchHealth()
   stopActivityStream()
   setStatus({ state: 'stopped' })
 }

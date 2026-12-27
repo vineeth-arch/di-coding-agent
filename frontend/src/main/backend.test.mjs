@@ -28,7 +28,7 @@ Bun.serve({ port: Number(port), hostname: '127.0.0.1', async fetch(req) {
     setTimeout(() => process.exit(3), 10)
     return new Response('bye')
   }
-  if (c.hang === process.pid) await new Promise(() => {})
+  if (c.hang === process.pid || c.hang === 'all') await new Promise(() => {})
   return Response.json({ ok: true, instance_id: c.instanceId ?? process.env.JAZ_INSTANCE_ID, version: c.version ?? 'v0.1.24',
     draining: c.draining === process.pid, auth_required: false, capabilities: { thread_marks: true }, pid: process.pid })
 } })
@@ -95,7 +95,9 @@ const crash = async () => {
   return count
 }
 
+const timing = { ...backend.backendTiming }
 afterEach(async () => {
+  Object.assign(backend.backendTiming ?? {}, timing)
   control({})
   await backend.terminateLocalBackend({ timeoutMs: 1_000, forceTimeoutMs: 1_000 }, 'test')
   for (const pid of spawns()) if (alive(pid)) process.kill(pid, 'SIGKILL')
@@ -140,4 +142,108 @@ test('an intentional stop never restarts', async () => {
   await Bun.sleep(900)
   expect(spawns()).toHaveLength(1)
   expect(backend.getBackendStatus().state).toBe('stopped')
+})
+
+const hang = (pid) => control({ hang: pid })
+const fast = () => Object.assign(backend.backendTiming ?? {}, { pollMs: 100, hangMs: 800, healthMs: 200 })
+const migratingFile = join(dir, 'root', 'backups', 'db', '.migrating')
+
+test('a hung backend is replaced only after failing continuously', async () => {
+  fast()
+  expect((await backend.startLocalBackend()).ok).toBe(true)
+  const [pid] = spawns()
+  hang(pid)
+  await Bun.sleep(500)
+  expect(alive(pid)).toBe(true)
+  await until(() => spawns().length === 2 && !alive(pid), 5_000)
+})
+
+test('waking up or a delayed poll restarts the hang window', async () => {
+  fast()
+  expect(await backend.startLocalBackend()).toMatchObject({ ok: true })
+  const [pid] = spawns()
+  hang(pid)
+  for (const event of ['resume', 'unlock-screen', 'resume', 'unlock-screen']) {
+    await Bun.sleep(400)
+    powerMonitor.emit(event)
+  }
+  expect(alive(pid)).toBe(true)
+  const realNow = Date.now
+  let skew = 0
+  Date.now = () => realNow() + skew
+  try {
+    for (let i = 0; i < 4; i++) {
+      await Bun.sleep(400)
+      skew += 60_000
+    }
+    expect(alive(pid)).toBe(true)
+  } finally {
+    Date.now = realNow
+  }
+}, 20_000)
+
+test('a backend upgrading its database is not treated as hung', async () => {
+  fast()
+  expect((await backend.startLocalBackend()).ok).toBe(true)
+  const [pid] = spawns()
+  mkdirSync(join(dir, 'root', 'backups', 'db'), { recursive: true })
+  writeFileSync(migratingFile, new Date().toISOString())
+  try {
+    hang(pid)
+    await Bun.sleep(1_600)
+    expect(alive(pid)).toBe(true)
+  } finally {
+    rmSync(migratingFile)
+  }
+})
+
+test('a backend that never becomes healthy ends in failed, not in starting', async () => {
+  fast()
+  backend.backendTiming.startMs = 600
+  control({ hang: 'all' })
+  expect((await backend.startLocalBackend()).ok).toBe(false)
+  await until(() => backend.getBackendStatus().state === 'failed', 20_000)
+  expect(spawns()).toHaveLength(4)
+  expect(spawns().filter(alive)).toHaveLength(0)
+  // Retry works from failed
+  control({})
+  expect(await backend.startLocalBackend()).toMatchObject({ ok: true })
+  expect(backend.getBackendStatus().state).toBe('ready')
+}, 30_000)
+
+test('a restart that never becomes healthy ends in failed, not in restarting', async () => {
+  fast()
+  expect((await backend.startLocalBackend()).ok).toBe(true)
+  backend.backendTiming.startMs = 600
+  control({ hang: 'all' })
+  await crash()
+  await until(() => backend.getBackendStatus().state === 'failed', 20_000)
+}, 30_000)
+
+test('a start right after a stop does not reuse the stopped attempt', async () => {
+  const first = backend.startLocalBackend()
+  await until(() => spawns().length === 1)
+  await backend.terminateLocalBackend({ timeoutMs: 2_000 }, 'test')
+  expect(await backend.startLocalBackend()).toMatchObject({ ok: true })
+  expect((await first).ok).toBe(false)
+})
+
+test('a changed local key is handed over before ready is announced', async () => {
+  const auth = join(dir, 'root', 'auth.json')
+  const seen = []
+  backend.onBackendKeyChange?.(async (key) => {
+    await Bun.sleep(50)
+    seen.push([key, backend.getBackendStatus().state])
+  })
+  writeFileSync(auth, JSON.stringify({ api_key: 'first' }))
+  try {
+    expect((await backend.startLocalBackend()).ok).toBe(true)
+    writeFileSync(auth, JSON.stringify({ api_key: 'second' }))
+    await crash()
+    await until(() => backend.getBackendStatus().state === 'restarting')
+    await until(() => backend.getBackendStatus().state === 'ready')
+    expect(seen).toEqual([['second', 'restarting']])
+  } finally {
+    rmSync(auth)
+  }
 })
