@@ -72,6 +72,7 @@ const stubs = {
   '@main/localBackendTransport': { configureLocalBackendTransport: noop, registerLocalBackendTransport: noop },
   '@main/desktopApps': { installDesktopApps: noop },
   '@main/desktopAppLaunchers': { SHIM_LAUNCH_ARG: '--shim', appLaunchArg: noop },
+  '@main/holdToQuit': { installHoldToQuit: () => noop },
   '@main/assistant': { createAssistant: () => ({ teardown: noop, dispatch: noop }) },
 }
 for (const [name, exports] of Object.entries(stubs)) mock.module(name, () => exports)
