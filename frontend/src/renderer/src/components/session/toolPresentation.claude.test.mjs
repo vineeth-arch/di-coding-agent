@@ -58,3 +58,40 @@ test('stripAnsi, duration, context, mode, verbose', () => {
   expect(isVerboseTranscript({ verboseTranscript: true })).toBe(true)
   expect(isVerboseTranscript(undefined)).toBe(false)
 })
+
+import { hasExpandableToolDetail as hasToolCallDetail } from './toolPresentation'
+
+test('durationLabel rounds total seconds before splitting', () => {
+  expect(durationLabel(59.6)).toBe('1m 0s')
+  expect(durationLabel(119.6)).toBe('2m 0s')
+  expect(durationLabel(9.96)).toBe('10s')
+  expect(durationLabel(61)).toBe('1m 1s')
+})
+test('stripAnsi handles 8-bit CSI, string sequences and carriage returns', () => {
+  expect(stripAnsi('\u009b31mred\u009b0m')).toBe('red')
+  expect(stripAnsi('a\u001bPsecret payload\u001b\\b')).toBe('ab')
+  expect(stripAnsi('a\u001b_apc data\u001b\\b\u001b^pm\u001b\\c')).toBe('abc')
+  expect(stripAnsi('a\u001b]0;never ended\nnext')).toBe('a\nnext')
+  expect(stripAnsi('a\u001bPunterminated')).toBe('a')
+  expect(stripAnsi('10%\r50%\r100%\nnext\r\nlast')).toBe('100%\nnext\nlast')
+})
+test('hasToolCallDetail needs input, output or a diff, not title/status', () => {
+  expect(hasToolCallDetail({ id: '1', title: 't', tool_name: 'Read', status: 'completed' })).toBe(false)
+  expect(hasToolCallDetail({ id: '1', raw_input: {} })).toBe(false)
+  expect(hasToolCallDetail({ id: '1', raw_input: { a: 1 } })).toBe(true)
+  expect(hasToolCallDetail({ id: '1', raw_output: 'x' })).toBe(true)
+  expect(hasToolCallDetail({ id: '1', raw_output: '  ' })).toBe(false)
+  expect(hasToolCallDetail({ id: '1', content: [{ type: 'diff', old_text: 'a', new_text: 'b' }] })).toBe(true)
+})
+test('summary only reads the head of huge output; background tail the end', () => {
+  const big = 'first line\n' + 'x'.repeat(1_000_000)
+  expect(toolRowSummary({ id: '1', tool_name: 'Bash', status: 'completed', raw_output: big }).result).toBe('first line')
+  const long = 'head\n' + 'y'.repeat(10_000) + '\nlast line'
+  const [task] = backgroundTasks([{ id: '1', tool_name: 'Bash', status: 'running', raw_output: long, runtime: { background: true } }])
+  expect(task.outputTail.endsWith('last line')).toBe(true)
+  expect(task.outputTail.length).toBeLessThanOrEqual(4096)
+})
+test('contextPercent clamps to 0..100', () => {
+  expect(contextPercent(-5, 100)).toBe(0)
+  expect(contextPercent(500, 100)).toBe(100)
+})

@@ -15,6 +15,7 @@ import { SystemEventRow } from './SystemEventRow'
 import { TaskChecklist } from './TaskChecklist'
 import { ToolDisclosure } from './ToolDisclosure'
 import { PermissionCard } from './TranscriptPermissions'
+import { useVerboseTranscript } from './useVerboseTranscript'
 
 export const LiveEvent = memo(function LiveEvent({
   event,
@@ -39,6 +40,7 @@ export const LiveEvent = memo(function LiveEvent({
   onArtifactPrompt?: (text: string) => void
   errorAction?: SessionErrorAction
 }) {
+  const verbose = useVerboseTranscript()
   if (event.type === 'bot_activity' || event.type === 'loop_created' || event.type === 'agent_switch' || event.type === 'agent_notice') {
     return <SystemEventRow event={event} />
   }
@@ -68,7 +70,7 @@ export const LiveEvent = memo(function LiveEvent({
         return <MarkdownImage key={index} alt="Assistant image" src={resolved && 'url' in resolved ? resolved.url : undefined} />
       })}
       {event.acp?.error ? <SessionErrorNotice message={event.acp.error} action={errorAction} /> : null}
-      {toolCalls?.length ? <ToolDisclosure calls={toolCalls} active={working} /> : null}
+      {toolCalls?.length ? <ToolDisclosure calls={toolCalls} active={working} verbose={verbose} findActive={findActive} /> : null}
       {event.permission ? (
         <PermissionCard event={event} resolution={permissionResolution} />
       ) : null}

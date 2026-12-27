@@ -57,7 +57,7 @@ const ResultRow = memo(function ResultRow({ url, title }: WebResult) {
   )
 })
 
-function HumanToolPreview({
+export function HumanToolPreview({
   call,
   category,
   preview,

@@ -316,9 +316,15 @@ export function toolCallPresentation(call: DisplayToolCall): ToolPresentation {
   }
 }
 
-// `rawOutput` is the same expression toolCallPresentation exposes as `output`,
-// evaluated last so the cheap field checks short-circuit before it concatenates
-// every content block.
+function hasValue(value: unknown): boolean {
+  if (value === undefined || value === null) return false
+  if (typeof value === 'string') return value.trim() !== ''
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return true
+}
+
+// Legacy grouped-run check (ActivityBlock): any header-worthy field counts.
 export function hasToolCallDetail(call: DisplayToolCall): boolean {
   return Boolean(
     call.mcp ||
@@ -327,6 +333,16 @@ export function hasToolCallDetail(call: DisplayToolCall): boolean {
       call.status ||
       call.raw_input !== undefined ||
       rawOutput(call) !== undefined,
+  )
+}
+
+// Transcript rows expand only when expanding reveals something: input,
+// non-empty output, or an inline diff. A title or status is already on the row.
+export function hasExpandableToolDetail(call: DisplayToolCall): boolean {
+  return (
+    hasValue(call.raw_input) ||
+    (call.content ?? []).some((block) => block.type === 'diff' && (block.old_text ?? '') !== (block.new_text ?? '')) ||
+    hasValue(rawOutput(call))
   )
 }
 
@@ -371,21 +387,30 @@ export function compactionOf(call?: Pick<DisplayToolCall, 'compaction'>) {
 }
 
 export function stripAnsi(text: string): string {
-  // CSI sequences, OSC sequences, and lone ESC-prefixed two-byte codes.
+  /* eslint-disable no-control-regex */
   return text
-    // eslint-disable-next-line no-control-regex
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-    // eslint-disable-next-line no-control-regex
-    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
-    // eslint-disable-next-line no-control-regex
+    // DCS / SOS / PM / APC strings (ESC P, X, ^, _ or 8-bit forms): drop the payload up to ST, or to the end if unterminated.
+    .replace(/(?:\u001b[PX^_]|[\u0090\u0098\u009e\u009f])[\s\S]*?(?:\u001b\\|\u009c|$)/g, '')
+    // OSC strings end at BEL or ST; an unterminated one runs to the end of its line.
+    .replace(/(?:\u001b\]|\u009d)[^\u0007\u001b\u009c\n]*(?:\u0007|\u001b\\|\u009c)?/g, '')
+    // CSI, 7-bit and 8-bit.
+    .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
+    // Remaining two-byte escapes.
     .replace(/\u001b[@-Z\\-_]/g, '')
+    /* eslint-enable no-control-regex */
+    // A carriage return rewrites the line: keep only what is visible last.
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => (line.includes('\r') ? line.split('\r').filter(Boolean).pop() ?? '' : line))
+    .join('\n')
 }
 
 export function durationLabel(seconds?: number): string {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return ''
-  if (seconds < 10) return `${seconds.toFixed(1)}s`
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
+  if (seconds < 10 && seconds.toFixed(1) !== '10.0') return `${seconds.toFixed(1)}s`
+  if (seconds < 59.5) return `${Math.round(seconds)}s`
+  const total = Math.round(seconds)
+  return `${Math.floor(total / 60)}m ${total % 60}s`
 }
 
 export function isBackgroundCall(call: DisplayToolCall): boolean {
@@ -425,7 +450,7 @@ export interface ToolRowSummary {
 
 function firstLine(value: unknown): string {
   const text = typeof value === 'string' ? value : value === undefined ? '' : safeJson(value)
-  const line = stripAnsi(text).split('\n').map((part) => part.trim()).find(Boolean) ?? ''
+  const line = stripAnsi(text.slice(0, 2048)).split('\n').map((part) => part.trim()).find(Boolean) ?? ''
   return line.length > 120 ? `${line.slice(0, 119)}…` : line
 }
 
@@ -465,7 +490,7 @@ export function backgroundTasks(calls: DisplayToolCall[], tailLines = 3): Backgr
   return calls.filter(isBackgroundCall).map((call) => {
     const presentation = toolCallPresentation(call)
     const output = presentation.output
-    const text = stripAnsi(typeof output === 'string' ? output : '')
+    const text = stripAnsi(typeof output === 'string' ? output.slice(-4096) : '')
     return {
       id: call.id,
       label: presentation.command ?? presentation.label,
@@ -476,8 +501,8 @@ export function backgroundTasks(calls: DisplayToolCall[], tailLines = 3): Backgr
 }
 
 export function contextPercent(contextTokens?: number, window?: number | null): number | null {
-  if (!contextTokens || !window || window <= 0) return null
-  return Math.min(100, Math.round((contextTokens / window) * 100))
+  if (!contextTokens || !Number.isFinite(contextTokens) || !window || window <= 0) return null
+  return Math.max(0, Math.min(100, Math.round((contextTokens / window) * 100)))
 }
 
 export function modeLabel(modeId?: string): string {
