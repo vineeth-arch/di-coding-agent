@@ -1,4 +1,4 @@
-import { Terminal, Zap } from 'lucide-react'
+import { ShieldCheck, Terminal, Zap } from 'lucide-react'
 import { Select } from '@/components/ui/Select'
 import { SwitchRow } from '@/components/ui/Switch'
 import { fastModeOption, type FastModeControl } from '@/lib/agentConfig'
@@ -11,6 +11,11 @@ export function FastModeOption({ checked, disabled, onChange }: FastModeControl)
 // Pure mode starts the thread as stock Claude Code: no Jaz prompt, no Jaz tools.
 export function PureModeOption({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) {
   return <SwitchRow icon={<Terminal size={13} className="shrink-0" />} label="Pure Claude Code" checked={checked} disabled={disabled} onChange={onChange} />
+}
+
+// Supervised asks before every command and file change; fixed at creation.
+export function SupervisedOption({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) {
+  return <SwitchRow icon={<ShieldCheck size={13} className="shrink-0" />} label="Supervised" checked={checked} disabled={disabled} onChange={onChange} />
 }
 
 export function NativeModelOptions({ options, running, pending, onChange }: {
