@@ -45,14 +45,14 @@ export function HeyJazSettings() {
     <div className="mt-6">
       <h2 className="text-sm font-semibold text-ink">“Hey Design Insaeit” & Mac Shortcuts</h2>
       <p className="mt-0.5 text-[12px] text-ink-2">
-        Trigger Design Insaeit Agentic OS from Apple Vocal Shortcuts, Shortcuts, or macOS automations using <code className="font-mono text-ink">jaz://assistant</code>.
+        Trigger Design Insaeit Agentic OS from Apple Vocal Shortcuts, Shortcuts, or macOS automations using <code className="font-mono text-ink">dicoding://assistant</code>.
       </p>
       <SettingsCard className="mt-3 divide-y divide-border px-4">
         <div className="flex min-h-16 items-center justify-between gap-4 py-3">
           <div>
             <p className="text-[13px] font-medium text-ink">Default trigger behavior</p>
             <p className="mt-0.5 text-[12px] text-ink-2">
-              Switch what <code className="font-mono text-ink">jaz://assistant</code> runs without editing Shortcuts.
+              Switch what <code className="font-mono text-ink">dicoding://assistant</code> runs without editing Shortcuts.
             </p>
           </div>
           <Select
@@ -100,11 +100,11 @@ export function HeyJazSettings() {
           <ol className="list-decimal space-y-1 pl-4">
             <li>
               In <strong>Shortcuts</strong>, add <strong>Run Shell Script</strong> with{' '}
-              <code className="font-mono text-ink">open -g "jaz://assistant"</code> (keeps your current app focused for Quick Dictate) or <strong>URL</strong> + <strong>Open URLs</strong>.
+              <code className="font-mono text-ink">open -g "dicoding://assistant"</code> (keeps your current app focused for Quick Dictate) or <strong>URL</strong> + <strong>Open URLs</strong>.
             </li>
             <li>
               For Shortcuts-driven dictation, add <strong>Dictate Text</strong> → <strong>URL Encode</strong> → <strong>Run Shell Script</strong> (Pass Input: <em>as arguments</em>):{' '}
-              <code className="font-mono text-ink">open -g "jaz://assistant?text=$1"</code>.
+              <code className="font-mono text-ink">open -g "dicoding://assistant?text=$1"</code>.
             </li>
             <li>
               Open <strong>System Settings → Accessibility → Speech → Vocal Shortcuts → Add Action</strong>, choose your shortcut, and train <strong>“Hey Design Insaeit”</strong>.

@@ -4,7 +4,33 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
+
+// previous returns the most recently installed other version that has the pinned launch layout.
+// It was checked against its own pin when it was installed.
+func (m *Manager) previous(spec adapterSpec) (adapterSpec, bool) {
+	root := m.adapterRoot(spec.Adapter)
+	versions, err := os.ReadDir(root)
+	if err != nil {
+		return adapterSpec{}, false
+	}
+	var best adapterSpec
+	var newest time.Time
+	for _, version := range versions {
+		name := version.Name()
+		dir := filepath.Join(root, name, spec.Platform)
+		info, err := os.Stat(dir)
+		if name == spec.Version || strings.HasPrefix(name, ".") || err != nil || !info.ModTime().After(newest) {
+			continue
+		}
+		if old := spec.relocate(name, dir); m.installed(old) {
+			best, newest = old, info.ModTime()
+		}
+	}
+	return best, best.Version != ""
+}
 
 func (m *Manager) QueueUpgrade(name string) (bool, error) {
 	spec, err := m.resolveSpec(name)

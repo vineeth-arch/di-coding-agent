@@ -49,6 +49,7 @@ import { configureLocalBackendTransport, registerLocalBackendTransport } from '@
 import { installDesktopApps, type DesktopAppsController } from '@main/desktopApps'
 import { SHIM_LAUNCH_ARG, appLaunchArg } from '@main/desktopAppLaunchers'
 import { createAssistant } from '@main/assistant'
+import { installHoldToQuit } from '@main/holdToQuit'
 import { extractAssistantDeepLinkArg, parseAssistantDeepLink } from '@shared/assistant'
 import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 
@@ -96,7 +97,7 @@ const assistant = createAssistant(
   },
 )
 const initialAssistantAction = extractAssistantDeepLinkArg(process.argv)
-if (initialAssistantAction) assistant.dispatch(initialAssistantAction)
+if (initialAssistantAction) void assistant.openLink(initialAssistantAction)
 const cloudConfig = readNodeCloudConfig(process.env)
 const connectionSession = createConnectionSession({
   rendererPath,
@@ -114,7 +115,7 @@ app.on('open-url', (event, url) => {
   event.preventDefault()
   const assistantAction = parseAssistantDeepLink(url)
   if (assistantAction) {
-    assistant.dispatch(assistantAction)
+    void assistant.openLink(assistantAction)
     return
   }
   oidcGate.consume(url, mainWindow)
@@ -123,7 +124,7 @@ app.on('open-url', (event, url) => {
 app.on('second-instance', (_event, argv) => {
   const assistantAction = extractAssistantDeepLinkArg(argv)
   if (assistantAction) {
-    assistant.dispatch(assistantAction)
+    void assistant.openLink(assistantAction)
     return
   }
   const appId = appLaunchArg(argv)
@@ -145,6 +146,7 @@ app.on('second-instance', (_event, argv) => {
 
 function installApplicationMenu(): void {
   if (process.platform !== 'darwin') return
+  const pressQuit = installHoldToQuit()
   const template: MenuItemConstructorOptions[] = [
     {
       label: APP_NAME,
@@ -162,7 +164,12 @@ function installApplicationMenu(): void {
         { role: 'hideOthers' },
         { role: 'unhide' },
         { type: 'separator' },
-        { role: 'quit', label: `Quit ${APP_NAME}` },
+        // Not the quit role: the shortcut has to be held. Quit from the Dock, logout and the updater bypass this item.
+        {
+          label: `Quit ${APP_NAME}`,
+          accelerator: 'Command+Q',
+          click: (_item, _window, event) => pressQuit(event.triggeredByAccelerator === true),
+        },
       ],
     },
     {

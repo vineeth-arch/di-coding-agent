@@ -18,6 +18,7 @@ if (process.env.JAZ_ASSISTANT_TEST_CHILD === '1') {
   let internalDisplay = true
   const listeners = new Map()
   const windows = []
+  const asked = []
   const ensured = []
 
   const emitIpc = (channel, event, ...args) => {
@@ -34,7 +35,8 @@ if (process.env.JAZ_ASSISTANT_TEST_CHILD === '1') {
 
   mock.module('electron', () => ({
     powerSaveBlocker: { start: () => 0, stop: () => {} },
-    app: { isPackaged: true, isReady: () => appReady, getAppPath: () => '/Jaz' },
+    dialog: { showMessageBox: (options) => new Promise((resolve) => asked.push({ options, answer: (response) => resolve({ response }) })) },
+    app: { isPackaged: true, whenReady: () => Promise.resolve(), isReady: () => appReady, getAppPath: () => '/Jaz' },
     ipcMain: {
       on(channel, handler) {
         const list = listeners.get(channel) ?? []
@@ -134,12 +136,12 @@ if (process.env.JAZ_ASSISTANT_TEST_CHILD === '1') {
     )
 
     // Pre-ready cold launch queues without trying to create a window yet.
-    assistant.dispatch({ mode: 'dictate' })
+    assistant.openLink({ mode: 'dictate' })
     expect(ensured).toEqual([])
 
     // Ready + no main window: Mode B requests a hidden main window (showOnReady: false).
     appReady = true
-    assistant.dispatch({ mode: 'dictate' })
+    assistant.openLink({ mode: 'dictate' })
     expect(ensured).toEqual([false])
     expect(main.sent).toEqual([])
     expect(main.focused).toBe(0)
@@ -196,6 +198,24 @@ if (process.env.JAZ_ASSISTANT_TEST_CHILD === '1') {
       width: ISLAND_CAPSULE_WIDTH,
       height: ISLAND_HEIGHT,
     })
+
+    // Text in a link reaches the agent only after the person agrees to it.
+    const triggers = () => main.sent.filter(([channel]) => channel === `${ASSISTANT_CHANNEL}trigger`).length
+    const before = triggers()
+    const text = 'x'.repeat(1_200)
+    for (const [answer, sent] of [[0, 0], [1, 1]]) {
+      const opened = assistant.openLink({ mode: 'send', text })
+      void assistant.openLink({ mode: 'send', text: 'a second link while asking' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(asked).toHaveLength(1)
+      expect(asked[0].options).toMatchObject({ buttons: ['Cancel', 'Send'], defaultId: 0, cancelId: 0 })
+      expect(asked[0].options.detail).toContain('200 more characters')
+      expect(triggers()).toBe(before)
+      asked.pop().answer(answer)
+      await opened
+      expect(triggers()).toBe(before + sent)
+    }
+    expect(main.sent.at(-1)[1]).toEqual({ mode: 'send', text })
 
     assistant.teardown()
   })

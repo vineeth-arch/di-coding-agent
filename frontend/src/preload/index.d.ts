@@ -25,6 +25,8 @@ import type { AssistantAPI } from '@shared/assistant'
 declare global {
   interface Window {
     jaz?: {
+      /** Reads the setting, or changes it when given a value. */
+      holdToQuit?: (enabled?: boolean) => Promise<boolean>
       claudeVoice: ClaudeVoiceAPI
       connectionSession: ConnectionSessionAPI
       fileActions: FileActionsAPI

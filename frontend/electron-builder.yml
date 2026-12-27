@@ -1,5 +1,9 @@
 appId: com.designinsaeit.dicoding
 productName: Design Insaeit Agent
+protocols:
+  - name: Design Insaeit Agent
+    schemes:
+      - dicoding
 directories:
   output: dist
 files:

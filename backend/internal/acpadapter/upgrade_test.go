@@ -71,11 +71,11 @@ func TestUpgradeInstalledReplacesThePinAndKeepsTheOldBundle(t *testing.T) {
 	if queued, err := broken.QueueUpgrade("codex"); err != nil || !queued {
 		t.Fatalf("queue broken upgrade = %t, %v", queued, err)
 	}
-	if err := broken.Prepare(t.Context(), "codex"); err == nil {
-		t.Fatal("expected checksum error")
+	if err := broken.Prepare(t.Context(), "codex"); err != nil {
+		t.Fatal(err)
 	}
-	if status := broken.Status("codex"); status.State != StateFailed {
-		t.Fatalf("failed adapter status = %#v", status)
+	if status := broken.Status("codex"); status.State != StateReady || status.Version != "2.0.0" {
+		t.Fatalf("adapter after a failed upgrade = %#v", status)
 	}
 	if _, err := os.Stat(previous.Command); err != nil {
 		t.Fatalf("failed update removed the old bundle: %v", err)

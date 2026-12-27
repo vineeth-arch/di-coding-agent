@@ -87,6 +87,7 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
   installClaudeVoice()
 } else {
   contextBridge.exposeInMainWorld('jaz', {
+    holdToQuit: (enabled?: boolean): Promise<boolean> => ipcRenderer.invoke('jaz:hold-to-quit', enabled),
     claudeVoice,
     connectionSession,
     browserPasswords,
