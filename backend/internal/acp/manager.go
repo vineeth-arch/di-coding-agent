@@ -361,6 +361,11 @@ func (m *Manager) trackPromptSends(c *agentConn, job *jobState) {
 }
 
 func (m *Manager) connect(ctx context.Context, name string, cfg AgentConfig, cwd string, session storage.Session, extensions string, auth *cloudLaunchAuth) (*agentConn, error) {
+	if session.Supervised {
+		if err := checkSupervised(name, cfg); err != nil {
+			return nil, err
+		}
+	}
 	startup, err := m.startupContext(ctx, name, cwd, session, extensions)
 	if err != nil {
 		return nil, err
@@ -613,6 +618,7 @@ func (m *Manager) newACPSession(ctx context.Context, ac *agentConn, agent string
 		return acpSessionInfo{}, err
 	}
 	meta, servers := m.applyPureMode(session.ID, meta, ac.mcpServers)
+	meta = applySupervised(session.Supervised, meta)
 	return m.newACPProtocolSession(ctx, ac, "agent", newSessionRequest{
 		Meta:                  meta,
 		Cwd:                   cwd,
@@ -694,6 +700,14 @@ func (m *Manager) prepareSessionConfig(ctx context.Context, req SpawnRequest) (S
 		return configured, AgentConfig{}, "", err
 	} else {
 		req = configured
+	}
+	if req.Supervised, err = m.supervisedSpawn(req); err != nil {
+		return req, AgentConfig{}, "", err
+	}
+	if req.Supervised {
+		if err := checkSupervised(req.ACPAgent, cfg); err != nil {
+			return req, AgentConfig{}, "", err
+		}
 	}
 	req.WorkspaceID = m.spawnWorkspace(req)
 	if err := m.placeDelegatedThread(ctx, &req); err != nil {
@@ -792,6 +806,12 @@ func (m *Manager) startSession(ctx context.Context, created createdSession, stat
 	}
 	ac.state.attach(m, job, cfg)
 	m.trackPromptSends(ac, job)
+	if session.Supervised {
+		if err := m.prepareModeForTurn(ctx, job, false); err != nil {
+			m.teardown(job.ID)
+			return nil, err
+		}
+	}
 	m.log.Info("spawned agent session", "agent", job.ACPAgent, "session", job.ID, "acp_session", job.ACPSession)
 	return job, nil
 }
