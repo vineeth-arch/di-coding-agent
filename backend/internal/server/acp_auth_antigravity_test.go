@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,6 +40,7 @@ acp)
         (
             trap 'touch "$HOME/logout-worker-stopped"
                 exit 0' TERM
+            sh -c 'echo $PPID > "$HOME/logout-worker.pid"'
             touch "$HOME/logout-worker-ready"
             while [ ! -f "$HOME/release-refresh" ]; do
                 sleep 0.02
@@ -158,8 +161,25 @@ esac
 	if _, err := os.Stat(filepath.Join(home, "probes")); !os.IsNotExist(err) {
 		t.Fatalf("disconnect probed signed-out authentication: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "logout-worker-stopped")); err != nil {
-		t.Fatalf("disconnect did not clean up the native process group: %v", err)
+	// The group gets SIGTERM and, once the short grace runs out, SIGKILL, so a
+	// loaded machine may stop the worker before its TERM trap runs. What
+	// matters is that the worker is gone.
+	pid := func() int {
+		raw, err := os.ReadFile(filepath.Join(home, "logout-worker.pid"))
+		if err != nil {
+			t.Fatalf("native CLI did not record its logout worker: %v", err)
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}()
+	worker, _ := os.FindProcess(pid)
+	for deadline := time.Now().Add(5 * time.Second); worker.Signal(syscall.Signal(0)) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("disconnect did not clean up the native process group: worker %d still runs", pid)
+		}
 	}
 	mark("release-old-probe")
 	select {

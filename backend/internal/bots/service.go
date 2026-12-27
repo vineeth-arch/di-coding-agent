@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -37,6 +38,9 @@ type Service struct {
 	// delivering serialises deliveries to each bot in each group it belongs
 	// to, keyed by group and bot.
 	delivering map[string]*sync.Mutex
+	// deliveries counts group deliveries in flight, so a caller can tell the
+	// posts it caused have landed.
+	deliveries atomic.Int64
 }
 
 func NewService(store Store, homes string, inst instructions.Store, threads Threads, queue TurnQueue, attachments Attachments, routines Routines, events Publisher, logger *log.Logger) *Service {

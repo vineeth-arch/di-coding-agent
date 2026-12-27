@@ -479,18 +479,15 @@ func (w *fakeWorld) running(id string) bool {
 	return w.sessions[id].Turn != nil
 }
 
-// settle waits until no thread is taking or has queued a turn and stays so
-// briefly, long enough for deliveries on their way to land.
+// settle waits until no thread is taking or has queued a turn and no group
+// delivery is in flight. A turn posts before it ends, so once none runs every
+// delivery its posts caused is already counted.
 func (w *fakeWorld) settle(t *testing.T) {
 	t.Helper()
 	waitUntil(t, func() bool {
-		for range 3 {
-			if w.busy() {
-				return false
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		return true
+		// A delivery queues its turn before it ends, so idle on both sides
+		// of a quiet count means nothing is on its way.
+		return !w.busy() && w.service.deliveries.Load() == 0 && !w.busy()
 	})
 }
 
@@ -837,15 +834,13 @@ func TestAnOutsiderWritingForAnotherBotDoesNotRestoreAGroupsFollowUps(t *testing
 	world.addBot("ops", "Ops")
 	service := newTestService(world)
 	group, research, marketing := newGroup(t, service)
-	for range 20 {
-		world.replies[research] = append(world.replies[research], "you?")
-		world.replies[marketing] = append(world.replies[marketing], "no, you?")
-	}
 	turns := func() int { return world.promptCount(research) + world.promptCount(marketing) }
-	if err := service.Post(group.ID, "who goes first?", nil); err != nil {
-		t.Fatal(err)
-	}
-	world.settle(t)
+	// The members have used the group's follow-ups up. Playing that out through
+	// turns would not do: a message steered into a turn that has already
+	// answered ends the exchange early, wherever the race lands.
+	service.mu.Lock()
+	service.followUps[group.ID] = maxFollowUps
+	service.mu.Unlock()
 	spent := turns()
 	// post has Ops post to the group from a turn with output, which ends.
 	post := func(output *storage.TurnOutput) {

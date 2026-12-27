@@ -9,3 +9,5 @@ lane-c | frontend/src/renderer/src/components/session/useVerboseTranscript.ts | 
 A | backend/internal/acp/toolcontent.go, toolruntime.go | compaction + background meta parsing (task 1) | 2026-12-27
 A | backend/internal/storage/claude_parity.go (new, type only) | ThreadCheckpoint shared by acp, server, sqlite without import cycle | 2026-12-27
 A | backend/internal/acp/{job,session_controls,prompt_delivery,usage,turns}.go | one-line statusLine refresh hooks (+ jobState.statusLine field) | 2026-12-27
+E | backend/internal/bots/rooms.go | track in-flight group deliveries so tests (and shutdown) can drain them deterministically; fixes flaky TestAnOutsiderWritingForAnotherBot | 2026-12-27
+E | backend/internal/bots/service.go | add deliveries WaitGroup field | 2026-12-27
