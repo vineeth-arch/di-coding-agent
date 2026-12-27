@@ -67,7 +67,10 @@ func NewService(
 }
 
 func (s *Service) List(ctx context.Context) ([]ProviderView, error) {
-	policies := s.loadPolicies()
+	policies, err := s.loadPolicies()
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ProviderView, 0, 16)
 
 	seenACP := map[string]struct{}{}
@@ -147,7 +150,10 @@ func (s *Service) SetPolicy(policy ProviderPolicy) (ProviderPolicy, error) {
 	if policy.ID == "" {
 		return ProviderPolicy{}, fmt.Errorf("provider id is required")
 	}
-	policies := s.loadPolicies()
+	policies, err := s.loadPolicies()
+	if err != nil {
+		return ProviderPolicy{}, err
+	}
 	policies[policy.ID] = policy
 	if s.store != nil {
 		raw, err := json.Marshal(policies)
@@ -161,14 +167,68 @@ func (s *Service) SetPolicy(policy ProviderPolicy) (ProviderPolicy, error) {
 	return policy, nil
 }
 
+// PaidAPIAllowed reports the user's paid API switch for an agent or model
+// provider ID; false when it cannot be read.
 func (s *Service) PaidAPIAllowed(id string) bool {
-	id = strings.ToLower(strings.TrimSpace(id))
-	if id == "" {
-		return false
+	allowed, _ := s.paidAPIAllowed(strings.ToLower(strings.TrimSpace(id)))
+	return allowed
+}
+
+func (s *Service) paidAPIAllowed(id string) (bool, error) {
+	policies, err := s.loadPolicies()
+	if err != nil {
+		return false, err
 	}
-	policies := s.loadPolicies()
-	p, ok := policies[id]
-	return ok && p.PaidAPIEnabled
+	if p, ok := policies[id]; ok {
+		return p.PaidAPIEnabled, nil
+	}
+	return s.modelProvider(id).Config.PaidAPIEnabled, nil
+}
+
+func (s *Service) modelProvider(id string) provider.ResolvedModelProvider {
+	var configs map[string]provider.ModelProviderConfig
+	if s.providers != nil {
+		configs = s.providers.Providers()
+	}
+	return provider.ResolveModelProvider(id, configs)
+}
+
+// paidProvider reports a model provider that bills per use.
+func paidProvider(entry provider.ResolvedModelProvider) bool {
+	return !provider.IsLocalProvider(entry.ID, entry.Meta.BaseURL) && (entry.Meta.PaidAPI || entry.Meta.RequiresAPIKey)
+}
+
+// AllowLaunch is the acp.LaunchPolicy: an agent process that would bill per use
+// starts only when the user turned that on. The model provider's switch decides
+// when the provider bills; otherwise the agent's, for an API key login.
+func (s *Service) AllowLaunch(launch acp.LaunchIdentity) error {
+	if launch.Local {
+		return nil
+	}
+	if launch.Agent == "" {
+		return errors.New("paid API check failed: the agent could not be identified")
+	}
+	id, label := "", ""
+	if entry := s.modelProvider(launch.ModelProvider); launch.ModelProvider != "" && paidProvider(entry) {
+		id, label = entry.ID, firstNonEmpty(entry.Meta.Label, entry.ID)
+	} else if launch.AuthKind == acp.AuthKindAPIKey {
+		id, label = launch.Agent, displayLabel(launch.Agent, "")
+	} else {
+		return nil
+	}
+	return s.RequirePaidAPI(id, label)
+}
+
+// RequirePaidAPI is the refusal every paid path returns while its switch is off.
+func (s *Service) RequirePaidAPI(id, label string) error {
+	allowed, err := s.paidAPIAllowed(id)
+	if err != nil {
+		return fmt.Errorf("paid API for %s (%s) is blocked because the saved setting cannot be read: %w", label, id, err)
+	}
+	if !allowed {
+		return fmt.Errorf("paid API is off for %s (%s): turn on Paid API billing for it in Studio > Providers", label, id)
+	}
+	return nil
 }
 
 func (s *Service) inspectACP(ctx context.Context, name string, policies map[string]ProviderPolicy, defaultOrder int) ProviderView {
@@ -246,7 +306,7 @@ func (s *Service) inspectACP(ctx context.Context, name string, policies map[stri
 
 func (s *Service) inspectModelProvider(ctx context.Context, entry provider.ResolvedModelProvider, policies map[string]ProviderPolicy, defaultOrder int) ProviderView {
 	isLocal := provider.IsLocalProvider(entry.ID, entry.Meta.BaseURL)
-	paidAPI := entry.Meta.PaidAPI || (!isLocal && entry.Meta.RequiresAPIKey)
+	paidAPI := paidProvider(entry)
 	defaultEnabled := isLocal
 	policy := policyFor(entry.ID, policies, defaultEnabled, entry.Config.PaidAPIEnabled, defaultOrder)
 
@@ -445,20 +505,22 @@ func estimateLocalModelProfile(modelID string) (float64, string) {
 	}
 }
 
-func (s *Service) loadPolicies() map[string]ProviderPolicy {
+func (s *Service) loadPolicies() (map[string]ProviderPolicy, error) {
 	out := map[string]ProviderPolicy{}
 	if s.store == nil {
-		return out
+		return out, nil
 	}
 	setting, err := s.store.LoadSetting(policyNamespace, policyKey)
-	if err != nil {
-		if errors.Is(err, storage.ErrSettingNotFound) {
-			return out
-		}
-		return out
+	if errors.Is(err, storage.ErrSettingNotFound) {
+		return out, nil
 	}
-	_ = json.Unmarshal(setting.Value, &out)
-	return out
+	if err != nil {
+		return nil, fmt.Errorf("read provider policies: %w", err)
+	}
+	if err := json.Unmarshal(setting.Value, &out); err != nil {
+		return nil, fmt.Errorf("read provider policies: %w", err)
+	}
+	return out, nil
 }
 
 func policyFor(id string, policies map[string]ProviderPolicy, defaultEnabled, defaultPaidAPI bool, defaultOrder int) ProviderPolicy {

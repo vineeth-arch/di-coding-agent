@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	modelprovider "github.com/gluonfield/jaz/backend/internal/provider"
@@ -292,6 +293,10 @@ func resolveClaudeAuth(auth AgentAuthConfig, cfg AgentConfig, root string, env m
 		(claudeAccountAuthAvailable(cfg.Env) || claudeAccountAuthAvailable(env))
 	apiKeyConfigured := status.resolveAPIKey(AgentClaude, root, env)
 	switch {
+	case claudePerUseGateway(source == AuthModeExistingCLI, cfg.Env, env):
+		// Bedrock, Vertex, Foundry and bearer-token gateways bill per use.
+		status.APIKeyValue = ""
+		status.markAuthenticated("gateway_env", AuthKindAPIKey)
 	case accountAuthConfigured:
 		status.markAuthenticated("env", AuthKindOAuth)
 	case path != "" && claudeProfileAuthAvailable(path):
@@ -661,6 +666,37 @@ func claudeAccountAuthAvailable(env map[string]string) bool {
 		}
 	}
 	return false
+}
+
+// claudePerUseGateway looks at the host env too: the launch passes these
+// through, and the auth probe runs without a launch env. A Jaz profile drops
+// the bearer token.
+func claudePerUseGateway(existingCLI bool, envs ...map[string]string) bool {
+	set := func(key string) bool {
+		values := []string{os.Getenv(key)}
+		for _, env := range envs {
+			values = append(values, env[key])
+		}
+		return slices.ContainsFunc(values, func(v string) bool {
+			v = strings.ToLower(strings.TrimSpace(v))
+			return v != "" && v != "0" && v != "false"
+		})
+	}
+	return set("CLAUDE_CODE_USE_BEDROCK") || set("CLAUDE_CODE_USE_VERTEX") || set("CLAUDE_CODE_USE_FOUNDRY") ||
+		existingCLI && set("ANTHROPIC_AUTH_TOKEN")
+}
+
+// CodexAPIKeyLogin reports a Codex profile whose stored login is an API key.
+// Jaz does not count it as a sign-in, but Codex would still bill it.
+func CodexAPIKeyLogin(home string) bool {
+	data, err := os.ReadFile(filepath.Join(home, "auth.json"))
+	if err != nil {
+		return false
+	}
+	var auth struct {
+		APIKey string `json:"OPENAI_API_KEY"`
+	}
+	return json.Unmarshal(data, &auth) == nil && auth.APIKey != ""
 }
 
 func grokAuthFileAvailable(home string) bool {

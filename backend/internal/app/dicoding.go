@@ -275,8 +275,12 @@ func NewPrivacy(layout runtimefiles.Layout) *privacy.Service {
 	return p
 }
 
-// ConfigurePrivacy enforces Private Mode at agent launch and MCP connect.
-func ConfigurePrivacy(manager *acp.Manager, mcp *mcpruntime.Manager, p *privacy.Service) {
+// ConfigurePrivacy enforces the paid API switch at agent launch, and Private
+// Mode at agent launch and MCP connect.
+func ConfigurePrivacy(manager *acp.Manager, mcp *mcpruntime.Manager, p *privacy.Service, di *DIModuleServices) {
+	if di != nil && di.ProvidersHub != nil {
+		manager.SetLaunchPolicy(di.ProvidersHub)
+	}
 	if p == nil {
 		return
 	}
