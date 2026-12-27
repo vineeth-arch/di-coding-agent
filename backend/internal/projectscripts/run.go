@@ -157,6 +157,8 @@ func childEnv() []string {
 	)
 	// Plain output, and no browser window of the server's own.
 	env["TERM"], env["NO_COLOR"], env["FORCE_COLOR"], env["BROWSER"] = "dumb", "1", "0", "none"
+	// Python would hold a server's address back until its buffer fills.
+	env["PYTHONUNBUFFERED"] = "1"
 	return processenv.List(env)
 }
 
