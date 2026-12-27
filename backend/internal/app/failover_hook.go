@@ -87,10 +87,13 @@ func (h *autoFailoverHook) TryAutoFailover(ctx context.Context, session storage.
 		TriggerError: errText,
 		Checkpoint:   cp,
 	})
-	if err == nil && res.PausedForReconcile {
+	if err != nil {
+		return "", "", "Automatic provider switch failed: " + err.Error(), false
+	}
+	if res.PausedForReconcile {
 		return "", "", "Automatic provider switch paused: " + res.ReconcileReason + " Check it, then continue or switch model from the thread.", false
 	}
-	if err != nil || !res.OK || res.SuggestedOnly || strings.TrimSpace(res.BoundedContextPrompt) == "" {
+	if !res.OK || res.SuggestedOnly || strings.TrimSpace(res.BoundedContextPrompt) == "" {
 		return "", "", "", false
 	}
 	return res.BoundedContextPrompt, res.SelectedProvider, "", true

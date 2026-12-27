@@ -48,7 +48,14 @@ type Service struct {
 	now       func() time.Time
 	// locks serialises every read-modify-write of one session's checkpoint.
 	locks sync.Map // sessionID -> *sync.Mutex
+	// limited remembers when a provider last hit a limit; limits belong to the
+	// account, so every session shares them.
+	limited sync.Map // provider -> time.Time
 }
+
+const limitCooldown = 10 * time.Minute
+
+var errProviderList = errors.New("list providers")
 
 const maxHandoffHistory = 50
 
@@ -303,6 +310,10 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		}
 	}
 	steps := make([]string, 0, 13)
+	switch classification.Category {
+	case FailureQuotaExhausted, FailureRateLimited:
+		s.limited.Store(strings.ToLower(cp.CurrentProvider), s.now())
+	}
 
 	// 1-2. Pause active agent & ensure file writes have quiesced.
 	if s.runtime != nil && cp.SessionID != "" {
@@ -373,6 +384,9 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 
 	// 6-7. Select eligible target provider and verify tool & permission compatibility.
 	target, targetModel, err := s.selectTarget(ctx, policy, req, cp)
+	if errors.Is(err, errProviderList) {
+		return HandoffResult{Classification: classification, Checkpoint: cp}, err
+	}
 	if err != nil {
 		return HandoffResult{
 			OK:                 false,
@@ -463,16 +477,26 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 
 	var views []providershub.ProviderView
 	if s.providers != nil {
-		views, _ = s.providers.List(ctx)
+		var err error
+		if views, err = s.providers.List(ctx); err != nil {
+			return "", "", fmt.Errorf("%w: %w", errProviderList, err)
+		}
 	}
-	quotas := map[string]float64{}
+	quotas, stale := map[string]float64{}, map[string]bool{}
 	if s.quota != nil {
 		snap := s.quota.Snapshot(ctx, false)
 		for _, q := range snap.Providers {
-			if q.Session != nil && q.Session.RemainingPercent != nil {
-				quotas[q.Provider] = *q.Session.RemainingPercent
-			} else if q.Weekly != nil && q.Weekly.RemainingPercent != nil {
-				quotas[q.Provider] = *q.Weekly.RemainingPercent
+			if q.Availability == quota.StatusStale {
+				stale[q.Provider] = true
+				continue
+			}
+			for _, w := range []*quota.WindowQuota{q.Session, q.Weekly} {
+				if w == nil || w.RemainingPercent == nil {
+					continue
+				}
+				if rem, ok := quotas[q.Provider]; !ok || *w.RemainingPercent < rem {
+					quotas[q.Provider] = *w.RemainingPercent
+				}
 			}
 		}
 	}
@@ -512,10 +536,18 @@ func (s *Service) selectTarget(ctx context.Context, policy RoutingPolicy, req Ha
 		if rem, ok := quotas[v.ID]; ok && rem <= 0 {
 			continue
 		}
+		if at, ok := s.limited.Load(v.ID); ok && s.now().Sub(at.(time.Time)) < limitCooldown {
+			continue
+		}
 		eligible = append(eligible, v)
 	}
 	if len(eligible) == 0 {
 		return "", "", fmt.Errorf("no eligible fallback provider available")
+	}
+
+	// A provider with stale limits is chosen only when no other is left.
+	if fresh := slices.DeleteFunc(slices.Clone(eligible), func(v providershub.ProviderView) bool { return stale[v.ID] }); len(fresh) > 0 {
+		eligible = fresh
 	}
 
 	if policy.Mode == ModeTaskBased && req.TaskType != "" {
