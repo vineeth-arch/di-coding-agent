@@ -28,6 +28,7 @@ import { PREVIEW_FIND_SHORTCUT_CHANNEL } from '../shared/previewFind'
 import { BROWSER_CLOSE_SHORTCUT_CHANNEL } from '@shared/browserCloseShortcut'
 import { ISLAND_CHANNEL, type IslandAPI, type NotchAccess, type NotificationConfig } from '../shared/notifications'
 import type { UpdateStatus } from '../shared/update'
+import type { BackendStatus } from '@shared/backendStatus'
 import type { DictationAPI, DictationEvent } from '../shared/dictation'
 import type { VoiceCommand, VoiceOverlayAPI, VoiceOverlayState } from '@shared/voice'
 import { CONNECTION_SESSION_CHANNEL, LOCAL_SESSION_CHANNEL, type ConnectionSessionAPI, type SessionDocument, type SessionSnapshot } from '@shared/connectionSession'
@@ -238,6 +239,13 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
     setWindowButtonsVisible: (visible: boolean) => ipcRenderer.send('jaz:set-window-buttons-visible', visible),
     startLocalBackend: (): Promise<{ ok: boolean; url?: string; key?: string; error?: string }> =>
       ipcRenderer.invoke('jaz:start-local-backend'),
+    getBackendStatus: (): Promise<BackendStatus> => ipcRenderer.invoke('jaz:get-backend-status'),
+    onBackendStatus: (handler: (status: BackendStatus) => void): (() => void) => {
+      const listener = (_event: unknown, status: BackendStatus): void => handler(status)
+      ipcRenderer.on('jaz:backend-status', listener)
+      return () => ipcRenderer.removeListener('jaz:backend-status', listener)
+    },
+    openLogs: (): Promise<void> => ipcRenderer.invoke('jaz:open-logs'),
     beginOidcSignIn: (): Promise<{ redirectUri?: string } | void> => ipcRenderer.invoke('jaz:oidc-begin'),
     onOidcCallback: (handler: (url: string) => void): (() => void) => {
       const listener = (_event: unknown, url: unknown): void => {

@@ -15,6 +15,7 @@ import {
 } from 'electron'
 import appIcon from '../assets/jaz-icon-1024.png?asset'
 import { startLocalBackend, terminateLocalBackend } from './backend'
+import { registerBackendIpc } from './backendIpc'
 import { attachBrowserNavigationCommands, attachBrowserNavigationShortcuts } from '@main/browserNavigation'
 import { attachBrowserCloseShortcut } from '@main/browserCloseShortcut'
 import { attachWindowOpenHandler } from '@main/browserPopups'
@@ -423,6 +424,7 @@ if (singleInstanceLock) {
     return shareFocus()
   })
   updates.registerIpc()
+  registerBackendIpc()
 
   ipcMain.on('jaz:open-board-window', trustedWindowListener((_event, boardId) => {
     if (typeof boardId === 'string' && boardId !== '') openBoardWindow(boardId)
