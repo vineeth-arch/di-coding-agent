@@ -1,26 +1,127 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
+	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
 
-// Claude Code parity routes. Contract only: lane A replaces these bodies.
-//   GET  /v1/threads/{id}/checkpoints  -> 200 {"checkpoints":[{"id","message_id","commit_sha","created_at"}]}
-//   POST /v1/threads/{id}/rewind       body {"checkpoint_id","restore":"both"|"code"|"conversation"} -> 200 {"thread_id"}
-//   PUT  /v1/threads/{id}/pure-mode    body {"enabled":bool} -> 200 {"enabled":bool}
+// Claude Code parity routes.
+//
+//	GET  /v1/threads/{id}/checkpoints  -> 200 {"checkpoints":[{"id","message_id","commit_sha","created_at"}]}
+//	POST /v1/threads/{id}/rewind       body {"checkpoint_id","restore":"both"|"code"|"conversation"} -> 200 {"thread_id"}
+//	PUT  /v1/threads/{id}/pure-mode    body {"enabled":bool} -> 200 {"enabled":bool}
 var errParityNotImplemented = errors.New("not implemented")
 
-func (s *Server) listThreadCheckpoints(w http.ResponseWriter, _ *http.Request, _ storage.Session) {
-	writeError(w, http.StatusNotImplemented, errParityNotImplemented)
+// parityStore is what the routes need beyond storage.Store; the sqlite store
+// implements it.
+type parityStore interface {
+	acp.CheckpointStore
+	ListThreadCheckpoints(threadID string) ([]storage.ThreadCheckpoint, error)
+	SetThreadPureMode(threadID string, enabled bool) error
 }
 
-func (s *Server) rewindThread(w http.ResponseWriter, _ *http.Request, _ storage.Session) {
-	writeError(w, http.StatusNotImplemented, errParityNotImplemented)
+// ThreadForker forks a thread's conversation at a checkpoint into a new thread
+// (ACP session/fork with acp.ForkMeta). The ACP manager implements it; until
+// it does, conversation rewinds answer 501.
+type ThreadForker interface {
+	ForkThread(ctx context.Context, threadID, messageID string) (newThreadID string, err error)
 }
 
-func (s *Server) setThreadPureMode(w http.ResponseWriter, _ *http.Request, _ storage.Session) {
-	writeError(w, http.StatusNotImplemented, errParityNotImplemented)
+func (s *Server) listThreadCheckpoints(w http.ResponseWriter, _ *http.Request, session storage.Session) {
+	store, ok := s.Store.(parityStore)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, errParityNotImplemented)
+		return
+	}
+	checkpoints, err := store.ListThreadCheckpoints(session.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"checkpoints": checkpoints})
+}
+
+func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session storage.Session) {
+	store, ok := s.Store.(parityStore)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, errParityNotImplemented)
+		return
+	}
+	var body struct {
+		CheckpointID string `json:"checkpoint_id"`
+		Restore      string `json:"restore"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	code, conversation := body.Restore == "code" || body.Restore == "both", body.Restore == "conversation" || body.Restore == "both"
+	if !code && !conversation {
+		writeError(w, http.StatusBadRequest, errors.New(`restore must be "both", "code" or "conversation"`))
+		return
+	}
+	checkpoints, err := store.ListThreadCheckpoints(session.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	var checkpoint *storage.ThreadCheckpoint
+	for i := range checkpoints {
+		if checkpoints[i].ID == body.CheckpointID {
+			checkpoint = &checkpoints[i]
+		}
+	}
+	if checkpoint == nil {
+		writeError(w, http.StatusNotFound, errors.New("checkpoint not found"))
+		return
+	}
+	forker, _ := s.ACP.(ThreadForker)
+	if conversation && forker == nil {
+		writeError(w, http.StatusNotImplemented, errParityNotImplemented)
+		return
+	}
+	cwd, err := sessionCwdValue(session)
+	if code && err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if code {
+		if err := acp.RestoreCheckpointFiles(r.Context(), store, session.ID, cwd, checkpoint.CommitSHA); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	threadID := session.ID
+	if conversation {
+		if threadID, err = forker.ForkThread(r.Context(), session.ID, checkpoint.MessageID); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"thread_id": threadID})
+}
+
+func (s *Server) setThreadPureMode(w http.ResponseWriter, r *http.Request, session storage.Session) {
+	store, ok := s.Store.(parityStore)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, errParityNotImplemented)
+		return
+	}
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := store.SetThreadPureMode(session.ID, body.Enabled); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"enabled": body.Enabled})
 }
