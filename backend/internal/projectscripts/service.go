@@ -3,7 +3,6 @@
 package projectscripts
 
 import (
-	"context"
 	"sync"
 
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -18,17 +17,14 @@ type Service struct {
 	store     Store
 	root      string
 	approving sync.Mutex
+	swept     sync.WaitGroup
+
+	mu       sync.Mutex
+	runs     map[string]*process // by folder and command
+	stopping bool
 }
 
 // NewService keeps its logs and process records under root, the data folder.
-func NewService(store Store, root string) *Service { return &Service{store: store, root: root} }
-
-// Start ends servers an earlier backend left running and returns at once.
-func (s *Service) Start() {}
-
-// Stop ends every running command, waiting no longer than ctx allows.
-func (s *Service) Stop(context.Context) error { return nil }
-
-type Run struct{}
-
-func (s *Service) runsIn(string) []Run { return []Run{} }
+func NewService(store Store, root string) *Service {
+	return &Service{store: store, root: root, runs: map[string]*process{}}
+}
