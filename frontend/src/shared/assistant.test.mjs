@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { extractAssistantDeepLinkArg, parseAssistantAction, parseAssistantDeepLink } from './assistant'
+import { ASSISTANT_URLS, extractAssistantDeepLinkArg, parseAssistantAction, parseAssistantDeepLink } from './assistant'
 
 test('parseAssistantDeepLink handles default, voice, dictate, and direct text URLs', () => {
   expect(parseAssistantDeepLink('jaz://assistant')).toEqual({ mode: 'default' })
@@ -38,4 +38,14 @@ test('parseAssistantAction validates IPC action payloads', () => {
   expect(parseAssistantAction({ mode: 'send', text: '  hello  ' })).toEqual({ mode: 'send', text: 'hello' })
   expect(parseAssistantAction({ mode: 'send', text: '   ' })).toBeNull()
   expect(parseAssistantAction({ mode: 'bogus' })).toBeNull()
+})
+
+test('the advertised dicoding links work, and saved jaz links keep working', () => {
+  expect(Object.values(ASSISTANT_URLS).every((url) => url.startsWith('dicoding://assistant'))).toBe(true)
+  expect(parseAssistantDeepLink(ASSISTANT_URLS.default)).toEqual({ mode: 'default' })
+  expect(parseAssistantDeepLink(ASSISTANT_URLS.voice)).toEqual({ mode: 'voice' })
+  expect(parseAssistantDeepLink(ASSISTANT_URLS.dictate)).toEqual({ mode: 'dictate' })
+  expect(parseAssistantDeepLink(`${ASSISTANT_URLS.sendExample}Hi`)).toEqual({ mode: 'send', text: 'Hi' })
+  expect(extractAssistantDeepLinkArg(['app', 'dicoding://assistant?mode=dictate'])).toEqual({ mode: 'dictate' })
+  expect(parseAssistantDeepLink('dicoding://auth/callback')).toBeNull()
 })
