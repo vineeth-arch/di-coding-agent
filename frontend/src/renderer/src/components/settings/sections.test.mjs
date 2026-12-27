@@ -91,6 +91,7 @@ test('SETTINGS_SECTIONS places Workspace group first and App group second with e
     'machines',
     'usage',
     'archived',
+    'import',
   ])
   expect(appIds).toEqual([
     'general',
@@ -131,6 +132,9 @@ test('visibleSettingsSections enforces requiresCloud and requiresLocal boundarie
   expect(cloudOnlyIds).toContain('providers')
   expect(cloudOnlyIds).not.toContain('browser')
   expect(cloudOnlyIds).not.toContain('computer')
+  // The chats to import are files on the machine that runs the backend.
+  expect(localOnlyIds).toContain('import')
+  expect(cloudOnlyIds).not.toContain('import')
 
   const cloudOnlyDisconnectedIds = visibleSettingsSections(false, false).map((item) => item.id)
   expect(cloudOnlyDisconnectedIds).not.toContain('machines')
