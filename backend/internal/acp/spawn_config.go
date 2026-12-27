@@ -235,6 +235,7 @@ func (m *Manager) storedSessionInput(req SpawnRequest, cfg AgentConfig, effort s
 		WorkspaceID:     req.WorkspaceID,
 		SpaceID:         req.SpaceID,
 		Commitment:      req.Commitment,
+		Supervised:      req.Supervised,
 		RuntimeRef: &storage.RuntimeRef{
 			Type:                     storage.RuntimeACP,
 			Agent:                    req.ACPAgent,

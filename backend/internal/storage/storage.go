@@ -187,6 +187,8 @@ type Session struct {
 	Pinned          bool            `json:"pinned,omitempty"`
 	// UserMark is the person's own status for the thread; see ValidUserMark.
 	UserMark string `json:"user_mark,omitempty"`
+	// Supervised asks the person before each command or edit; fixed at creation.
+	Supervised bool `json:"supervised,omitempty"`
 	// PendingAgent is the selection the thread switches to before its next
 	// turn starts. Only the pending-selection storage methods write it.
 	PendingAgent    *AgentSelection `json:"pending_agent,omitempty"`
@@ -482,6 +484,8 @@ type CreateSession struct {
 	// Commitment is the open commitment of the bot SourceID that the thread
 	// serves.
 	Commitment int64
+	// Supervised is also set for a child of a supervised thread.
+	Supervised bool
 }
 
 type SessionFilter struct {

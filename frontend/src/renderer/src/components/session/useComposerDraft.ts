@@ -93,6 +93,13 @@ function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
   return true
 }
 
+/** Adds text on its own line at the end of a composer's draft, open or not. */
+export function appendToDraft(key: string, text: string, kind: ComposerDraftStorage = 'session'): void {
+  const draft = readStoredDraft(key, kind) ?? emptyDraft()
+  const start = draft.text.trimEnd()
+  writeStoredDraft(key, kind, { ...draft, text: start ? `${start}\n\n${text}` : text })
+}
+
 export function useComposerDraft({
   storageKey,
   storage = 'session',

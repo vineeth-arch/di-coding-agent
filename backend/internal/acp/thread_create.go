@@ -17,7 +17,7 @@ func (m *Manager) CreateThread(ctx context.Context, req SpawnRequest, creation s
 	req.WorkspaceID = m.spawnWorkspace(req)
 	input := storage.CreateSession{
 		Title: req.Title, TitleLocked: req.TitleLocked, Slug: req.Slug, WorkspaceID: req.WorkspaceID,
-		SpaceID: req.SpaceID, ParentID: req.ParentID, Commitment: req.Commitment,
+		SpaceID: req.SpaceID, ParentID: req.ParentID, Commitment: req.Commitment, Supervised: req.Supervised,
 	}
 	var unlock func()
 	defer func() {

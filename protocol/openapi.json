@@ -241,6 +241,9 @@
           "content": {
             "type": "string"
           },
+          "detail": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -278,6 +281,9 @@
             "type": "string"
           },
           "tool_call_id": {
+            "type": "string"
+          },
+          "tool_kind": {
             "type": "string"
           },
           "turn_started_at": {
@@ -1120,6 +1126,9 @@
         "type": "object",
         "properties": {
           "pure_mode": {
+            "type": "boolean"
+          },
+          "supervised": {
             "type": "boolean"
           },
           "title": {
@@ -2779,6 +2788,9 @@
           "pinned": {
             "type": "boolean"
           },
+          "supervised": {
+            "type": "boolean"
+          },
           "user_mark": {
             "type": "string",
             "enum": [
@@ -3371,6 +3383,9 @@
             "type": "boolean"
           },
           "pinned": {
+            "type": "boolean"
+          },
+          "supervised": {
             "type": "boolean"
           },
           "user_mark": {

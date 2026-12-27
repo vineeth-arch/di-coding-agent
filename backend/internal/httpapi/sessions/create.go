@@ -19,6 +19,8 @@ type CreateRequest struct {
 	ArtifactSurface string `json:"artifact_surface,omitempty"`
 	// PureMode runs the thread as stock Claude Code: no Jaz prompt, no Jaz MCP.
 	PureMode bool `json:"pure_mode,omitempty"`
+	// Supervised asks the person before each command or edit the agent makes.
+	Supervised bool `json:"supervised,omitempty"`
 
 	Backend                  string                        `json:"backend,omitempty"`
 	ModelProvider            string                        `json:"model_provider,omitempty"`

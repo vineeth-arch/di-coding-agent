@@ -62,4 +62,6 @@ type Thread struct {
 	AdditionalDirectories    sql.NullString `json:"additional_directories"`
 	UserMark                 string         `json:"user_mark"`
 	PendingAgent             sql.NullString `json:"pending_agent"`
+	PureMode                 int64          `json:"pure_mode"`
+	Supervised               int64          `json:"supervised"`
 }

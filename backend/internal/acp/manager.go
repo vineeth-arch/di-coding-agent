@@ -142,10 +142,13 @@ type Manager struct {
 type SpawnRequest struct {
 	// PureMode is stored on the thread before its agent session starts.
 	PureMode bool
-	ParentID string
-	ACPAgent string
-	Slug     string
-	Title    string
+	// Supervised asks the person before each command or edit. A child of a
+	// supervised thread is supervised either way.
+	Supervised bool
+	ParentID   string
+	ACPAgent   string
+	Slug       string
+	Title      string
 	// TitleLocked keeps Title over generated and runtime-reported titles.
 	TitleLocked bool
 	// Directory selects a project on the server. Relative paths are resolved

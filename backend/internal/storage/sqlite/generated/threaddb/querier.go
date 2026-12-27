@@ -78,6 +78,7 @@ type Querier interface {
 	SetUserMark(ctx context.Context, arg SetUserMarkParams) error
 	StageThreadModel(ctx context.Context, arg StageThreadModelParams) (int64, error)
 	StartSessionTurn(ctx context.Context, arg StartSessionTurnParams) (int64, error)
+	SuperviseThread(ctx context.Context, id string) error
 	SwitchSessionAgent(ctx context.Context, arg SwitchSessionAgentParams) (int64, error)
 	TouchSessionAttention(ctx context.Context, arg TouchSessionAttentionParams) error
 	TouchThread(ctx context.Context, arg TouchThreadParams) error

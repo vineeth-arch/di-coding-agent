@@ -57,6 +57,7 @@ export type ACPPermission = {
     [key: string]: Array<string>
   }
   content?: string
+  detail?: string
   id: string
   locations?: Array<ACPPermissionLocation>
   options?: Array<ACPPermissionOption>
@@ -67,6 +68,7 @@ export type ACPPermission = {
   status?: string
   title?: string
   tool_call_id?: string
+  tool_kind?: string
   turn_started_at?: string
   vault_approval?: VaultApprovalSpec
   vault_request?: VaultRequestSpec
@@ -358,6 +360,7 @@ export type CreateThread = {
   source_id?: string
   source_type?: string
   space_id?: string | null
+  supervised?: boolean
   title?: string
   worktree?: boolean
 }
@@ -771,6 +774,7 @@ export type Session = {
   source_type?: string
   space_id?: string
   status: ThreadState
+  supervised?: boolean
   title?: string
   unread?: boolean
   updated_at: string
@@ -932,6 +936,7 @@ export type Thread = {
   source_type?: string
   space_id?: string | null
   status: string
+  supervised?: boolean
   title?: string
   unread?: boolean
   updated_at: string

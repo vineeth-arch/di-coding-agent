@@ -303,6 +303,11 @@ UPDATE threads
 SET space_id = sqlc.narg(space_id)
 WHERE id = sqlc.arg(id);
 
+-- name: SuperviseThread :exec
+UPDATE threads
+SET supervised = 1
+WHERE id = sqlc.arg(id);
+
 -- name: UpdateSessionTitle :exec
 UPDATE threads
 SET
