@@ -1,20 +1,21 @@
 # Agent Handoff — Design Insaeit Agent
 
-## 2026-12-27 — Reliability program, Wave 1 in progress
+## 2026-12-27 — Reliability program, Wave 1 merged, Wave 2 next
 
 Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge to `main` before Wave 4; only the owner merges. No upstream sync until it ships.
 
 | Lane | Branch | State |
 |---|---|---|
-| Wave 0: CI, build, dev port, drills | `rel/0ab`, `rel/0c` | Merged. macOS CI job still being fixed (signing is skipped on pull requests unless `CSC_FOR_PULL_REQUEST` is set) |
+| Wave 0: CI, build, dev port, drills | `rel/0ab`, `rel/0c` | Merged. CI is green, macOS build included |
 | 1A desktop shell | `rel/1a` | Merged |
 | 1C failover and paid API | `rel/1c` | Merged |
 | 1D interface recovery | `rel/1d` | Merged |
-| 1B backend survival | `rel/1b` | Being built, not reviewed |
+| 1B backend survival | `rel/1b` | Merged |
 | 1E data safety | `rel/1e` | Merged |
 
-- Next: review and merge 1B; run the full suites; `scripts/drills/run.sh` must pass three times in a row; then Wave 2 contracts.
-- Drills that fail until 1B lands: sigterm-at-healthy, shutdown-busy-detached, crash-loop-after-output, port-taken.
+- Wave 1 gate on 2026-12-28: full Go suite, frontend typecheck, lint and 1,180 tests pass; all 16 drills passed three times in a row. The new banners and error screens have not been looked at in a packaged app.
+- Next: Wave 2 contracts (migration `0130`), then lanes 2A to 2E.
+- Shutdown and the next start end what agents left running, dev servers they started included. Three starts in a row that die with the same turn open fail that turn. A starting agent has 60 s to answer and 2 minutes to open its session. Turn goroutines are deliberately not wrapped in `safego`: a panic there can leave a lock held, so the process restarts and resumes instead.
 - Data: backups are in `<data root>/backups/db/<id>`; `latest.json` there names the one a failed update rolls back to. `jaz backup list` and `jaz backup restore <id>` run from the app's bundled backend with the app closed. `before-restore-*` folders are never pruned. A key file set through `JAZ_SECRET_KEY_FILE` outside the data folder is not backed up.
 - Behaviour change to announce: API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Studio > Providers. An OpenCode provider the app does not know counts as paid. OpenCode without a provider is an error and never falls back to OpenRouter.
 - Known limits: the failover setting "preferred order" has no editor; a network failure ends the turn without switching provider, and there is no automatic retry yet; Claude's own `settings.json` (`env`, `apiKeyHelper`) is not checked for paid logins.
