@@ -73,22 +73,32 @@ export function useRepoActions(session: Session) {
     }
   }
 
-  const createPR = () =>
+  // `text` is what the person wrote or accepted; GitHub's page opens filled with it.
+  const createPR = (text: { message?: string; title?: string; body?: string } = {}) =>
     run('pr', async () => {
       let state = info!
       if (state.dirty) {
-        state = await commitSessionRepo(session.id)
+        state = await commitSessionRepo(session.id, text.message)
         setRepoData(state)
       }
       if (!state.has_upstream) {
         state = await pushSessionRepoBranch(session.id)
         setRepoData(state)
       }
-      openUrl(compareUrl)
+      const url = new URL(compareUrl)
+      if (text.title) url.searchParams.set('title', text.title)
+      if (text.body) url.searchParams.set('body', text.body)
+      // GitHub answers "URI too long" to an address of about 8 KB.
+      if (text.body && url.href.length > 7_500) {
+        url.searchParams.delete('body')
+        await navigator.clipboard.writeText(text.body)
+        toast('The description is too long for the link, so it was copied. Paste it on GitHub.')
+      }
+      openUrl(url.href)
     })
-  const commit = () =>
+  const commit = (message?: string) =>
     run('commit', async () => {
-      setRepoData(await commitSessionRepo(session.id))
+      setRepoData(await commitSessionRepo(session.id, message))
       toast('Changes committed')
     })
   const push = () =>
