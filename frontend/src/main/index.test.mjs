@@ -1,6 +1,7 @@
 // Loads the real main entrypoint as a second instance (no single-instance lock), so only its
 // top-level wiring runs and every collaborator can be a stub.
 import { expect, mock, test } from 'bun:test'
+import { setImmediate } from 'node:timers/promises'
 
 const handlers = {}
 const quits = []
@@ -93,7 +94,7 @@ test('quitting waits up to 20 s for the backend, then quits', async () => {
   expect(stops).toHaveLength(1)
   expect(quits).toHaveLength(0)
   finishStop()
-  await Bun.sleep(0)
+  await setImmediate()
   expect(quits).toEqual(['quit'])
   const last = quitEvent()
   handlers['before-quit'](last)
