@@ -72,14 +72,16 @@ function reveal(tagName: string, offset: number, children: ElementContent[]): El
 
 // Marks what a streaming reply reveals piece by piece with the source offset it
 // starts at: each word, each inline code span and each table row. Code blocks
-// stay as they are, and a table row is revealed whole.
-export function rehypeStreamReveal() {
+// stay as they are, and a table row is revealed whole. `base` is where the tree's
+// source starts in the reply.
+export function rehypeStreamReveal({ base = 0 }: { base?: number } = {}) {
   return (tree: Root) => {
-    let cursor = 0
+    let cursor = base
     const mark = (parent: Root | Element) => {
       parent.children = parent.children.flatMap((child): ElementContent[] => {
         if (child.type !== 'element' && child.type !== 'text') return [child as ElementContent]
-        const offset = child.position?.start.offset ?? cursor
+        const start = child.position?.start.offset
+        const offset = start === undefined ? cursor : base + start
         if (child.type === 'text') {
           cursor = offset + child.value.length
           if (parent.type === 'root' || !child.value.trim()) return [child]
@@ -93,7 +95,8 @@ export function rehypeStreamReveal() {
         } else if (child.tagName !== 'pre') {
           mark(child)
         }
-        cursor = child.position?.end.offset ?? cursor
+        const end = child.position?.end.offset
+        cursor = end === undefined ? cursor : base + end
         return [child]
       })
     }
