@@ -11,7 +11,7 @@ import { invalidateSessionLists } from '@/lib/query/invalidate'
 import { isSnoozed, nextSnoozeEnd, snoozeUntil, type SnoozeChoice } from './sidebarSessionModel'
 
 const CHOICES: { id: SnoozeChoice; label: string }[] = [
-  { id: 'later', label: 'Later today' },
+  { id: 'later', label: 'In 3 hours' },
   { id: 'tomorrow', label: 'Tomorrow' },
   { id: 'week', label: 'Next Monday' },
 ]
