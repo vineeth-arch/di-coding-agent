@@ -186,6 +186,10 @@ func (f *fakeACPManager) RunUtilityPrompt(_ context.Context, req acp.UtilityProm
 	return f.utilityText, f.utilityErr
 }
 
+func (f *fakeACPManager) Stoppable(ctx context.Context, _ string) (context.Context, func()) {
+	return ctx, func() {}
+}
+
 func (f *fakeACPManager) Send(ctx context.Context, req acp.SendRequest) (acp.Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -3,6 +3,8 @@ package acp_test
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,12 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
+
+// answered reports whether the thread's own agent has finished a turn.
+func (p *jazProcess) answered(thread string) bool {
+	session := p.session(thread)
+	return session.Status == storage.StatusIdle && session.Turn == nil && session.RuntimeRef.SessionID != ""
+}
 
 func TestStoppingATurnWhoseAgentIsStillStartingEndsIt(t *testing.T) {
 	for _, entry := range []string{"new thread", "stored thread"} {
@@ -47,16 +55,27 @@ func TestStoppingATurnWhoseAgentIsStillStartingEndsIt(t *testing.T) {
 			})
 			release()
 			request("POST", "/v1/threads/"+id+"/turns", `{"text":"run this one","client_request_id":"next"}`, http.StatusCreated)
-			jaz.eventually("the next message to reach the agent", func() bool { return jaz.promptsContaining("run this one") == 1 })
-			jaz.idle(id)
+			jaz.eventually("the next message to be answered", func() bool { return jaz.answered(id) })
 			if entry == "stored thread" {
 				if history := request("GET", "/v1/threads/"+id+"/messages", "", http.StatusOK); !strings.Contains(string(history), "never run this") {
 					t.Fatalf("the stopped message left the history: %s", history)
 				}
 			}
-			raw, _ := json.Marshal(jaz.turns())
-			if strings.Contains(string(raw), "never run this") {
-				t.Fatalf("the stopped turn ran: %s", raw)
+			// The helper that names a thread quotes the message; the thread's agent must not get it.
+			raw, err := os.ReadFile(filepath.Join(jaz.root, "requests.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ran := map[string]bool{}
+			for line := range strings.Lines(string(raw)) {
+				for _, text := range []string{"never run this", "run this one"} {
+					if strings.Contains(line, `"session/prompt"`) && strings.Contains(line, text) && !strings.Contains(line, "title") {
+						ran[text] = true
+					}
+				}
+			}
+			if ran["never run this"] || !ran["run this one"] {
+				t.Fatalf("messages the agent ran = %v, want only the second", ran)
 			}
 		})
 	}
@@ -65,7 +84,7 @@ func TestStoppingATurnWhoseAgentIsStillStartingEndsIt(t *testing.T) {
 func TestAnAgentThatNeverAnswersFailsItsTurn(t *testing.T) {
 	acp.SetAgentAnswerLimit(t, 300*time.Millisecond)
 	jaz := startingJaz(t, map[string]string{})
-	dir, _ := held(t)
+	dir, release := held(t)
 	job, err := jaz.manager.Start(jaz.ctx, acp.SpawnRequest{ACPAgent: acp.AgentCodex, Slug: "held", Directory: dir}, storage.NewInternalQueuedMessage("hello"))
 	if err != nil {
 		t.Fatal(err)
@@ -74,4 +93,9 @@ func TestAnAgentThatNeverAnswersFailsItsTurn(t *testing.T) {
 		session := jaz.session(job.ID)
 		return session.Status == storage.StatusError && strings.Contains(session.Error, "did not answer")
 	})
+	// The error tells the user to send again, so that must work.
+	acp.SetAgentAnswerLimit(t, time.Minute)
+	release()
+	jaz.chatHTTP()("POST", "/v1/threads/"+job.ID+"/turns", `{"text":"try again","client_request_id":"again"}`, http.StatusCreated)
+	jaz.eventually("the retry to be answered", func() bool { return jaz.answered(job.ID) })
 }

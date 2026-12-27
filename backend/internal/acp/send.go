@@ -131,10 +131,10 @@ func (m *Manager) Compact(ctx context.Context, req CompactRequest) (Job, error) 
 }
 
 func (m *Manager) send(ctx context.Context, req SendRequest, opts sendOptions) (_ Job, err error) {
-	ctx, sent := m.stoppable(ctx, req.Session)
+	ctx, sent := m.Stoppable(ctx, req.Session)
 	defer func() {
 		sent()
-		err = stoppedErr(ctx, err)
+		err = StoppedErr(ctx, err)
 	}()
 	for retriedSession := false; ; {
 		if err := ctx.Err(); err != nil {

@@ -45,6 +45,7 @@ import (
 )
 
 type ACPManager interface {
+	Stoppable(ctx context.Context, id string) (context.Context, func())
 	CreateSession(context.Context, acp.SpawnRequest) (storage.Session, error)
 	Spawn(context.Context, acp.SpawnRequest) (acp.SpawnResult, error)
 	CheckSpawn(acp.SpawnRequest) error

@@ -25,24 +25,30 @@ func (m *Manager) Stop(ctx context.Context, ref string) (Job, error) {
 }
 
 func (m *Manager) cancel(ctx context.Context, ref, origin string, target cancelTarget) (Job, error) {
-	stopped := false
+	// A turn stopped before its agent had it ends itself, and leaves no event:
+	// a thread with events but no provider session cannot be resumed.
+	stopped, stoppedStart := false, Job{State: StateCancelled, StopReason: StopReasonCancelled}
 	if origin == "user_stop" && target.done == nil {
 		if session, err := m.store.LoadSession(ref); err == nil && (target.id == "" || target.id == session.ActiveTurnID()) {
 			if stopped, err = m.stopStarting(session); err != nil {
 				return Job{}, err
 			}
+			stoppedStart.ID = session.ID
 		}
 	}
 	job, err := m.job(ref)
 	if err != nil {
-		if target != (cancelTarget{}) && !stopped {
+		if stopped {
+			return stoppedStart, nil
+		}
+		if target != (cancelTarget{}) {
 			return Job{}, nil
 		}
-		return m.cancelStored(ref, origin, stopped)
+		return m.cancelStored(ref, origin)
 	}
 	running, done, err := m.signalCancel(ctx, job, origin, target)
 	if err == nil && stopped && done == nil {
-		return m.cancelStored(ref, origin, true)
+		return stoppedStart, nil
 	}
 	if err != nil || !running && target != (cancelTarget{}) {
 		return Job{}, err
@@ -135,9 +141,7 @@ func (m *Manager) clearGoalOnCancel(job *jobState) bool {
 	return err == nil && goal.Active(session.Goal)
 }
 
-// cancelStored records a stop no live turn could. A turn stopped while it was
-// starting ends itself, so its stored state is left alone.
-func (m *Manager) cancelStored(ref, origin string, starting bool) (Job, error) {
+func (m *Manager) cancelStored(ref, origin string) (Job, error) {
 	session, err := m.store.LoadSession(ref)
 	if err != nil {
 		return Job{}, fmt.Errorf("session not found: %s", ref)
@@ -152,10 +156,8 @@ func (m *Manager) cancelStored(ref, origin string, starting bool) (Job, error) {
 	session.Status = storage.StatusIdle
 	session.Error = ""
 	session.UpdatedAt = now
-	if !starting {
-		if err := m.store.SaveSession(session); err != nil {
-			return Job{}, err
-		}
+	if err := m.store.SaveSession(session); err != nil {
+		return Job{}, err
 	}
 	agentName, acpSessionID, cwd := "", "", ""
 	if session.RuntimeRef != nil {

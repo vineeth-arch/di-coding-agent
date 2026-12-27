@@ -11,9 +11,9 @@ import (
 // ErrStopped ends a turn the user stopped before its agent had it.
 var ErrStopped = errors.New("stopped before the agent started")
 
-// stoppable lets Stop end what is about to run a turn of thread id, until the
+// Stoppable lets Stop end what is about to run a turn of thread id, until the
 // caller is done. claimTurn is where the turn itself takes over.
-func (m *Manager) stoppable(ctx context.Context, id string) (context.Context, func()) {
+func (m *Manager) Stoppable(ctx context.Context, id string) (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -43,6 +43,9 @@ func (m *Manager) stopStarting(session storage.Session) (bool, error) {
 	if len(starts) == 0 {
 		return false, nil
 	}
+	if err := m.cancelQuestions(session.ID, "user_stop"); err != nil {
+		return false, err
+	}
 	if goal.Active(session.Goal) {
 		if err := m.clearGoal(session.ID, nil); err != nil {
 			return false, err
@@ -54,7 +57,8 @@ func (m *Manager) stopStarting(session storage.Session) (bool, error) {
 	return true, nil
 }
 
-func stoppedErr(ctx context.Context, err error) error {
+// StoppedErr is err, or ErrStopped when a stop is what ended ctx.
+func StoppedErr(ctx context.Context, err error) error {
 	if err != nil && errors.Is(context.Cause(ctx), ErrStopped) {
 		return ErrStopped
 	}

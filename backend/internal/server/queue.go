@@ -168,6 +168,11 @@ func (s *Server) drainQueuedPrompt(ctx context.Context, sessionID string) {
 }
 
 func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, prompt *storage.QueuedMessage) {
+	if s.ACP != nil {
+		var started func()
+		ctx, started = s.ACP.Stoppable(ctx, session.ID)
+		defer started()
+	}
 	if prompt == nil {
 		s.startGoalContinuation(ctx, session)
 		return
@@ -175,6 +180,10 @@ func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, pr
 	s.publishMessagesChanged(session.ID)
 	if prompt.IsAction() {
 		async, err := s.startQueuedAction(ctx, session, *prompt)
+		if err = acp.StoppedErr(ctx, err); errors.Is(err, acp.ErrStopped) {
+			s.finishStoppedStart(ctx, session.ID)
+			return
+		}
 		if err != nil {
 			s.logger().Error("queued action failed", "session", session.ID, "action", prompt.Action, "error", err)
 			if queuedActionSpecs[prompt.Action].DropOnFailure {
@@ -189,7 +198,7 @@ func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, pr
 		}
 		return
 	}
-	if err := s.startQueuedPrompt(ctx, session, *prompt); err != nil {
+	if err := acp.StoppedErr(ctx, s.startQueuedPrompt(ctx, session, *prompt)); err != nil {
 		// Shutdown leaves the turn claimed, for the next start to resume.
 		if errors.Is(err, acp.ErrClosed) {
 			return
@@ -236,11 +245,11 @@ func (s *Server) failClaimedTurn(sessionID string, prompt storage.QueuedMessage,
 
 func (s *Server) startGoalContinuation(ctx context.Context, session storage.Session) {
 	s.publishSessionChanged(session.ID)
-	if err := s.ensureManagedWorktree(ctx, session); err != nil {
-		s.failGoalContinuation(session.ID, err)
-		return
+	err := s.ensureManagedWorktree(ctx, session)
+	if err == nil {
+		_, err = s.ACP.ContinueGoal(ctx, session.ID)
 	}
-	switch _, err := s.ACP.ContinueGoal(ctx, session.ID); {
+	switch err = acp.StoppedErr(ctx, err); {
 	case err == nil, errors.Is(err, acp.ErrClosed):
 	case errors.Is(err, acp.ErrStopped):
 		s.finishStoppedStart(ctx, session.ID)
