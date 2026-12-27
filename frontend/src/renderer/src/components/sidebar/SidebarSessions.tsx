@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { Archive, Folder, FolderOpen, Lock, SquarePen, Users } from 'lucide-react'
+import { Link, useLocation, useNavigate } from '@tanstack/react-router'
+import { Archive, ChevronRight, Folder, FolderOpen, Lock, SquarePen, Users } from 'lucide-react'
 import { motion, Reorder, type Transition, useDragControls } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { AnimatedList, AnimatedListItem } from '@/components/ui/AnimatedList'
 import { ProjectActions } from '@/components/projects/ProjectActions'
 import { ProjectModal } from '@/components/projects/ProjectModal'
@@ -26,6 +26,7 @@ import {
   type SidebarViewState,
   useSidebarView,
 } from './SidebarOrganizationMenu'
+import { useSidebarNow } from './sidebarSnooze'
 import {
   applySessionDragOrder,
   orderProjects,
@@ -44,6 +45,8 @@ const MORE_ACTION_CLASS =
 const SECTION_LABEL_CLASS = 'text-[13px] font-medium text-ink-3 max-sm:text-[15px]'
 const GROUP_LABEL_CLASS = 'text-[13px] font-medium text-ink max-sm:text-[15px]'
 const ROW_SPRING: Transition = { type: 'spring', stiffness: 420, damping: 34 }
+
+const ShowReturn = createContext(false)
 
 function storedCollapsedProjects(): Set<string> {
   try {
@@ -92,6 +95,7 @@ function SessionRows({
   reserveIconSpace?: boolean
 }) {
   const showRuntimeBadge = useShowModelIcons()
+  const showReturn = useContext(ShowReturn)
   return (
     <div className="flex flex-col gap-px">
       <AnimatedList>
@@ -108,6 +112,7 @@ function SessionRows({
               shortcut={shortcutByID.get(item.session.id)}
               showRuntimeBadge={showRuntimeBadge}
               reserveIconSpace={reserveIconSpace}
+              showReturn={showReturn}
             />
           </AnimatedListItem>
         ))}
@@ -410,6 +415,34 @@ function RecentSessionList({
   )
 }
 
+function FinishedSessions({ items }: { items: SessionListItem[] }) {
+  const [open, setOpen] = useState(false)
+  const [limit, setLimit] = useState(SESSION_PAGE_SIZE)
+  if (!items.length) return null
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`${MORE_ACTION_CLASS} w-full gap-1 pl-2.5 max-sm:pl-3`}
+      >
+        Finished ({items.length})
+        <ChevronRight size={13} className={open ? 'rotate-90' : ''} />
+      </button>
+      <Collapse open={open}>
+        {open ? (
+          <RecentSessionList
+            {...sessionPage(items, limit)}
+            onShowMore={() => setLimit((count) => count + SESSION_PAGE_SIZE)}
+            shortcutByID={new Map()}
+          />
+        ) : null}
+      </Collapse>
+    </div>
+  )
+}
+
 export function SidebarSessions({ open }: { open: boolean }) {
   const navigate = useNavigate()
   const cloud = useCloudSession()
@@ -441,14 +474,19 @@ export function SidebarSessions({ open }: { open: boolean }) {
     [projectOrder, projects.data],
   )
   const archived = useQuery({ ...archivedProjectsQuery, enabled: view.groupBy === 'project' }).data ?? []
+  const now = useSidebarNow(sessions.data ?? [])
+  const openId = useLocation({ select: (loc) => loc.pathname.match(/^\/sessions\/([^/]+)/)?.[1] })
   const sections = useMemo(
     () => sidebarSessionSections(sessions.data ?? [], {
       projects: listed,
       groupBy: view.groupBy,
       sortBy: view.sortBy,
       show: view.show,
+      tuck: view.tuck,
+      openId,
+      now,
     }),
-    [listed, sessions.data, view.groupBy, view.show, view.sortBy],
+    [listed, now, openId, sessions.data, view.groupBy, view.show, view.sortBy, view.tuck],
   )
   const groups = useMemo(
     () => (view.groupBy === 'project' ? applySessionDragOrder(sections.groups, dragOrder) : sections.groups),
@@ -517,48 +555,51 @@ export function SidebarSessions({ open }: { open: boolean }) {
 
   return (
     <HoverCardGroup>
-      <section className="flex shrink-0 flex-col gap-3">
-        <PinnedSessions
-          items={sections.pinnedItems}
-          shortcutByID={shortcutByID}
-        />
-        <div>
-          <SidebarOrganizationMenu
-            view={view}
-            onChange={changeView}
-            onCreateProject={isViewer ? undefined : () => setCreateProjectOpen(true)}
+      <ShowReturn value={view.show === 'snoozed'}>
+        <section className="flex shrink-0 flex-col gap-3">
+          <PinnedSessions
+            items={sections.pinnedItems}
+            shortcutByID={shortcutByID}
           />
-          {view.groupBy !== 'none' ? (
-            <ProjectSessionList
-              blocks={blocks}
-              archived={view.groupBy === 'project' ? archived : []}
-              onReorder={setDragOrder}
-              onReorderEnd={commitReorder}
-              onToggle={toggleProject}
-              onExpand={expandProject}
-              onExpandUngrouped={() => setShowAllUngrouped(true)}
-              shortcutByID={shortcutByID}
+          <div>
+            <SidebarOrganizationMenu
+              view={view}
+              onChange={changeView}
+              onCreateProject={isViewer ? undefined : () => setCreateProjectOpen(true)}
             />
-          ) : (
-            <RecentSessionList
-              {...recentPage}
-              onShowMore={() => setVisibleRecentCount((count) => count + SESSION_PAGE_SIZE)}
-              shortcutByID={shortcutByID}
+            {view.groupBy !== 'none' ? (
+              <ProjectSessionList
+                blocks={blocks}
+                archived={view.groupBy === 'project' ? archived : []}
+                onReorder={setDragOrder}
+                onReorderEnd={commitReorder}
+                onToggle={toggleProject}
+                onExpand={expandProject}
+                onExpandUngrouped={() => setShowAllUngrouped(true)}
+                shortcutByID={shortcutByID}
+              />
+            ) : (
+              <RecentSessionList
+                {...recentPage}
+                onShowMore={() => setVisibleRecentCount((count) => count + SESSION_PAGE_SIZE)}
+                shortcutByID={shortcutByID}
+              />
+            )}
+            {!hasAnySessions && blocks.length === 0 ? (
+              <p className="px-2.5 py-1 text-[13px] text-ink-3">No chats yet</p>
+            ) : hasAnySessions && !hasVisibleSessions && view.show !== 'all' ? (
+              <p className="px-2.5 py-1 text-[13px] text-ink-3">{view.show === 'snoozed' ? 'Nothing snoozed' : 'No matching chats'}</p>
+            ) : null}
+            <FinishedSessions items={sections.finishedItems} />
+          </div>
+          {createProjectOpen ? (
+            <ProjectModal
+              onClose={() => setCreateProjectOpen(false)}
+              onCreated={(created) => void navigate({ to: '/spaces/$spaceId', params: { spaceId: created.id } })}
             />
-          )}
-          {!hasAnySessions && blocks.length === 0 ? (
-            <p className="px-2.5 py-1 text-[13px] text-ink-3">No chats yet</p>
-          ) : hasAnySessions && !hasVisibleSessions && view.show !== 'all' ? (
-            <p className="px-2.5 py-1 text-[13px] text-ink-3">No matching chats</p>
           ) : null}
-        </div>
-        {createProjectOpen ? (
-          <ProjectModal
-            onClose={() => setCreateProjectOpen(false)}
-            onCreated={(created) => void navigate({ to: '/spaces/$spaceId', params: { spaceId: created.id } })}
-          />
-        ) : null}
-      </section>
+        </section>
+      </ShowReturn>
     </HoverCardGroup>
   )
 }

@@ -6,6 +6,8 @@ import {
   sessionDisplayBlocks,
   sessionPage,
   sidebarSessionSections,
+  nextSnoozeEnd,
+  snoozeUntil,
 } from './sidebarSessionModel'
 
 function session(id, { space, pinned = false, parent, at = '2026-11-21T04:00:00Z' } = {}) {
@@ -261,4 +263,119 @@ test('groups by mark, most urgent first with Done last, and the Not done filter 
 
   const doneOnly = sidebarSessionSections(sessions, { groupBy: 'none', show: 'done' })
   expect(doneOnly.ungrouped.map((item) => item.session.id)).toEqual(['a'])
+})
+
+const NOW = new Date('2026-12-20T12:00:00Z')
+const HOUR = 3_600_000
+const later = NOW.getTime() + HOUR
+
+function thread(id, extra = {}) {
+  const at = extra.at ?? '2026-12-20T10:00:00Z'
+  return { id, status: 'idle', updated_at: at, created_at: at, last_attention_at: at, ...extra }
+}
+
+const shown = (sessions, options = {}) => {
+  const { pinnedItems, recentItems } = sidebarSessionSections(sessions, { groupBy: 'none', now: NOW, ...options })
+  return [...pinnedItems, ...recentItems].map((item) => item.session.id)
+}
+
+describe('snooze', () => {
+  test('hides a snoozed thread, pinned or not, with its children, until its time', () => {
+    const sessions = [
+      thread('parent', { snoozed_until_ms: later }),
+      thread('child', { parent_id: 'parent' }),
+      thread('pin', { pinned: true, snoozed_until_ms: later }),
+      thread('plain'),
+    ]
+    expect(shown(sessions)).toEqual(['plain'])
+    expect(shown(sessions, { now: new Date(later) }).sort()).toEqual(['child', 'parent', 'pin', 'plain'])
+    expect(nextSnoozeEnd(sessions, NOW)).toBe(later)
+    expect(nextSnoozeEnd(sessions, new Date(later))).toBeUndefined()
+  })
+
+  test.each([
+    ['running', { status: 'running' }, {}],
+    ['unread', { unread: true }, {}],
+    ['open', {}, { openId: 'target' }],
+  ])('never hides a %s thread, nor the parent of one', (_, state, options) => {
+    const own = [thread('target', { snoozed_until_ms: later, ...state })]
+    expect(shown(own, options)).toEqual(['target'])
+    const family = [
+      thread('parent', { snoozed_until_ms: later }),
+      thread('mid', { parent_id: 'parent' }),
+      thread('target', { parent_id: 'mid', ...state }),
+    ]
+    expect(shown(family, options)).toEqual(['parent', 'mid', 'target'])
+  })
+
+  test('a snoozed child leaves without its parent', () => {
+    expect(shown([thread('parent'), thread('child', { parent_id: 'parent', snoozed_until_ms: later })])).toEqual(['parent'])
+  })
+
+  test('the Snoozed filter lists what is snoozed, children included', () => {
+    const sessions = [thread('parent', { snoozed_until_ms: later }), thread('child', { parent_id: 'parent' }), thread('plain')]
+    expect(shown(sessions, { show: 'snoozed' })).toEqual(['parent', 'child'])
+  })
+
+  test('a thread that wakes sorts as if active at that moment', () => {
+    const sessions = [
+      thread('newer'),
+      thread('woken', { at: '2026-12-01T10:00:00Z', snoozed_until_ms: NOW.getTime() - HOUR }),
+    ]
+    expect(shown(sessions)).toEqual(['woken', 'newer'])
+    expect(shown(sessions, { sortBy: 'created' })).toEqual(['newer', 'woken'])
+  })
+
+  test('picks local calendar times, across a daylight-saving change', () => {
+    const zone = process.env.TZ
+    process.env.TZ = 'Europe/London'
+    try {
+      // Clocks go forward on Sunday 28 March 2027.
+      const saturday = new Date(2027, 2, 27, 12, 30)
+      expect(new Date(snoozeUntil('tomorrow', saturday)).toISOString()).toBe('2027-03-28T08:00:00.000Z')
+      expect(new Date(snoozeUntil('week', saturday)).toISOString()).toBe('2027-03-29T08:00:00.000Z')
+      expect(snoozeUntil('later', saturday) - saturday.getTime()).toBe(3 * HOUR)
+      const monday = new Date(2027, 2, 29, 8)
+      expect(new Date(snoozeUntil('week', monday)).toISOString()).toBe('2027-04-05T08:00:00.000Z')
+    } finally {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    }
+  })
+})
+
+describe('tuck away finished chats', () => {
+  const old = '2026-12-01T10:00:00Z'
+  const finished = (sessions, options = {}) =>
+    sidebarSessionSections(sessions, { groupBy: 'none', now: NOW, tuck: true, ...options })
+      .finishedItems.map((item) => item.session.id)
+
+  test('moves Done and week-old chats out of the list, only when on', () => {
+    const sessions = [thread('done', { user_mark: 'done' }), thread('old', { at: old }), thread('fresh')]
+    expect(finished(sessions)).toEqual(['done', 'old'])
+    expect(shown(sessions, { tuck: true })).toEqual(['fresh'])
+    expect(finished(sessions, { tuck: false })).toEqual([])
+    expect(finished(sessions, { show: 'done' })).toEqual([])
+  })
+
+  test.each([
+    ['running', { status: 'running' }, {}],
+    ['failed', { status: 'error' }, {}],
+    ['unread', { unread: true }, {}],
+    ['pinned', { pinned: true }, {}],
+    ['open', {}, { openId: 'target' }],
+    ['just woken', { snoozed_until_ms: NOW.getTime() - HOUR }, {}],
+  ])('keeps a %s chat, and the family of one', (_, state, options) => {
+    const family = [thread('parent', { at: old }), thread('target', { at: old, parent_id: 'parent', ...state })]
+    expect(finished(family, options)).toEqual([])
+    expect(shown(family, { tuck: true, ...options }).sort()).toEqual(['parent', 'target'])
+  })
+
+  test('moves a family together: all finished, or a Done parent', () => {
+    const family = (parent, child) => [thread('parent', parent), thread('child', { parent_id: 'parent', ...child })]
+    expect(finished(family({ at: old }, { at: old }))).toEqual(['parent', 'child'])
+    expect(finished(family({ user_mark: 'done' }, {}))).toEqual(['parent', 'child'])
+    expect(finished(family({ at: old }, {}))).toEqual([])
+    expect(finished(family({}, { at: old }))).toEqual([])
+  })
 })
