@@ -38,6 +38,8 @@ func processes() []Process {
 	return out
 }
 
+func exists(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }
+
 func signal(pid int, force bool) {
 	sig := syscall.SIGTERM
 	if force {

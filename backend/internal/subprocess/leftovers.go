@@ -41,6 +41,10 @@ func Tree(root int) []Process {
 
 // running is those of recorded that are still the same processes.
 func running(recorded []Process) []Process {
+	// Asking about each PID is free; listing every process is not.
+	if !slices.ContainsFunc(recorded, func(p Process) bool { return exists(p.PID) }) {
+		return nil
+	}
 	var out []Process
 	for _, p := range processes() {
 		if p.PID > 1 && p.PID != os.Getpid() && slices.ContainsFunc(recorded, p.is) {
