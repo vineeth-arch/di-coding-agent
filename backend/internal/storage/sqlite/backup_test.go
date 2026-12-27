@@ -348,3 +348,37 @@ func TestNewerDataIsRefusedBeforeAnyWrite(t *testing.T) {
 		t.Fatalf("sessions folder was made again: %v", err)
 	}
 }
+
+func TestNewWaitsForThePreviousProcess(t *testing.T) {
+	root, _ := oldData(t)
+	first, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		first.Close()
+	}()
+	openNew(t, root)
+}
+
+func TestNewGivesUpWhileAnotherCopyRuns(t *testing.T) {
+	root, _ := oldData(t)
+	first, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	wait := lockWait
+	lockWait = 300 * time.Millisecond
+	t.Cleanup(func() { lockWait = wait })
+	start := time.Now()
+	store, err := New(root)
+	if err == nil {
+		store.Close()
+		t.Fatal("two copies opened the same data folder")
+	}
+	if !strings.Contains(err.Error(), "another copy is using the data folder") || time.Since(start) < lockWait {
+		t.Fatalf("after %s: %v", time.Since(start), err)
+	}
+}

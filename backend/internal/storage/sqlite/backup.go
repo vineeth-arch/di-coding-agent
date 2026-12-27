@@ -28,6 +28,7 @@ const (
 var (
 	freeSpace         = diskFree
 	heartbeatInterval = 5 * time.Second
+	lockWait          = 20 * time.Second
 	// backupFiles is everything a backup may hold.
 	backupFiles = []string{"jaz.sqlite", "jazmem.sqlite", keyFile}
 	backupID    = regexp.MustCompile(`^\d{8}T\d{6}\.\d{6}Z$`)

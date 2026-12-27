@@ -77,9 +77,9 @@ func New(root string) (*Store, error) {
 		return nil, err
 	}
 	// Startup recovers running turns left by the previous owner.
-	release, err := filelock.TryLock(filepath.Join(root, "jaz.sqlite.lock"))
+	release, err := lockRoot(root)
 	if err != nil {
-		return nil, fmt.Errorf("could not acquire exclusive Jaz storage lock in %q: %v", root, err)
+		return nil, err
 	}
 	store, err := openStore(root)
 	if err != nil {
@@ -91,6 +91,15 @@ func New(root string) (*Store, error) {
 		return store.db.Close()
 	})
 	return store, nil
+}
+
+// lockRoot waits for a previous process that is still closing.
+func lockRoot(root string) (func(), error) {
+	release, err := filelock.LockWithin(filepath.Join(root, "jaz.sqlite.lock"), lockWait)
+	if err != nil {
+		return nil, fmt.Errorf("another copy is using the data folder %q; close it and try again: %w", root, err)
+	}
+	return release, nil
 }
 
 func openStore(root string) (_ *Store, err error) {
