@@ -1,6 +1,6 @@
 # Agent Handoff — Design Insaeit Agent
 
-## 2026-12-27 — Reliability program, Wave 3 round 1 merged, round 2 next
+## 2026-12-27 — Reliability program, Wave 3 merged, final Wave 3 checks next
 
 Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge to `main` before Wave 4; only the owner merges. No upstream sync until it ships.
 
@@ -27,6 +27,10 @@ Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge
 - Lane 3C merged: "Watch this pull request" in the overview (`internal/prwatch`). Off by default, one check a minute, at most three wakes per PR, waits for a commit's other jobs. Seen with a fake `gh`; it has never woken a real agent.
 - Lane 3D merged: project commands in the overview (`internal/projectscripts`). A command runs only after its exact text is approved; repository commands with invisible characters or blank lines are hidden. Approval covers the text, not the files it calls, and an agent with shell access can read the app's key and approve for itself. Approve, run, open, output, fail and Stop were seen in a browser.
 - Lane 3B merged: comments on diff lines, sent through `appendToDraft`. A very common line such as `}` can be matched to the wrong copy after an edit; the message always quotes the line.
+- Wave 3 round 1 gate on 2026-12-28: 143 Go packages, 1,276 frontend tests, race tests and all 16 drills three times pass. `internal/server` passes under race with `-timeout 40m` (25 minutes); `internal/acp` under race has not finished yet.
+- Lane 3G merged: Settings > Import chats (`internal/chatimport`). Originals are only read. Tool activity is left out. A continued chat starts a new native session with the last 24,000 characters. Claude chats with entrypoint `sdk-ts` are hidden, because this app makes those. Seen in a browser with made-up chats; never continued with real Claude or Codex, and a chat whose folder is gone will probably fail to continue.
+- Lane 3E merged: snooze (`threads.snoozed_until_ms`, migration `0131`) and "Tuck away finished chats", both worked out in `sidebarSessionModel.ts`. Hide, Undo toast, Snoozed filter, restart and return on time were seen in a browser. The sidebar cannot tell that a read plan still waits for review. Cloud chats have no snooze: `cloudThreadToSession` drops the field.
+- Lane 3F merged: Compare models (`internal/compare`, `/compare/$compareId`), 2 or 3 ordinary worktree threads, 5 GB kept free. Not offered with Supervised or Pure mode on, because other agents cannot honour them. Tests only: it has not been seen running.
 - Shutdown and the next start end what agents left running, dev servers they started included. Three starts in a row that die with the same turn open fail that turn. A starting agent has 60 s to answer and 2 minutes to open its session. Turn goroutines are deliberately not wrapped in `safego`: a panic there can leave a lock held, so the process restarts and resumes instead.
 - Data: backups are in `<data root>/backups/db/<id>`; `latest.json` there names the one a failed update rolls back to. `jaz backup list` and `jaz backup restore <id>` run from the app's bundled backend with the app closed. `before-restore-*` folders are never pruned. A key file set through `JAZ_SECRET_KEY_FILE` outside the data folder is not backed up.
 - Behaviour change to announce: API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Settings > Model Providers. An OpenCode provider the app does not know counts as paid. OpenCode without a provider is an error and never falls back to OpenRouter.

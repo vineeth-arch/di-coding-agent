@@ -67,12 +67,12 @@ export function ChatImportSettings({ onOpenThread }: { onOpenThread: () => void 
     },
   })
 
-  const toggle = (chat: Chat, checked: boolean) => {
-    const next = new Map(selected)
+  const toggle = (chat: Chat, checked: boolean) => setSelected((current) => {
+    const next = new Map(current)
     if (checked) next.set(chat.id, chat)
     else next.delete(chat.id)
-    setSelected(next)
-  }
+    return next
+  })
   const chats = list.data?.pages.flatMap((page) => page.chats) ?? []
   const results = importing.data ?? []
   const failed = results.filter((result) => result.error).length
