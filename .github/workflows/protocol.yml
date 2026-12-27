@@ -39,9 +39,10 @@ jobs:
           go vet ./...
           go test ./...
 
+  # The tests open real Electron windows and exercise the macOS updater.
   frontend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -63,7 +64,7 @@ jobs:
       - name: Test
         if: ${{ !cancelled() }}
         working-directory: frontend
-        run: xvfb-run -a bun run test
+        run: bun run test
 
   macos:
     runs-on: macos-26
@@ -85,8 +86,5 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: bun install --frozen-lockfile
-      - name: Test the desktop shell
-        working-directory: frontend
-        run: bun run test src/main
       - name: Build and launch-check the app
         run: ./scripts/build-macos.sh --no-bump
