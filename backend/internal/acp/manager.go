@@ -701,14 +701,6 @@ func (m *Manager) prepareSessionConfig(ctx context.Context, req SpawnRequest) (S
 	} else {
 		req = configured
 	}
-	if req.Supervised, err = m.supervisedSpawn(req); err != nil {
-		return req, AgentConfig{}, "", err
-	}
-	if req.Supervised {
-		if err := checkSupervised(req.ACPAgent, cfg); err != nil {
-			return req, AgentConfig{}, "", err
-		}
-	}
 	req.WorkspaceID = m.spawnWorkspace(req)
 	if err := m.placeDelegatedThread(ctx, &req); err != nil {
 		return req, AgentConfig{}, "", err

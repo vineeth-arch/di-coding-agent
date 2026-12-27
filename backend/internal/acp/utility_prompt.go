@@ -39,6 +39,7 @@ func (m *Manager) RunUtilityPrompt(ctx context.Context, req UtilityPromptRequest
 		Model:           req.Model,
 		StoredModel:     true,
 		ReasoningEffort: req.ReasoningEffort,
+		ParentID:        req.SessionID,
 	})
 	if err != nil {
 		return "", err
@@ -67,7 +68,7 @@ func (m *Manager) RunUtilityPrompt(ctx context.Context, req UtilityPromptRequest
 	}
 	defer ac.close()
 
-	acpSession, err := m.newUtilitySession(callCtx, ac, spawnReq.ACPAgent, cfg, cwd)
+	acpSession, err := m.newUtilitySession(callCtx, ac, spawnReq.ACPAgent, cfg, cwd, spawnReq.Supervised)
 	if err != nil {
 		return "", err
 	}
@@ -101,8 +102,9 @@ func (m *Manager) RunUtilityPrompt(ctx context.Context, req UtilityPromptRequest
 	return "", fmt.Errorf("empty utility prompt response")
 }
 
-func (m *Manager) newUtilitySession(ctx context.Context, ac *agentConn, agent string, cfg AgentConfig, cwd string) (acpSessionInfo, error) {
+func (m *Manager) newUtilitySession(ctx context.Context, ac *agentConn, agent string, cfg AgentConfig, cwd string, supervised bool) (acpSessionInfo, error) {
 	session, err := m.newACPProtocolSession(ctx, ac, "utility", newSessionRequest{
+		Meta:       applySupervised(supervised, nil),
 		Cwd:        cwd,
 		MCPServers: []json.RawMessage{},
 	})

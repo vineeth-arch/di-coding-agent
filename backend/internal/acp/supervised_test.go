@@ -334,3 +334,39 @@ func TestSupervisedStopAndShutdownEndAWaitingRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestSupervisedCreatedThreadStoresItAndRefusesOtherAgents(t *testing.T) {
+	p := newSupervisedJaz(t)
+	create := func(key string, req acp.SpawnRequest) (storage.ThreadCreationResult, error) {
+		req.Slug = key
+		return p.manager.CreateThread(p.ctx, req, storage.ThreadCreation{Key: key, Fingerprint: key}, nil)
+	}
+	parent, err := create("parent", acp.SpawnRequest{ACPAgent: acp.AgentClaude, Supervised: true})
+	if err != nil || !parent.Session.Supervised {
+		t.Fatalf("created = %#v, %v", parent.Session.Supervised, err)
+	}
+	behalf, err := create("behalf", acp.SpawnRequest{ACPAgent: acp.AgentClaude, SourceType: storage.SourceBotMember, SourceID: parent.Session.ID})
+	if err != nil || !behalf.Session.Supervised {
+		t.Fatalf("created on its behalf = %#v, %v", behalf.Session.Supervised, err)
+	}
+	if _, err := create("codex", acp.SpawnRequest{ACPAgent: acp.AgentCodex, ParentID: parent.Session.ID}); !errors.Is(err, acp.ErrSupervisedUnsupported) {
+		t.Fatalf("codex child = %v", err)
+	}
+}
+
+func TestSupervisedUtilityPromptIsSupervised(t *testing.T) {
+	p := newSupervisedJaz(t)
+	id := p.spawn(acp.SpawnRequest{Supervised: true})
+	if err := os.Remove(filepath.Join(p.root, "requests.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.manager.RunUtilityPrompt(p.ctx, acp.UtilityPromptRequest{SessionID: id, ACPAgent: acp.AgentCodex, Message: "title"})
+	if !errors.Is(err, acp.ErrSupervisedUnsupported) {
+		t.Fatalf("utility prompt on codex = %v", err)
+	}
+	// The request is cancelled, whatever the agent then answers.
+	_, _ = p.manager.RunUtilityPrompt(p.ctx, acp.UtilityPromptRequest{SessionID: id, ACPAgent: acp.AgentClaude, Message: "run the command"})
+	if p.ran() || !strings.Contains(p.requests(), `"ask":["Bash"`) {
+		t.Fatalf("ran = %v, requests:\n%s", p.ran(), p.requests())
+	}
+}
