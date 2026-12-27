@@ -22,15 +22,14 @@ func Watch(dir string, pid int, done <-chan struct{}) {
 	}
 	record(dir, pid)
 	go func() {
+		// Often at first, while a launcher turns into the agent it starts.
 		// ponytail: one ps call per agent every 2s; share one if agents are many.
-		ticker := time.NewTicker(recordEvery)
-		defer ticker.Stop()
-		for {
+		for wait := 100 * time.Millisecond; ; wait = min(2*wait, recordEvery) {
 			select {
 			case <-done:
 				_ = os.Remove(recordPath(dir, pid))
 				return
-			case <-ticker.C:
+			case <-time.After(wait):
 				record(dir, pid)
 			}
 		}
@@ -54,22 +53,19 @@ func Recorded(dir string, pid int) []Process {
 	return out
 }
 
-// record keeps what was seen and still runs, as a child whose parent has exited
-// is no longer found below the agent.
+// record replaces the record with what runs now, keeping earlier finds that
+// still run: a child whose parent has exited is no longer below the agent.
 func record(dir string, pid int) {
-	seen := Recorded(dir, pid)
-	tree := Tree(pid)
-	if len(seen) == 0 {
-		seen = tree
-	} else {
-		seen = append(seen[:1], running(seen[1:])...)
-		for _, p := range tree {
-			if !slices.ContainsFunc(seen, p.is) {
-				seen = append(seen, p)
-			}
+	now := Tree(pid)
+	if len(now) == 0 {
+		return
+	}
+	for _, p := range running(Recorded(dir, pid)) {
+		if !slices.ContainsFunc(now, p.is) {
+			now = append(now, p)
 		}
 	}
-	if raw, err := json.Marshal(seen); err == nil && len(seen) > 0 {
+	if raw, err := json.Marshal(now); err == nil {
 		_ = os.WriteFile(recordPath(dir, pid), raw, 0o600)
 	}
 }

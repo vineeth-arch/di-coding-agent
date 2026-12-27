@@ -80,3 +80,24 @@ func TestEndLeavesAProcessThatOnlySharesThePID(t *testing.T) {
 		t.Fatal("the process was signalled")
 	}
 }
+
+// A launcher script replaces itself with the real agent after the first record.
+func TestRecordFollowsAnAgentThatExecsAnotherProgram(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "read line; exec /bin/sleep 60")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	dir, done := t.TempDir(), make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	Watch(dir, cmd.Process.Pid, done)
+	_ = stdin.Close()
+	eventually(t, "the new executable to be recorded", func() bool {
+		recorded := Recorded(dir, cmd.Process.Pid)
+		return len(recorded) == 1 && recorded[0].Exe == "sleep"
+	})
+}
