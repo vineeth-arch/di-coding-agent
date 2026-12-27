@@ -770,6 +770,7 @@ export type Session = {
   runtime: string
   runtime_ref?: RuntimeRef
   slug: string
+  snoozed_until_ms?: number
   source_id?: string
   source_type?: string
   space_id?: string
@@ -932,6 +933,7 @@ export type Thread = {
   reasoning_effort?: string
   run_id?: string
   runtime_ref?: RuntimeRef
+  snoozed_until_ms?: number
   source_id?: string
   source_type?: string
   space_id?: string | null
@@ -973,6 +975,7 @@ export type ThreadUserState = {
   archived?: boolean
   last_read_seq?: Sequence
   pinned?: boolean
+  snoozed_until_ms?: number
   unread?: boolean
   user_mark?: "" | "done" | "in_progress" | "review" | "on_hold" | "blocked"
 }

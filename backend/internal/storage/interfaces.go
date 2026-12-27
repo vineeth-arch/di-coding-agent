@@ -81,21 +81,24 @@ func ValidUserMark(mark string) bool {
 }
 
 type ThreadUserStatePatch struct {
-	Pinned      *bool   `json:"pinned"`
-	Mark        *string `json:"user_mark"`
-	Archived    *bool   `json:"archived"`
-	Unread      *bool   `json:"unread"`
-	LastReadSeq *int64  `json:"last_read_seq"`
+	Pinned *bool   `json:"pinned"`
+	Mark   *string `json:"user_mark"`
+	// SnoozedUntil is in Unix milliseconds; 0 or less ends the snooze.
+	SnoozedUntil *int64 `json:"snoozed_until_ms"`
+	Archived     *bool  `json:"archived"`
+	Unread       *bool  `json:"unread"`
+	LastReadSeq  *int64 `json:"last_read_seq"`
 }
 
 type ThreadUserState struct {
-	ThreadID    string `json:"thread_id"`
-	UserID      string `json:"user_id"`
-	Pinned      bool   `json:"pinned"`
-	Mark        string `json:"user_mark"`
-	Archived    bool   `json:"archived"`
-	Unread      bool   `json:"unread"`
-	LastReadSeq int64  `json:"last_read_seq"`
+	ThreadID     string `json:"thread_id"`
+	UserID       string `json:"user_id"`
+	Pinned       bool   `json:"pinned"`
+	Mark         string `json:"user_mark"`
+	SnoozedUntil int64  `json:"snoozed_until_ms"`
+	Archived     bool   `json:"archived"`
+	Unread       bool   `json:"unread"`
+	LastReadSeq  int64  `json:"last_read_seq"`
 }
 
 type ThreadMutations interface {

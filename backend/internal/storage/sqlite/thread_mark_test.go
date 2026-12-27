@@ -32,14 +32,18 @@ func TestThreadMarkIsValidatedOwnRowAndSurvivesSessionSaves(t *testing.T) {
 	if err != nil || state.Mark != "done" {
 		t.Fatalf("patch = %#v, %v", state, err)
 	}
+	until := int64(4102444800000)
+	if state, err := store.PatchThreadUserState(parent.ID, storage.ThreadUserStatePatch{SnoozedUntil: &until}); err != nil || state.SnoozedUntil != until || state.Mark != "done" {
+		t.Fatalf("snooze = %#v, %v", state, err)
+	}
 	stale := parent // loaded before the mark: an upsert from it must not clear the mark
 	stale.Title = "renamed"
 	if err := store.SaveSession(stale); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.LoadSession(parent.ID)
-	if err != nil || got.UserMark != "done" {
-		t.Fatalf("parent mark = %q, %v; want done after a stale save", got.UserMark, err)
+	if err != nil || got.UserMark != "done" || got.SnoozedUntil != until {
+		t.Fatalf("parent mark = %q, snooze = %d, %v; want both after a stale save", got.UserMark, got.SnoozedUntil, err)
 	}
 	kid, err := store.LoadSession(child.ID)
 	if err != nil || kid.UserMark != "" {

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
+	"github.com/gluonfield/jaz/backend/internal/chatimport"
+	"github.com/gluonfield/jaz/backend/internal/compare"
 	"github.com/gluonfield/jaz/backend/internal/devstudio"
 	"github.com/gluonfield/jaz/backend/internal/diops"
 	"github.com/gluonfield/jaz/backend/internal/failover"
@@ -70,6 +72,8 @@ type DIModuleServices struct {
 	DevStudio      *devstudio.Service
 	PRWatch        *prwatch.Service
 	ProjectScripts *projectscripts.Service
+	ChatImport     *chatimport.Service
+	Compare        *compare.Service
 	ACP            *acp.Manager
 	Store          *sqlitestore.Store
 	// Ops is bound to the HTTP server in cmd/jaz/serve.go once it exists.
@@ -186,6 +190,8 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		DevStudio:      ds,
 		PRWatch:        watch,
 		ProjectScripts: scripts,
+		ChatImport:     chatimport.NewService(home, deps.Store),
+		Compare:        compare.NewService(deps.Store),
 		ACP:            deps.ACP,
 	}
 }
@@ -274,7 +280,9 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "POST /v1/di/agents/stop-all", Handler: http.HandlerFunc(dh.StopAllAgents)},
 	}
 	routes = append(routes, prWatchRoutes(di)...)
-	return append(routes, projectScriptRoutes(di)...)
+	routes = append(routes, projectScriptRoutes(di)...)
+	routes = append(routes, chatImportRoutes(di)...)
+	return append(routes, compareRoutes(di)...)
 }
 
 func decisionStore(store *sqlitestore.Store) *memoryservice.DecisionStore {

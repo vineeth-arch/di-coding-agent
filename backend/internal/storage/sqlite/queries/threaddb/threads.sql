@@ -298,6 +298,11 @@ UPDATE threads
 SET user_mark = sqlc.arg(user_mark)
 WHERE id = sqlc.arg(id);
 
+-- name: SetSnoozedUntil :exec
+UPDATE threads
+SET snoozed_until_ms = sqlc.arg(snoozed_until_ms)
+WHERE id = sqlc.arg(id);
+
 -- name: SetThreadSpace :exec
 UPDATE threads
 SET space_id = sqlc.narg(space_id)
