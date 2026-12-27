@@ -68,8 +68,10 @@ func (s *Service) UpdateCheckpoint(sessionID string, fn func(*TaskCheckpoint)) (
 	mu.Lock()
 	defer mu.Unlock()
 	cp, err := s.LoadCheckpoint(sessionID)
-	if err != nil {
+	if errors.Is(err, storage.ErrSettingNotFound) {
 		cp = TaskCheckpoint{SessionID: sessionID}
+	} else if err != nil {
+		return TaskCheckpoint{}, fmt.Errorf("read checkpoint: %w", err)
 	}
 	fn(&cp)
 	cp.SessionID = sessionID
@@ -104,10 +106,18 @@ func (s *Service) Policy() RoutingPolicy {
 		return policy
 	}
 	setting, err := s.store.LoadSetting(settingsNamespace, policyKey)
-	if err != nil {
+	if errors.Is(err, storage.ErrSettingNotFound) {
 		return policy
 	}
-	_ = json.Unmarshal(setting.Value, &policy)
+	if err == nil {
+		err = json.Unmarshal(setting.Value, &policy)
+	}
+	if err != nil {
+		// An unreadable policy may hold the user's stop; assume it does.
+		policy = DefaultPolicy()
+		policy.Stopped = true
+		return policy
+	}
 	if policy.MaxHandoffsPerRun <= 0 {
 		policy.MaxHandoffsPerRun = 3
 	}
@@ -282,10 +292,14 @@ func (s *Service) ExecuteHandoff(ctx context.Context, req HandoffRequest) (Hando
 		defer mu.Unlock()
 		// The caller built cp from an earlier read; the stored copy owns the
 		// history, the success marker and reconciled tool operations.
-		if stored, err := s.LoadCheckpoint(cp.SessionID); err == nil {
+		stored, err := s.LoadCheckpoint(cp.SessionID)
+		switch {
+		case err == nil:
 			cp.HandoffHistory = stored.HandoffHistory
 			cp.LastSucceededAt = stored.LastSucceededAt
 			cp.PendingToolOps = MergeOperations(cp.PendingToolOps, stored.PendingToolOps)
+		case !errors.Is(err, storage.ErrSettingNotFound):
+			return HandoffResult{Classification: classification}, fmt.Errorf("read checkpoint: %w", err)
 		}
 	}
 	steps := make([]string, 0, 13)
