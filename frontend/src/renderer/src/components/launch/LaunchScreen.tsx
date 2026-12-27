@@ -44,27 +44,6 @@ const swap = {
 
 type SsoTarget = { url: string; label: string; oidcLoginUrl: string }
 
-export function ReconnectingBanner({ show }: { show: boolean }) {
-  return (
-    <div className="pointer-events-none fixed inset-x-0 top-[60px] z-50 flex justify-center">
-      <AnimatePresence>
-        {show && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="flex items-center gap-2 rounded-full bg-surface-2 px-3 py-1.5 text-[12px] text-ink-2 ring-1 ring-border"
-          >
-            <LoaderCircle size={12} className="animate-spin" />
-            Reconnecting to backend…
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  )
-}
-
 type LaunchScreenProps = { manual?: false; onClose?: never } | { manual: true; onClose: () => void }
 
 export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}) {
