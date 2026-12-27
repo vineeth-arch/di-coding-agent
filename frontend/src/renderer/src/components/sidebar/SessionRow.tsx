@@ -166,15 +166,10 @@ export function SessionRow({
               {isActive ? <ActiveRowHighlight layoutId="sidebar-session" /> : null}
               {!session.pinned && (reserveIconSpace || icon) ? (
                 <span className="relative grid size-[18px] shrink-0 place-items-center">
-                  <span className={markable && !mark ? 'group-hover:invisible' : ''}>{icon}</span>
-                  {!markable || mark ? null : (
-                    <span className="invisible absolute inset-0 grid place-items-center group-hover:visible">
-                      <MarkSlot session={session} mark={null} />
-                    </span>
-                  )}
+                  <span>{icon}</span>
                 </span>
               ) : null}
-              {mark && markable ? <MarkSlot session={session} mark={mark} /> : null}
+              {markable ? <MarkSlot session={session} mark={mark} /> : null}
               {inlineEditing ? (
                 <RenameField session={session} onDone={() => setRename(null)} />
               ) : (
@@ -237,18 +232,28 @@ function MarkSlot({ session, mark }: { session: Session; mark: SessionMark | nul
     <>
       <button
         type="button"
-        title={mark ? `${label} (click to change)` : 'Set status'}
-        aria-label={mark ? `Status: ${label}` : 'Set status'}
+        title={mark ? `${label} (click to change)` : 'Mark as done (Shift+click for more statuses)'}
+        aria-label={mark ? `Status: ${label}` : 'Not done — click to mark as done'}
         onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          if (!mark && !e.shiftKey) {
+            setMark(session.id, 'done')
+            return
+          }
+          const r = e.currentTarget.getBoundingClientRect()
+          setPoint({ x: r.left, y: r.bottom + 4 })
+        }}
+        onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
           const r = e.currentTarget.getBoundingClientRect()
           setPoint({ x: r.left, y: r.bottom + 4 })
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-full text-ink-3/60 transition-transform duration-150 hover:scale-110 hover:text-ink-2 active:scale-95"
+        className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-full text-ink-3/45 transition-transform duration-150 hover:scale-110 hover:text-ink-2 active:scale-95"
       >
-        {mark ? <MarkBadge mark={mark} /> : <Circle size={14} strokeWidth={1.75} />}
+        {mark ? <MarkBadge mark={mark} /> : <Circle size={13} strokeWidth={1.75} />}
       </button>
       {point ? (
         // The menu portals out of the DOM but React still bubbles its clicks to the row's Link.

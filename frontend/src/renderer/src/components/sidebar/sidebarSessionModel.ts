@@ -8,7 +8,7 @@ export type SessionBlockKey = `project:${string}` | typeof UNGROUPED_BLOCK_KEY
 
 export type SidebarGroupBy = 'project' | 'date' | 'status' | 'mark' | 'none'
 export type SidebarSortBy = 'updated' | 'created'
-export type SidebarShowFilter = 'all' | 'active' | 'unread' | 'unfinished'
+export type SidebarShowFilter = 'all' | 'active' | 'unread' | 'done' | 'unfinished'
 
 export interface SidebarFilterOptions {
   projects?: Project[]
@@ -86,6 +86,7 @@ function sessionTime(session: Session, sortBy: SidebarSortBy = 'updated'): numbe
 function matchesShowFilter(session: Session, show: SidebarShowFilter): boolean {
   if (show === 'unread') return Boolean(session.unread)
   if (show === 'active') return session.status === 'running' || Boolean(session.unread)
+  if (show === 'done') return session.user_mark === 'done'
   if (show === 'unfinished') return session.user_mark !== 'done'
   return true
 }
