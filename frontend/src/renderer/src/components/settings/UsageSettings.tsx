@@ -15,7 +15,8 @@ import { useHasCloud } from '@/lib/cloudSession'
 import { useIsCloud } from '@/lib/connection'
 import { formatTokens } from '@/lib/format/tokens'
 import { type ModelPricing, openRouterModelsQuery } from '@/lib/models'
-import { buildPricingIndex, formatUsd, priceModels } from '@/lib/usageCost'
+import { buildPricingIndex, priceModels } from '@/lib/usageCost'
+import { useMoney } from './useMoney'
 import {
   formatUsageDate,
   inputTokens,
@@ -49,6 +50,7 @@ export function UsageSettings() {
   const agentSettings = useQuery({ ...agentSettingsQuery, enabled: !isPrimaryCloud })
   const openRouter = useQuery({ ...openRouterModelsQuery, enabled: !isPrimaryCloud })
   const pricing = useMemo(() => buildPricingIndex(openRouter.data?.models ?? []), [openRouter.data])
+  const money = useMoney()
   const spendStatus = evaluateSpendStatus(cloudSummary.data)
   const monthLabel = cloudSummary.data ? formatUsageMonth(cloudSummary.data.month_start) : ''
 
@@ -83,12 +85,12 @@ export function UsageSettings() {
               </div>
               <div className="flex items-center gap-4 font-mono text-[13px] tabular-nums">
                 <span className="text-ink-2">
-                  You <span className="text-ink">${cloudSummary.data.user_spent_usd.toFixed(2)}</span>
-                  {cloudSummary.data.user_monthly_cap_usd ? ` / $${cloudSummary.data.user_monthly_cap_usd.toFixed(2)}` : ''}
+                  You <span className="text-ink">{money(cloudSummary.data.user_spent_usd)}</span>
+                  {cloudSummary.data.user_monthly_cap_usd ? ` / ${money(cloudSummary.data.user_monthly_cap_usd)}` : ''}
                 </span>
                 <span className="text-ink-2">
-                  Org <span className="text-ink">${cloudSummary.data.org_spent_usd.toFixed(2)}</span>
-                  {cloudSummary.data.org_monthly_cap_usd ? ` / $${cloudSummary.data.org_monthly_cap_usd.toFixed(2)}` : ''}
+                  Org <span className="text-ink">{money(cloudSummary.data.org_spent_usd)}</span>
+                  {cloudSummary.data.org_monthly_cap_usd ? ` / ${money(cloudSummary.data.org_monthly_cap_usd)}` : ''}
                 </span>
               </div>
             </div>
@@ -142,6 +144,7 @@ function UsagePanel({
   agentSettings?: AgentSettings
 }) {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+  const money = useMoney()
   const cells = useMemo(() => usageCells(days), [days])
   const monthLabels = useMemo(() => usageMonthLabels(cells), [cells])
   const weekCount = useMemo(() => usageWeekCount(cells), [cells])
@@ -164,14 +167,14 @@ function UsagePanel({
   const periodLabel = days.length === 0 ? '' : days.length === 1
     ? formatUsageDate(days[0].date)
     : `${formatUsageDate(days[0].date)} – ${formatUsageDate(days[days.length - 1].date)}`
-  const costLabel = costSummary.priced > 0 ? formatUsd(costSummary.total) : '—'
+  const costLabel = costSummary.priced > 0 ? money(costSummary.total) : '—'
   const dailyCostLabels = useMemo(() => {
     const labels = new Map<string, string>()
     for (const day of days) {
-      labels.set(day.date, dailyCostLabel(day, pricing, agentSettings))
+      labels.set(day.date, dailyCostLabel(day, pricing, money, agentSettings))
     }
     return labels
-  }, [agentSettings, days, pricing])
+  }, [agentSettings, days, money, pricing])
 
   return (
     <SettingsCard className="mt-4 p-3.5">
@@ -402,12 +405,13 @@ function levelColor(level: number): string {
 function dailyCostLabel(
   day: DailyUsage,
   pricing: Map<string, ModelPricing>,
+  money: (usd: number) => string,
   agentSettings?: AgentSettings,
 ): string {
   const models = day.models ?? []
   if (models.length === 0) return '—'
   const { summary } = priceModels(models, pricing, agentSettings)
-  return summary.priced > 0 ? formatUsd(summary.total) : '—'
+  return summary.priced > 0 ? money(summary.total) : '—'
 }
 
 function usageTooltipText(day: DailyUsage, costLabel: string): string {
