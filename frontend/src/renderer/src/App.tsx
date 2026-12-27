@@ -16,6 +16,7 @@ import { retryBackend, useBackendChange, useConnection } from '@/lib/connection'
 import { devPreview } from '@/lib/devPreview'
 import { useLocalEvents } from '@/lib/hooks/useLocalEvents'
 import { useBotEvents } from '@/lib/hooks/useBotEvents'
+import { setOutboxScope } from '@/lib/outbox'
 import { mountWorkspaceRoutes, workspaceRouteScope, type WorkspaceRouteScope } from '@/lib/workspaceNavigation'
 
 // The app renders while connected — and stays mounted through transient
@@ -24,7 +25,13 @@ import { mountWorkspaceRoutes, workspaceRouteScope, type WorkspaceRouteScope } f
 export function App({ router }: { router: RegisteredRouter }) {
   const connection = useConnection()
   const { status } = connection
-  const workspace = workspaceRouteScope(connection, useCloudAccount())
+  const cloud = useCloudAccount()
+  const workspace = workspaceRouteScope(connection, cloud)
+  const outboxScope = workspace
+    && JSON.stringify([connection.url, connection.user?.id, cloud.activeWorkspaceId, cloud.user?.id])
+  useLayoutEffect(() => {
+    if (outboxScope) setOutboxScope(outboxScope)
+  }, [outboxScope])
   const main = clientRuntime.windowKind === 'main'
   useBotEvents()
   useLocalEvents()
