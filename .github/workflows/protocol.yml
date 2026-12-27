@@ -94,4 +94,6 @@ jobs:
         working-directory: backend
         run: go test ./cmd/... ./internal/acp/... ./internal/subprocess/... ./internal/sessionrecovery/... ./internal/storage/...
       - name: Build and launch-check the app
+        env:
+          CI: '' # a check build, so it needs no release credentials
         run: ./scripts/build-macos.sh --no-bump
