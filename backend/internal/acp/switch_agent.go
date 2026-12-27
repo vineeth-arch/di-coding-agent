@@ -70,6 +70,7 @@ func (m *Manager) switchAgentLocked(ctx context.Context, sessionID string, choic
 		return err
 	}
 	selection.PreserveContext = preserveContext
+	selection.HandoverOnly = choice.HandoverOnly
 	selection.Reverted = revert
 	choiceStore, ok := m.store.(storage.AgentSwitchStore)
 	if !ok {
@@ -278,7 +279,7 @@ func (m *Manager) revertFailedModelSwitch(ctx context.Context, sessionID string,
 	notice := sessionevents.Event{
 		SessionID: sessionID, Type: sessionevents.TypeAgentSwitch, At: time.Now().UTC(),
 		Content: fmt.Sprintf("Couldn't start %s: %s. Continued on %s.", failed, shortLaunchError(cause), restored),
-		ACP:     &sessionevents.ACPEvent{ID: sessionID, Origin: originModelSwitchReverted, Agent: previous.Agent, Model: previous.Model},
+		ACP:     &sessionevents.ACPEvent{ID: sessionID, Origin: originModelSwitchReverted, HandoverOnly: latest.ACP.HandoverOnly, Agent: previous.Agent, Model: previous.Model},
 	}
 	if err := m.recordAndPublishEventsDirect(sessionID, []sessionevents.Event{notice}); err != nil {
 		m.log.Warn("record reverted model switch", "session", sessionID, "error", err)

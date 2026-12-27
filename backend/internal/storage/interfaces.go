@@ -46,6 +46,7 @@ type SessionStore interface {
 }
 
 type AgentSelection struct {
+	HandoverOnly                                                      bool `json:"handover_only,omitempty"`
 	Agent, CredentialProfileID, ModelProvider, Model, ReasoningEffort string
 	PreserveContext                                                   bool `json:"preserve_context,omitempty"`
 	// Reverted returns a thread whose launch failed to its earlier selection,

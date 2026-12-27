@@ -34,10 +34,11 @@ type switchContextEntry struct {
 }
 
 func (m *Manager) modelSwitchContext(id string, overview []sessionevents.Event) (string, error) {
-	switched := false
+	switched, handoverOnly := false, false
 	for _, event := range overview {
 		if event.Type == sessionevents.TypeAgentSwitch {
 			switched = preservesContext(event)
+			handoverOnly = switched && event.ACP.HandoverOnly
 		}
 	}
 	if !switched {
@@ -54,6 +55,12 @@ func (m *Manager) modelSwitchContext(id string, overview []sessionevents.Event) 
 		if preservesContext(event) {
 			cutoff = i
 		}
+	}
+	if handoverOnly {
+		if cutoff < 0 {
+			return "", fmt.Errorf("handover-only switch event is missing")
+		}
+		return m.switchWorkState(context.Background(), id, events[:cutoff]), nil
 	}
 	var entries []switchContextEntry
 	if cutoff >= 0 {

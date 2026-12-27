@@ -133,6 +133,7 @@ export function setSessionAgentConfig(sessionId: string, id: string, value: stri
 }
 
 export interface SessionModelChange {
+  handover_only?: boolean
   agent: string
   model: string
   model_provider?: string

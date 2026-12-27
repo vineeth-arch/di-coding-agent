@@ -15,6 +15,7 @@ type Response struct {
 }
 
 type ModelSelection struct {
+	HandoverOnly    bool   `json:"handover_only,omitempty"`
 	Agent           string `json:"agent"`
 	ModelProvider   string `json:"model_provider,omitempty"`
 	Model           string `json:"model,omitempty"`
@@ -37,7 +38,7 @@ func Public(session storage.Session) Response {
 	var next *ModelSelection
 	if session.PendingAgent != nil {
 		choice := session.PendingAgent
-		next = &ModelSelection{Agent: choice.Agent, ModelProvider: choice.ModelProvider, Model: choice.Model, ReasoningEffort: choice.ReasoningEffort}
+		next = &ModelSelection{HandoverOnly: choice.HandoverOnly, Agent: choice.Agent, ModelProvider: choice.ModelProvider, Model: choice.Model, ReasoningEffort: choice.ReasoningEffort}
 	}
 	session = Canonical(session)
 	publicGoal := goal.PublicStateFrom(session.Goal)

@@ -18,6 +18,7 @@ func (s *Server) handleSessionAgentModel(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var req struct {
+		HandoverOnly    bool   `json:"handover_only"`
 		Agent           string `json:"agent"`
 		Model           string `json:"model"`
 		ModelProvider   string `json:"model_provider"`
@@ -40,6 +41,7 @@ func (s *Server) handleSessionAgentModel(w http.ResponseWriter, r *http.Request,
 	}
 	session = currentSession
 	choice := acp.SpawnRequest{
+		HandoverOnly:    req.HandoverOnly,
 		ACPAgent:        acp.CanonicalAgentName(strings.TrimSpace(req.Agent)),
 		Model:           strings.TrimSpace(req.Model),
 		ModelProvider:   strings.TrimSpace(req.ModelProvider),

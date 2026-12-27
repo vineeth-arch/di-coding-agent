@@ -97,7 +97,11 @@ func (m *Manager) SetThreadModel(ctx context.Context, id string, choice SpawnReq
 	if err != nil {
 		return err
 	}
+	if choice.HandoverOnly && selection.Agent == CanonicalAgentName(session.RuntimeRef.Agent) {
+		return errors.New("handover only requires choosing a different agent")
+	}
 	selection.PreserveContext = true
+	selection.HandoverOnly = choice.HandoverOnly
 	stager, _ := m.store.(storage.ThreadModelStager)
 	if session.Turn != nil || session.Status != storage.StatusIdle && session.Status != storage.StatusError {
 		if stager == nil {
@@ -109,6 +113,7 @@ func (m *Manager) SetThreadModel(ctx context.Context, id string, choice SpawnReq
 		return stager.StageThreadModel(ctx, id, selection)
 	}
 	resolved := SpawnRequest{
+		HandoverOnly:    selection.HandoverOnly,
 		ACPAgent:        selection.Agent,
 		ModelProvider:   requestedModelProvider(selection.Agent, selection.ModelProvider),
 		Model:           selection.Model,
@@ -163,12 +168,15 @@ func (m *Manager) CommitPendingThreadModel(ctx context.Context, id string) error
 		return stager.ClearPendingThreadModel(ctx, id)
 	}
 	choice := SpawnRequest{
-		ACPAgent: pending.Agent, ModelProvider: requestedModelProvider(pending.Agent, pending.ModelProvider),
+		HandoverOnly: pending.HandoverOnly, ACPAgent: pending.Agent, ModelProvider: requestedModelProvider(pending.Agent, pending.ModelProvider),
 		Model: pending.Model, ReasoningEffort: pending.ReasoningEffort,
 	}
 	if err := m.switchAgentOptions(ctx, id, choice, switchOptions{preserveContext: true, afterTurn: true}); err != nil {
 		// A pick that cannot apply (say its local server stopped since) must
 		// not jam the queue: drop it, say so, and run on the current model.
+		if pending.HandoverOnly {
+			return err
+		}
 		if clearErr := stager.ClearPendingThreadModel(ctx, id); clearErr != nil {
 			return errors.Join(err, clearErr)
 		}

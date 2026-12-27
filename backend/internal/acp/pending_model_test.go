@@ -73,10 +73,10 @@ func TestPendingThreadModelIsReplacedCancelledAndCommitted(t *testing.T) {
 	if err := store.FinishSessionTurn(id, storage.StatusInterrupted, "", time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.SetThreadModel(ctx, id, acp.SpawnRequest{ACPAgent: acp.AgentClaude, Model: "after-interrupt"}); err != nil {
+	if err := manager.SetThreadModel(ctx, id, acp.SpawnRequest{ACPAgent: acp.AgentClaude, Model: "after-interrupt", HandoverOnly: true}); err != nil {
 		t.Fatalf("pick while interrupted: %v", err)
 	}
-	if s, err := store.LoadSession(id); err != nil || s.PendingAgent == nil || s.RuntimeRef.Agent != acp.AgentCodex {
+	if s, err := store.LoadSession(id); err != nil || s.PendingAgent == nil || !s.PendingAgent.HandoverOnly || s.RuntimeRef.Agent != acp.AgentCodex {
 		t.Fatalf("interrupted pick = %+v, %v", s, err)
 	}
 
@@ -91,7 +91,7 @@ func TestPendingThreadModelIsReplacedCancelledAndCommitted(t *testing.T) {
 		t.Fatalf("committed = %+v, %v", s, err)
 	}
 	switches := switchEvents(t, store, id)
-	if len(switches) == 0 || switches[len(switches)-1].ACP == nil || switches[len(switches)-1].ACP.Origin != "user_model_change" {
+	if len(switches) == 0 || switches[len(switches)-1].ACP == nil || switches[len(switches)-1].ACP.Origin != "user_model_change" || !switches[len(switches)-1].ACP.HandoverOnly {
 		t.Fatalf("switch events = %+v", switches)
 	}
 	if err := manager.CommitPendingThreadModel(ctx, id); err != nil {

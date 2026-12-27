@@ -61,7 +61,7 @@ func switchSessionAgent(ctx context.Context, tx *sql.Tx, id string, choice stora
 	}
 	events := []sessionevents.Event{{SessionID: id, Type: sessionevents.TypeAgentSwitch, Content: choice.Agent, At: now}}
 	if choice.PreserveContext {
-		events[0].ACP = &sessionevents.ACPEvent{ID: id, Origin: "user_model_change", Previous: &sessionevents.ACPSelection{
+		events[0].ACP = &sessionevents.ACPEvent{ID: id, Origin: "user_model_change", HandoverOnly: choice.HandoverOnly, Previous: &sessionevents.ACPSelection{
 			Agent: previous.Agent, CredentialProfileID: previous.CredentialProfileID, ModelProvider: previous.ModelProvider,
 			Model: previous.Model, ReasoningEffort: previous.ReasoningEffort,
 		}}

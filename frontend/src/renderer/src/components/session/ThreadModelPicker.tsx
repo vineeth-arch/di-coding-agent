@@ -27,6 +27,7 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
   const currentProvider = normalizeModelProvider(current, session.model_provider)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [open, setOpen] = useState(false)
+  const [handoverOnly, setHandoverOnly] = useState(false)
   const agent = draft?.agent || current
   const switchingAgent = agent !== current
   const provider = draft?.provider ?? (switchingAgent ? undefined : currentProvider)
@@ -55,10 +56,10 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
   const inFlight = change.isPending
   const close = () => { if (!change.isPending) setOpen(false) }
   const baseline = session.next_model ?? { agent: current, model_provider: session.model_provider, model: session.model, reasoning_effort: session.reasoning_effort }
-  const changed = threadModelSelectionChanged(baseline, { agent, provider: catalog.provider, model, effort: catalog.effort })
+  const changed = (switchingAgent && handoverOnly !== Boolean(session.next_model?.handover_only)) || threadModelSelectionChanged(baseline, { agent, provider: catalog.provider, model, effort: catalog.effort })
   const modelKnown = catalog.modelSuggestions.some((option) => option.value === model)
   const selectionReady = Boolean(draft && model && catalog.modelsReady && modelKnown && !catalog.modelsError)
-  const selection: SessionModelChange = { agent, model, model_provider: catalog.provider, reasoning_effort: catalog.effort }
+  const selection: SessionModelChange = { agent, model, model_provider: catalog.provider, reasoning_effort: catalog.effort, handover_only: switchingAgent && handoverOnly }
 
   // Debounce the selection so rapid changes trigger a single preflight.
   const selectionKey = JSON.stringify(selection)
@@ -104,6 +105,7 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
     <>
       <button type="button" aria-haspopup="dialog" aria-label="Change thread model" className="inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-control px-2 py-1 hover:bg-surface-2 focus-visible:outline-primary" onClick={() => {
         const selected = session.next_model
+        setHandoverOnly(Boolean(selected?.handover_only))
         const initialAgent = selected?.agent ?? current
         setDraft({
           agent: initialAgent,
@@ -153,7 +155,7 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
           </p>
           {result.kind === 'error' ? <p className="text-sm text-danger">{result.message}</p> : null}
         </div> : <div className="space-y-5">
-          <p className="rounded-control bg-surface-2 px-4 py-3 text-sm leading-6 text-ink-2">{running ? 'A response is running. It will finish on its current model; this selection applies before the next turn.' : 'This selection applies to the next turn. Your transcript and context are kept.'}</p>
+          <p className="rounded-control bg-surface-2 px-4 py-3 text-sm leading-6 text-ink-2">{running ? 'A response is running. It will finish on its current model; this selection applies before the next turn.' : 'This selection applies to the next turn. Your transcript stays in this thread.'}</p>
           <div className="grid gap-5 sm:grid-cols-2">
             <label className="text-sm font-medium text-ink">Agent
               <select aria-label="Agent" className={controlClass} value={agent} disabled={!catalog.ready} onChange={(event) => updateDraft({ agent: event.target.value, model: '', effort: '' })}>
@@ -182,6 +184,10 @@ export function ThreadModelPicker({ session, running }: { session: Session; runn
               </select>
             </label> : null}
           </div>
+          {switchingAgent ? <label className="flex items-center gap-2 text-sm text-ink">
+            <input type="checkbox" checked={handoverOnly} onChange={(event) => setHandoverOnly(event.target.checked)} />
+            Handover only <span className="text-ink-2">Send work state without conversation history.</span>
+          </label> : null}
           <p className="break-words text-sm text-ink-2">Selected: <span className="font-medium text-ink">{agentLabel(agent)} · {model || 'Choose a model'}{catalog.effort ? ` · ${catalog.effort}` : ''}</span></p>
           {catalog.modelsError ? <p role="alert" className="rounded-control bg-danger-soft px-4 py-3 text-sm text-danger">{catalog.modelsError}</p> : null}
           {changed && selectionReady ? <div aria-live="polite" className="rounded-control border border-border px-4 py-3 text-sm">

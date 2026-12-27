@@ -265,7 +265,7 @@ func TestWorkStateTotalCap(t *testing.T) {
 	}
 }
 
-func switchedSession(t *testing.T, cwd string, call protocol.ACPToolCall) (*Manager, string, []sessionevents.Event) {
+func switchedSession(t *testing.T, cwd string, call protocol.ACPToolCall, handoverOnly bool) (*Manager, string, []sessionevents.Event) {
 	t.Helper()
 	store, err := sqlitestore.New(t.TempDir())
 	if err != nil {
@@ -287,7 +287,7 @@ func switchedSession(t *testing.T, cwd string, call protocol.ACPToolCall) (*Mana
 		t.Fatal(err)
 	}
 	time.Sleep(5 * time.Millisecond)
-	if _, err := store.SwitchSessionAgent(context.Background(), session.ID, storage.AgentSelection{Agent: AgentCodex, PreserveContext: true}); err != nil {
+	if _, err := store.SwitchSessionAgent(context.Background(), session.ID, storage.AgentSelection{Agent: AgentCodex, PreserveContext: true, HandoverOnly: handoverOnly}); err != nil {
 		t.Fatal(err)
 	}
 	overview, err := store.LoadSessionOverviewEvents(session.ID)
@@ -309,7 +309,7 @@ func TestModelSwitchContextAppendsWorkStateAndIsUnchangedWithout(t *testing.T) {
 	zero := 0
 	call.Runtime.TerminalExitCode = &zero
 	call.Runtime.TerminalOutput = "not ok 2 - rounds rupees to paise before qty\n  expected: 31\n  actual: 30\n# pass 1\n# fail 1\n"
-	m, id, overview := switchedSession(t, dir, call)
+	m, id, overview := switchedSession(t, dir, call, false)
 	base, err := m.modelSwitchContext(id, overview)
 	if err != nil {
 		t.Fatal(err)
@@ -336,6 +336,21 @@ func TestModelSwitchContextAppendsWorkStateAndIsUnchangedWithout(t *testing.T) {
 	}
 	if !strings.Contains(with, "Conversation retained for this model change") {
 		t.Errorf("existing handover text lost")
+	}
+}
+
+func TestModelSwitchContextHandoverOnly(t *testing.T) {
+	call := bashCall("node", "node --test", "failed", "", "").ACP.ToolCalls[0]
+	call.Runtime.TerminalOutput = "# pass 1\n# fail 1\n"
+	manager, id, overview := switchedSession(t, t.TempDir(), call, true)
+	got, err := manager.modelSwitchContext(id, overview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(got, "Work state") || !strings.Contains(got, "node --test (failed)") ||
+		!strings.Contains(got, "# fail 1") || strings.Contains(got, "Conversation retained") ||
+		strings.Contains(got, "run the tests") || strings.Contains(got, "[assistant]") {
+		t.Fatalf("expected only the work-state handover:\n%s", got)
 	}
 }
 

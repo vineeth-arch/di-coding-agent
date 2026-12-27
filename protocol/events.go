@@ -269,6 +269,7 @@ func (e Event) Delivers() bool {
 }
 
 type ACPEvent struct {
+	HandoverOnly    bool            `json:"handover_only,omitempty"`
 	Origin          string          `json:"origin,omitempty"`
 	ID              string          `json:"id"`
 	Slug            string          `json:"slug"`
