@@ -9,6 +9,7 @@ import (
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
 	"github.com/gluonfield/jaz/backend/internal/coordinator"
+	"github.com/gluonfield/jaz/backend/internal/storage"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 )
 
@@ -72,5 +73,27 @@ func TestSpawnPureModeStartsStockClaudeSession(t *testing.T) {
 	}
 	if _, ok := normalMeta["systemPrompt"]; !ok {
 		t.Fatalf("normal session/new lost Jaz prompt: %s", news[1]["_meta"])
+	}
+}
+
+// The canonical POST /v1/threads path creates threads through CreateThread,
+// not Spawn; it must store pure_mode too.
+func TestCreateThreadStoresPureMode(t *testing.T) {
+	store, err := sqlitestore.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	root := t.TempDir()
+	manager := newFakeNamedAgentManagerWithOptions(t, store, root, acp.AgentClaude, nil, "", "")
+	t.Cleanup(manager.Close)
+	for _, pure := range []bool{true, false} {
+		result, err := manager.CreateThread(t.Context(), acp.SpawnRequest{ACPAgent: acp.AgentClaude, PureMode: pure}, storage.ThreadCreation{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.ThreadPureMode(result.Session.ID); err != nil || got != pure {
+			t.Fatalf("pure=%v: stored %v, err %v", pure, got, err)
+		}
 	}
 }

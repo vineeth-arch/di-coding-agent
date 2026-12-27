@@ -614,14 +614,8 @@ func (m *Manager) createSession(ctx context.Context, req SpawnRequest, queue []s
 	if err != nil {
 		return createdSession{}, err
 	}
-	if req.PureMode {
-		store, ok := m.store.(interface{ SetThreadPureMode(string, bool) error })
-		if !ok {
-			return createdSession{}, fmt.Errorf("pure mode is not supported by this store")
-		}
-		if err := store.SetThreadPureMode(session.ID, true); err != nil {
-			return createdSession{}, fmt.Errorf("set pure mode: %w", err)
-		}
+	if err := m.storePureMode(session.ID, req.PureMode); err != nil {
+		return createdSession{}, err
 	}
 	if req.SourceType == storage.SourceBotWorker && m.cfg.ResumePrompt != nil {
 		modules, err := m.cfg.ResumePrompt(session)

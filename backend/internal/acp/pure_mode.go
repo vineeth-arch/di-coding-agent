@@ -1,6 +1,9 @@
 package acp
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // pureModeReader is the store query behind a thread's pure_mode flag.
 type pureModeReader interface {
@@ -36,4 +39,20 @@ func (m *Manager) applyPureMode(threadID string, meta map[string]any, servers []
 		servers = []json.RawMessage{}
 	}
 	return meta, servers
+}
+
+// storePureMode records a pure thread before its agent session starts; Claude
+// fixes its system prompt on the first session/new.
+func (m *Manager) storePureMode(threadID string, pure bool) error {
+	if !pure {
+		return nil
+	}
+	store, ok := m.store.(interface{ SetThreadPureMode(string, bool) error })
+	if !ok {
+		return fmt.Errorf("pure mode is not supported by this store")
+	}
+	if err := store.SetThreadPureMode(threadID, true); err != nil {
+		return fmt.Errorf("set pure mode: %w", err)
+	}
+	return nil
 }

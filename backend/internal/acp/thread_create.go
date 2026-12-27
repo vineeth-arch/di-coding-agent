@@ -55,6 +55,9 @@ func (m *Manager) CreateThread(ctx context.Context, req SpawnRequest, creation s
 		return err
 	})
 	if err == nil && !result.Replayed {
+		if err = m.storePureMode(result.Session.ID, req.PureMode); err != nil {
+			return result, err
+		}
 		m.publishSessionChanged(result.Session.ID)
 	}
 	return result, err
