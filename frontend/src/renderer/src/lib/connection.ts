@@ -41,7 +41,7 @@ import {
 import { rememberBackend, removeKnownBackend, updateBackendMetadata } from '@/lib/backends'
 import { clientRuntime } from '@/lib/clientRuntime'
 import { loadBrowserCredential, saveBrowserCredential, forgetBrowserCredential } from '@/lib/browserCredentials'
-import { queryClient } from '@/lib/query/queryClient'
+import { queryClient, setBackendAvailable } from '@/lib/query/queryClient'
 import { fetchHostedCloudConfig, fetchServerDiscovery, readAccess, readCloudAccess, type ServerDiscovery } from '@/lib/connectionProbe'
 import type { BackendStatus } from '@shared/backendStatus'
 import type { ResourceTicket, SessionSnapshot, VerifiedSession } from '@shared/connectionSession'
@@ -117,6 +117,7 @@ const listeners = new Set<() => void>()
 
 function setState(next: Partial<ConnectionState>): void {
   state = { ...state, ...next }
+  setBackendAvailable(state.status !== 'reconnecting' && !backendDown())
   for (const listener of listeners) {
     listener()
   }

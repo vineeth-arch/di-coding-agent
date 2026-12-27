@@ -19,6 +19,7 @@ const bundle = await build({
         contents: [
           `export * from ${JSON.stringify(fileURLToPath(new URL('./connection.ts', import.meta.url)))}`,
           `export * from ${JSON.stringify(fileURLToPath(new URL('./api/client.ts', import.meta.url)))}`,
+          `export { queryClient } from ${JSON.stringify(fileURLToPath(new URL('./query/queryClient.ts', import.meta.url)))}`,
           `export * from ${JSON.stringify(fileURLToPath(new URL('./api/cloudAuth.ts', import.meta.url)))}`,
           `export { DesktopNotifications } from ${JSON.stringify(fileURLToPath(new URL('../components/notifications/DesktopNotifications.tsx', import.meta.url)))}`,
           `export { currentCloudAccount, signOutCloudAccount, switchWorkspace, waitForWorkspaceSelection } from ${JSON.stringify(fileURLToPath(new URL('./cloudAccount.ts', import.meta.url)))}`,
@@ -120,6 +121,7 @@ async function fixture({ auth, authMe, authExchange, authRefresh, authLogout, cl
       list.push(handler)
       windowListeners.set(name, list)
     },
+    removeEventListener() {},
     open(target) {
       openedExternal.push(String(target))
     },
@@ -583,6 +585,36 @@ test('without shell events, the reason a restart failed reaches the user and ret
   await connection.retryBackend()
   await run(0)
   expect(status()).toMatchObject({ status: 'connected', backend: null })
+})
+
+test('queries wait out a restart instead of failing, then refetch', async () => {
+  const { connection, backend, state, timers } = await localFixture({ backendEvents: true })
+  const { queryClient } = connection
+  queryClient.mount()
+  const flush = async () => {
+    for (let round = 0; round < 3; round += 1) {
+      for (const [id, timer] of [...timers.entries()].filter(([, entry]) => entry.delay === 0)) {
+        timers.delete(id)
+        await timer.callback()
+      }
+      await settle()
+    }
+  }
+  queryClient.setQueryData(['loaded'], 'kept')
+  state.online = false
+  backend({ state: 'restarting' })
+  let calls = 0
+  const waiting = queryClient.fetchQuery({ queryKey: ['wanted'], queryFn: async () => ++calls })
+  await flush()
+  expect(calls).toBe(0)
+  expect(queryClient.getQueryState(['wanted'])).toMatchObject({ fetchStatus: 'paused', status: 'pending' })
+  expect(queryClient.getQueryData(['loaded'])).toBe('kept')
+  state.online = true
+  backend({ state: 'ready' })
+  await flush()
+  expect(await waiting).toBe(1)
+  expect(queryClient.getQueryState(['loaded']).isInvalidated).toBe(true)
+  queryClient.unmount()
 })
 
 test('an unauthenticated health probe does not unlock saved credentials', async () => {
