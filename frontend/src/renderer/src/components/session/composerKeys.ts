@@ -88,5 +88,6 @@ export function useVerboseTranscript(): boolean {
   return useSyncExternalStore(
     (l) => (listeners.add(l), () => void listeners.delete(l)),
     getVerboseTranscript,
+    () => false,
   )
 }
