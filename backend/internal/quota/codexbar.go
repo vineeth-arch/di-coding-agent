@@ -44,6 +44,14 @@ func (r CLIRunner) path() (string, error) {
 	return "", exec.ErrNotFound
 }
 
+// command stops waiting on codexbar's pipes a second after it exits or is
+// killed, so a child that inherited them cannot hang the caller.
+func command(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
 func (r CLIRunner) Available() (string, bool) {
 	p, err := r.path()
 	if err != nil {
@@ -51,7 +59,7 @@ func (r CLIRunner) Available() (string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, p, "--version").CombinedOutput()
+	out, err := command(ctx, p, "--version").CombinedOutput()
 	if err != nil {
 		return "", true
 	}
@@ -75,7 +83,7 @@ func (r CLIRunner) run(ctx context.Context, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, p, args...)
+	cmd := command(ctx, p, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
