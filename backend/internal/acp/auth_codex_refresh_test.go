@@ -67,7 +67,15 @@ func TestMain(m *testing.M) {
 	}
 	dir := os.Getenv("JAZ_TEST_CODEX_REFRESH")
 	if dir == "" {
-		os.Exit(m.Run())
+		// Tests must not run the developer's real Claude statusLine command.
+		claudeDir, err := os.MkdirTemp("", "jaz-claude-config")
+		if err != nil {
+			os.Exit(1)
+		}
+		_ = os.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+		code := m.Run()
+		_ = os.RemoveAll(claudeDir)
+		os.Exit(code)
 	}
 	if len(os.Args) != 2 || os.Args[1] != "app-server" {
 		os.Exit(7)

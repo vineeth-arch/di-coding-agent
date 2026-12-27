@@ -9,6 +9,12 @@ func (m *Manager) refreshStatusLine(job *jobState) {
 	if StatusLineCommand() == "" {
 		return
 	}
+	// Admission keeps Close waiting for the command and refuses it once Close
+	// has begun, so nothing publishes after shutdown.
+	ctx, finish, err := m.beginLaunch(context.Background())
+	if err != nil {
+		return
+	}
 	job.mu.RLock()
 	model, name := job.Model, job.Model
 	for _, option := range job.agentSession.ConfigOptions {
@@ -25,7 +31,8 @@ func (m *Manager) refreshStatusLine(job *jobState) {
 	in := NewStatusLineInput(job.ACPSession, job.Cwd, "", model, name)
 	job.mu.RUnlock()
 	go func() {
-		out := job.statusLine.Run(context.Background(), in)
+		defer finish()
+		out := job.statusLine.Run(ctx, in)
 		job.mu.Lock()
 		changed := job.agentSession.StatusLine != out
 		job.agentSession.StatusLine = out
