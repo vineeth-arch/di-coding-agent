@@ -64,7 +64,11 @@ func (s *Service) post(group storage.BotRecord, message sessionevents.RoomMessag
 	}
 	for _, member := range group.Members {
 		if member != message.BotID && (len(mentioned) == 0 || slices.Contains(mentioned, member)) {
-			go s.deliver(group, member)
+			s.deliveries.Add(1)
+			go func() {
+				defer s.deliveries.Add(-1)
+				s.deliver(group, member)
+			}()
 		}
 	}
 	return nil
