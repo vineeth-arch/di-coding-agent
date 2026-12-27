@@ -472,7 +472,7 @@ test('e2e: download verifies the bundle, install swaps it, quarantine is strippe
       const { cmd, args, opts } = fake.system.spawned[0]
       expect(cmd).toBe('/bin/sh')
       expect(args[0]).toBe('-c')
-      expect(args[1]).toBe(rollbackScript(target))
+      expect(args[1]).toStartWith(`T='${target}'; D=`)
       expect(opts).toMatchObject({ detached: true, stdio: 'ignore' })
 
       // the backup (and so the rollback) is only released by the healthy signal
@@ -510,11 +510,11 @@ test('e2e: a bundle that fails codesign is refused at download, before any insta
 })
 
 test('rollbackScript quotes every path and restores the old bundle only while .pending exists', () => {
-  const script = rollbackScript("/tmp/it's here/Design Insaeit Agent.app")
+  const script = rollbackScript("/tmp/it's here/Design Insaeit Agent.app", '/tmp/data', 0)
   expect(script).toContain(`T='/tmp/it'\\''s here/Design Insaeit Agent.app'`)
-  expect(script).toContain('sleep 90')
+  expect(script).toContain('start + 90')
   expect(script).toContain('[ -e "$T.old/.pending" ]')
-  expect(script).toContain('mv "$T" "$T.failed" && mv "$T.old" "$T" && open "$T"')
+  expect(script).toContain('mv "$T" "$T.failed" && mv "$T.old" "$T" && { restore; open "$T"; }')
 })
 
 test('finalizePreviousUpdate never deletes the backup unless the current bundle is intact', async () => {
@@ -593,7 +593,7 @@ test('e2e: a half-deleted backup left by an older updater does not block the nex
 })
 
 test('rollbackScript never restores an incomplete backup', () => {
-  const script = rollbackScript('/Applications/Design Insaeit Agent.app')
+  const script = rollbackScript('/Applications/Design Insaeit Agent.app', '/tmp/data', 0)
   expect(script).toContain('[ -e "$T.old/.pending" ] && [ -e "$T.old/Contents/Info.plist" ]')
 })
 

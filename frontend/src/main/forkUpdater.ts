@@ -10,6 +10,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { promisify } from 'node:util'
+import { dataRoot } from './dataRoot'
 
 // ponytail: drop-in for the slice of electron-updater that updater.ts uses. Updates come from this
 // fork's GitHub Releases only (never upstream Jaz). Squirrel.Mac refuses ad-hoc signed apps, so the
@@ -32,7 +33,6 @@ const run = (cmd: string, args: string[]) => systemCommands.run(cmd, args)
 // ponytail: Electron's fs treats app.asar as an archive, so fs.rm on an app bundle stops at it (ENOTEMPTY)
 // and leaves a broken half-bundle. Anything that may hold an .app is removed with /bin/rm instead.
 const removeTree = (path: string) => run('/bin/rm', ['-rf', path]).then(() => undefined)
-const ROLLBACK_AFTER_SECONDS = 90
 
 type ReleaseAsset = { name: string; browser_download_url: string; size: number }
 type Release = { tag_name?: string; draft?: boolean; prerelease?: boolean; assets?: ReleaseAsset[] }
@@ -169,13 +169,46 @@ export function isNewer(latest: string, current: string): boolean {
 
 const shQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
 
+type RollbackTiming = { wait: number; limit: number; fresh: number; poll: number; grace: number }
+// Seconds: how long the new version has to become healthy, the most a database upgrade can stretch that,
+// how old the backend's .migrating file may be, and how long the app gets after the upgrade ends.
+const ROLLBACK_TIMING: RollbackTiming = { wait: 90, limit: 15 * 60, fresh: 30, poll: 5, grace: 90 }
+
 // Run detached by install(): if the new version never marks itself healthy (which deletes `.pending`),
-// put the old bundle back.
-export function rollbackScript(target: string): string {
-  return (
-    `T=${shQuote(target)}; sleep ${ROLLBACK_AFTER_SECONDS}; ` +
-    `if [ -e "$T.old/.pending" ] && [ -e "$T.old/Contents/Info.plist" ]; then rm -rf "$T.failed"; mv "$T" "$T.failed" && mv "$T.old" "$T" && open "$T"; fi`
-  )
+// stop it, put the old bundle back and, if it had upgraded the databases, their backup too.
+export function rollbackScript(target: string, data: string, began: number, timing = ROLLBACK_TIMING): string {
+  const processes = `^${`${target}/Contents/`.replace(/[.[\]{}()*+?^$|\\]/g, '\\$&')}`
+  return `T=${shQuote(target)}; D=${shQuote(data)}; P=${shQuote(processes)}
+start=$(date +%s); deadline=$((start + ${timing.wait})); cap=$((start + ${timing.limit}))
+while [ -e "$T.old/.pending" ]; do
+  now=$(date +%s)
+  if seen=$(stat -f %m "$D/backups/db/.migrating" 2>/dev/null) && [ $((now - seen)) -lt ${timing.fresh} ]; then
+    [ $((now + ${timing.grace})) -gt $deadline ] && deadline=$((now + ${timing.grace}))
+  fi
+  [ $deadline -gt $cap ] && deadline=$cap
+  [ $now -ge $deadline ] && break
+  sleep ${timing.poll}
+done
+
+restore() {
+  B="$D/backups/db/latest.json"
+  dir=$(plutil -extract dir raw -o - "$B") && at=$(plutil -extract created_at raw -o - "$B") || return
+  at=$(printf %s "$at" | sed -E 's/\\.[0-9]+//; s/Z$/+0000/; s/([+-][0-9]{2}):([0-9]{2})$/\\1\\2/')
+  at=$(date -j -f %Y-%m-%dT%H:%M:%S%z "$at" +%s) && [ "$at" -ge ${began} ] || return
+  for n in jaz.sqlite jazmem.sqlite; do cp "$dir/$n" "$D/$n.restore" || return; done
+  for n in jaz.sqlite jazmem.sqlite; do
+    mv "$D/$n" "$D/$n.failed-update"
+    rm -f "$D/$n-wal" "$D/$n-shm"
+    mv "$D/$n.restore" "$D/$n"
+  done
+}
+
+if [ -e "$T.old/.pending" ] && [ -e "$T.old/Contents/Info.plist" ]; then
+  pkill -TERM -f "$P"
+  n=0; while pgrep -f "$P" >/dev/null && [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done
+  pkill -KILL -f "$P"
+  rm -rf "$T.failed"; mv "$T" "$T.failed" && mv "$T.old" "$T" && { restore; open "$T"; }
+fi`
 }
 
 // The new version calls this once its window loaded and the backend answered: drop the backup and cancel
@@ -366,6 +399,7 @@ export class ForkUpdater extends EventEmitter {
     await assertInstallTargetWritable(target)
     const copy = `${target}.update`
     const old = `${target}.old`
+    const began = Math.floor(Date.now() / 1000)
     try {
       await removeTree(copy)
       await removeTree(old)
@@ -381,7 +415,7 @@ export class ForkUpdater extends EventEmitter {
       // `old` stays as the backup; the watchdog restores it unless the new version calls confirmHealthy().
       await writeFile(join(old, '.pending'), '').catch(() => {})
       try {
-        systemCommands.spawn('/bin/sh', ['-c', rollbackScript(target)], { detached: true, stdio: 'ignore' }).unref()
+        systemCommands.spawn('/bin/sh', ['-c', rollbackScript(target, dataRoot(), began)], { detached: true, stdio: 'ignore' }).unref()
       } catch {
         // no watchdog: the backup is still on disk for a manual restore
       }

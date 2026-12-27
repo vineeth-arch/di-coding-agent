@@ -1,7 +1,6 @@
 import { execFile, execFileSync, type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, powerMonitor } from 'electron'
@@ -11,6 +10,7 @@ import { logMain, logsDir } from './diagnostics'
 import { appendLog, redact } from './logFile'
 import { localBackendCommand } from './backendCommand'
 import { processIdentity } from './processIdentity'
+import { dataRoot } from './dataRoot'
 import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 import type { BackendStatus } from '@shared/backendStatus'
 
@@ -103,7 +103,7 @@ function recordFailure(reason: string): void {
 // The backend refreshes this file every few seconds while it upgrades its database.
 function migrating(): boolean {
   try {
-    const file = join(startupRoot || defaultRootPath(), 'backups', 'db', '.migrating')
+    const file = join(startupRoot || dataRoot(), 'backups', 'db', '.migrating')
     return Date.now() - statSync(file).mtimeMs < 30_000
   } catch {
     return false
@@ -196,8 +196,7 @@ type LogValue = string | number | boolean | null | undefined
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const pidFilePath = (): string => join(app.getPath('userData'), 'local-backend.pid')
-const defaultRootPath = (): string => process.env['DICODING_HOME']?.trim() || join(homedir(), '.dicoding')
-const authFilePath = (root = defaultRootPath()): string => join(root, 'auth.json')
+const authFilePath = (root = dataRoot()): string => join(root, 'auth.json')
 
 function backendLog(message: string, fields: Record<string, LogValue> = {}): void {
   const suffix = Object.entries(fields)
@@ -457,14 +456,14 @@ async function localBackendResult(
     }
     return {
       ok: false,
-      error: `Jaz started the backend, but its auth key was not printed and was not readable at ${authFilePath(startupRoot || defaultRootPath())}.`,
+      error: `Jaz started the backend, but its auth key was not printed and was not readable at ${authFilePath(startupRoot || dataRoot())}.`,
     }
   }
   return { ok: true, url: LOCAL_BACKEND_URL, key: key || undefined }
 }
 
 function backendSpawnSpec(): BackendSpawnSpec {
-  const { command, args, cwd = defaultRootPath() } = localBackendCommand(app.isPackaged)
+  const { command, args, cwd = dataRoot() } = localBackendCommand(app.isPackaged)
   if (app.isPackaged) {
     // Run from the runtime root so application.yaml and .env can live next to
     // the server's data.
