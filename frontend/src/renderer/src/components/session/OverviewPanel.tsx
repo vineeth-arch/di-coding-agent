@@ -42,6 +42,7 @@ import { countOf } from './overviewCopy'
 import { useRepoActions } from './useRepoActions'
 import { MarkPicker } from '@/components/sidebar/sessionMarks'
 import { RepoStatus } from './RepoStatus'
+import { RepoDraft, type RepoText } from './RepoDraft'
 
 export function OverviewPanel({
   session,
@@ -77,7 +78,7 @@ export function OverviewPanel({
         {isCloudSession ? (
           <CloudGitSection session={session} onOpenDiff={onOpenDiff} />
         ) : showGit ? (
-          <GitSection repo={repo} queueAction={queue?.actionHandler} />
+          <GitSection key={session.id} sessionId={session.id} repo={repo} queueAction={queue?.actionHandler} />
         ) : null}
         <ManageSection
           session={session}
@@ -384,9 +385,11 @@ function codeReviewPrompt(skill: SkillInfo): string {
 }
 
 function GitSection({
+  sessionId,
   repo,
   queueAction,
 }: {
+  sessionId: string
   repo: ReturnType<typeof useRepoActions>
   queueAction?: QueueAppender['actionHandler']
 }) {
@@ -394,6 +397,9 @@ function GitSection({
   const branchLabel = branch || 'detached'
   const [copied, setCopied] = useState(false)
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [commitText, setCommitText] = useState<RepoText | null>(null)
+  const [prText, setPrText] = useState<RepoText | null>(null)
+  const typedMessage = Boolean(commitText?.body.trim())
   const reduceMotion = useReducedMotion()
 
   useEffect(() => {
@@ -488,18 +494,21 @@ function GitSection({
         </button>
         <RepoStatus info={info} />
         {info.dirty ? (
-          <ActionRow
-            icon={busy === 'commit' ? LoaderCircle : Check}
-            spin={busy === 'commit'}
-            disabled={busy !== null}
-            hint="Commits everything, message from the session title"
-            onClick={() => void repo.commit()}
-            onQueue={queueAction?.('repo/commit', 'Commit changes')}
-            queueDisabled={busy !== null}
-            queueHint="Queue Commit changes"
-          >
-            {busy === 'commit' ? 'Committing…' : 'Commit changes'}
-          </ActionRow>
+          <>
+            <RepoDraft sessionId={sessionId} kind="commit" value={commitText} onChange={setCommitText} />
+            <ActionRow
+              icon={busy === 'commit' ? LoaderCircle : Check}
+              spin={busy === 'commit'}
+              disabled={busy !== null}
+              hint="Commits everything. Without a message, the session title is used"
+              onClick={() => void repo.commit(commitText?.body).then((done) => done && setCommitText(null))}
+              onQueue={queueAction?.('repo/commit', 'Commit changes')}
+              queueDisabled={busy !== null || typedMessage}
+              queueHint={typedMessage ? 'A queued commit cannot carry your message' : 'Queue Commit changes'}
+            >
+              {busy === 'commit' ? 'Committing…' : 'Commit changes'}
+            </ActionRow>
+          </>
         ) : null}
         {/* One step at a time: commit first, then push what was committed. */}
         {info.dirty === false && info.needs_push ? (
@@ -551,12 +560,13 @@ function GitSection({
         </div>
         {web ? (
           <>
+            {repo.prDisabled ? null : <RepoDraft sessionId={sessionId} kind="pr" value={prText} onChange={setPrText} />}
             <ActionRow
               icon={busy === 'pr' ? LoaderCircle : GitPullRequestArrow}
               spin={busy === 'pr'}
               disabled={repo.prDisabled || busy !== null}
               hint={repo.prHint}
-              onClick={() => void repo.createPR()}
+              onClick={() => void repo.createPR({ message: commitText?.body, ...prText })}
             >
               {busy === 'pr' ? 'Creating pull request…' : 'Create pull request'}
             </ActionRow>
