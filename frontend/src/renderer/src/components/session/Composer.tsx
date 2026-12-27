@@ -6,7 +6,9 @@ import { IconButton } from '@/components/ui/IconButton'
 import { SwitchRow } from '@/components/ui/Switch'
 import { composerPasteFiles } from '@/components/session/composerPasteFiles'
 import { subscribeComposerDraft } from '@/components/session/composerDraftChanges'
-import type { ACPPermissionOption, AgentSessionCommand, Attachment } from '@/lib/api/types'
+import type { ACPPermissionOption, AgentSessionCommand, AgentSessionConfigOption, Attachment } from '@/lib/api/types'
+import { projectFileUrl, uploadProjectFile } from '@/lib/api/projects'
+import { useToast } from '@/components/ui/toast'
 import { contextInputs, hasMessageContextContent } from '@/lib/messageContext'
 import type { ComposerContext, SendMessageHandler } from '@/lib/sendMessage'
 import { Popover } from '@/components/ui/Popover'
@@ -16,6 +18,8 @@ import { DictationControls } from '@/components/session/DictationControls'
 import { ComposerAttachmentInput, ComposerAttachmentList, ComposerAttachmentMenuRow } from './ComposerAttachments'
 import { MentionSuggestions, MentionTextarea, useMentionInput } from './MentionInput'
 import { QueuedPromptList } from './QueuedPromptList'
+import { RewindPicker } from './RewindPicker'
+import { appendNote, bashRequestPrompt, escArmedAt, escapeAction, isShiftTab, isVerboseToggle, nextMode, parsePrefix, toggleVerboseTranscript } from './composerKeys'
 import { SendButton } from './SendButton'
 import { ComposerFrame } from './ComposerFrame'
 import { ContextChip } from './ContextChip'
@@ -62,6 +66,11 @@ export function ComposerCard({
   onRemoveContext,
   onReplaceContexts,
   onTextChange,
+  modeOption,
+  onModeChange,
+  projectId,
+  rewind,
+  claudeCodeKeys = false,
 }: {
   streaming: boolean
   /** the prompt the agent predicts comes next, offered in an empty idle draft */
@@ -104,7 +113,21 @@ export function ComposerCard({
   onRemoveContext?: (id: string) => void
   onReplaceContexts?: (contexts: ComposerContext[]) => void
   onTextChange?: (text: string) => void
+  /** the agent's mode config option; Shift+Tab cycles it through onModeChange */
+  modeOption?: AgentSessionConfigOption
+  onModeChange?: (value: string) => void
+  /** project whose CLAUDE.md receives `#note` lines */
+  projectId?: string
+  /** enables Esc Esc rewind for this thread */
+  rewind?: { threadId: string; messages: Array<{ id: string; text: string }>; onRewound?: (threadId: string) => void }
+  /** opt in to Claude Code keys: Shift+Tab modes, Esc / Esc Esc, Ctrl+O, `!cmd`, `#note` */
+  claudeCodeKeys?: boolean
 }) {
+  const toast = useToast()
+  const [rewindOpen, setRewindOpen] = useState(false)
+  const lastEscRef = useRef<number | null>(null)
+  const pendingModeRef = useRef<string | null>(null)
+  const savingNoteRef = useRef(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [planModeOverride, setPlanModeOverride] = useState<boolean | null>(null)
   const [goalRequested, setGoalRequestedState] = useState(false)
@@ -234,26 +257,68 @@ export function ComposerCard({
     else setGoalRequested(true)
   }
 
+  const modeValue = modeOption?.current_value
   useEffect(() => {
-    if (planToggleDisabled) return
+    pendingModeRef.current = null
+  }, [modeValue])
+  const modeCycleOn = Boolean(claudeCodeKeys && modeOption && onModeChange && !disabled)
+
+  // Key chords act only when the event comes from inside this composer.
+  const fromHere = (event: KeyboardEvent) => event.target instanceof Node && Boolean(dropTargetRef.current?.contains(event.target))
+
+  useEffect(() => {
+    if (!claudeCodeKeys || (planToggleDisabled && !modeCycleOn)) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.key !== 'Tab' ||
-        !event.shiftKey ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        document.querySelector('[role="dialog"][aria-modal="true"]')
-      ) {
+      if (event.defaultPrevented || !isShiftTab(event) || !fromHere(event) || document.querySelector('[role="dialog"][aria-modal="true"]')) {
         return
       }
       event.preventDefault()
-      setPlanMode(!planModeOn)
+      if (modeCycleOn && modeOption) {
+        const target = nextMode(pendingModeRef.current ?? modeOption.current_value, modeOption.options.map((o) => o.value))
+        if (!target) return
+        pendingModeRef.current = target
+        onModeChange?.(target)
+        toast(`Mode: ${modeOption.options.find((o) => o.value === target)?.name ?? target}`)
+      } else {
+        setPlanMode(!planModeOn)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [planModeOn, planToggleDisabled, setPlanMode])
+  }, [claudeCodeKeys, planModeOn, planToggleDisabled, setPlanMode, modeCycleOn, modeOption, onModeChange, toast])
+
+  useEffect(() => {
+    if (!claudeCodeKeys) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isVerboseToggle(event) || !fromHere(event)) return
+      event.preventDefault()
+      toast(`Verbose transcript ${toggleVerboseTranscript() ? 'on' : 'off'}`)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [claudeCodeKeys, toast])
+
+  // `#note` appends a bullet to the project's CLAUDE.md.
+  // 'no-project' lets the caller send the text as a normal message.
+  const saveNote = async (note: string): Promise<'saved' | 'no-project' | 'failed'> => {
+    if (!projectId) return 'no-project'
+    if (savingNoteRef.current) return 'failed'
+    savingNoteRef.current = true
+    try {
+      await appendNote(
+        () => fetch(projectFileUrl(projectId, 'CLAUDE.md'), { cache: 'no-store' }),
+        (body) => uploadProjectFile(projectId, 'CLAUDE.md', new File([body], 'CLAUDE.md', { type: 'text/markdown' })),
+        note,
+      )
+      toast('Saved to CLAUDE.md')
+      return 'saved'
+    } catch {
+      toast('Could not save the note', 'danger')
+      return 'failed'
+    } finally {
+      savingNoteRef.current = false
+    }
+  }
 
   const clearDraft = () => {
     const generation = ++clearGenerationRef.current
@@ -298,6 +363,12 @@ export function ComposerCard({
     // references pass through for the agent's skill catalog to resolve.
     const trimmed = value.trim()
     if (sendBlocked || !hasSendableDraft(trimmed === '')) return
+    const prefix = claudeCodeKeys ? parsePrefix(trimmed) : null
+    if (prefix?.kind === 'note') {
+      const saved = await saveNote(prefix.note)
+      if (saved === 'saved') mention.reset()
+      if (saved !== 'no-project') return
+    } else if (prefix?.kind === 'bash') return submit(bashRequestPrompt(prefix.command), handler)
     let rollback: ReturnType<typeof clearDraft> | undefined
     const hasComments = contexts.some((context) => context.type === 'selection' && context.comment)
     const restoreDraft = hasComments && clearTiming === 'immediate' ? () => rollback?.restore() ?? false : undefined
@@ -351,6 +422,20 @@ export function ComposerCard({
           e.preventDefault()
           e.stopPropagation()
           onRemoveContext(reply.id)
+        } else if (e.key === 'Escape' && claudeCodeKeys && !dictation.phase) {
+          const now = Date.now()
+          const action = escapeAction({ streaming, empty: mention.isEmpty && !hasNonTextDraftContent, lastEscAt: lastEscRef.current, now, repeat: e.repeat })
+          if (action === 'none' && !e.repeat) lastEscRef.current = null
+          if (action !== 'none') lastEscRef.current = escArmedAt(action, now)
+          if (action === 'cancel' && onStop) {
+            e.preventDefault()
+            e.stopPropagation()
+            onStop()
+          } else if (action === 'rewind' && rewind) {
+            e.preventDefault()
+            e.stopPropagation()
+            setRewindOpen(true)
+          }
         }
       }}
     />
@@ -413,6 +498,9 @@ export function ComposerCard({
       }}
     >
       {overlay}
+      {rewind && rewindOpen ? (
+        <RewindPicker threadId={rewind.threadId} messages={rewind.messages} onRewound={rewind.onRewound} onClose={() => setRewindOpen(false)} returnFocusTo={() => mention.textareaRef.current} />
+      ) : null}
       {!dictation.phase ? <MentionSuggestions mention={mention} placement="above" /> : null}
       {/* The whole card is a click target for the textarea. */}
       <ComposerFrame
@@ -634,6 +722,11 @@ export function Composer({
   onUploadAttachment,
   onRemoveContext,
   onReplaceContexts,
+  modeOption,
+  onModeChange,
+  projectId,
+  rewind,
+  claudeCodeKeys,
 }: {
   streaming: boolean
   suggestedPrompt?: string
@@ -664,6 +757,11 @@ export function Composer({
   onUploadAttachment?: (file: File) => Promise<Attachment>
   onRemoveContext?: (id: string) => void
   onReplaceContexts?: (contexts: ComposerContext[]) => void
+  modeOption?: AgentSessionConfigOption
+  onModeChange?: (value: string) => void
+  projectId?: string
+  rewind?: ComponentProps<typeof ComposerCard>['rewind']
+  claudeCodeKeys?: boolean
 }) {
   return (
     <>
@@ -701,6 +799,11 @@ export function Composer({
         onUploadAttachment={onUploadAttachment}
         onRemoveContext={onRemoveContext}
         onReplaceContexts={onReplaceContexts}
+        modeOption={modeOption}
+        onModeChange={onModeChange}
+        projectId={projectId}
+        rewind={rewind}
+        claudeCodeKeys={claudeCodeKeys}
       />
     </>
   )
