@@ -1,12 +1,18 @@
 package acp
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // refreshStatusLine reruns the user's Claude statusLine command (throttled by
 // the job's runner) off the caller's goroutine and publishes the result as
-// AgentSession.StatusLine. No command configured means nothing happens.
+// AgentSession.StatusLine. A call the throttle held back schedules one
+// trailing run, so the last refresh always sees the final state. With no
+// command configured an earlier status line is cleared.
 func (m *Manager) refreshStatusLine(job *jobState) {
 	if StatusLineCommand() == "" {
+		m.setStatusLine(job, "")
 		return
 	}
 	// Admission keeps Close waiting for the command and refuses it once Close
@@ -32,13 +38,23 @@ func (m *Manager) refreshStatusLine(job *jobState) {
 	job.mu.RUnlock()
 	go func() {
 		defer finish()
-		out := job.statusLine.Run(ctx, in)
-		job.mu.Lock()
-		changed := job.agentSession.StatusLine != out
-		job.agentSession.StatusLine = out
-		job.mu.Unlock()
-		if changed {
-			m.publishAgentSession(job)
+		out, wait := job.statusLine.Run(ctx, in)
+		m.setStatusLine(job, out)
+		if wait > 0 && job.statusRetry.CompareAndSwap(false, true) {
+			time.AfterFunc(wait+10*time.Millisecond, func() {
+				job.statusRetry.Store(false)
+				m.refreshStatusLine(job)
+			})
 		}
 	}()
+}
+
+func (m *Manager) setStatusLine(job *jobState, out string) {
+	job.mu.Lock()
+	changed := job.agentSession.StatusLine != out
+	job.agentSession.StatusLine = out
+	job.mu.Unlock()
+	if changed {
+		m.publishAgentSession(job)
+	}
 }

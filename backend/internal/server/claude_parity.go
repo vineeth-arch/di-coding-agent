@@ -108,6 +108,8 @@ func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session st
 			status := http.StatusInternalServerError
 			if errors.Is(err, acp.ErrForkUnsupported) {
 				status = http.StatusNotImplemented
+			} else if errors.Is(err, acp.ErrMessageNotFound) {
+				status = http.StatusNotFound
 			}
 			writeError(w, status, err)
 			return
@@ -117,6 +119,9 @@ func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session st
 	if code {
 		res, err := acp.RestoreCheckpointFiles(r.Context(), store, session.ID, cwd, checkpoint.ID)
 		if err != nil {
+			if conversation {
+				s.archiveForkedThread(threadID)
+			}
 			status := http.StatusInternalServerError
 			if errors.Is(err, acp.ErrCheckpointUnusable) {
 				status = http.StatusConflict
@@ -127,6 +132,15 @@ func (s *Server) rewindThread(w http.ResponseWriter, r *http.Request, session st
 		out["restored"], out["deleted"] = res.Restored, res.Deleted
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// archiveForkedThread keeps a fork whose file restore failed from lingering as
+// an orphan thread.
+func (s *Server) archiveForkedThread(id string) {
+	if forked, err := s.Store.LoadSession(id); err == nil {
+		forked.Archived = true
+		_ = s.Store.SaveSession(forked)
+	}
 }
 
 func (s *Server) setThreadPureMode(w http.ResponseWriter, r *http.Request, session storage.Session) {

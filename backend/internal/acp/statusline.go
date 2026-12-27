@@ -86,33 +86,43 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 // StatusLineRunner runs the user's statusLine command, at most once per
-// throttle window; calls inside the window return the previous output. Set
-// AgentSession.StatusLine to the result. The command runs outside the mutex.
+// throttle window. A call inside the window returns the previous output and
+// how long to wait before calling again, so the caller can schedule one
+// trailing run. Runs are numbered; a slower, older run never replaces a newer
+// result. The command runs outside the mutex.
 type StatusLineRunner struct {
-	mu   sync.Mutex
-	last time.Time
-	out  string
-	now  func() time.Time
+	mu     sync.Mutex
+	last   time.Time
+	out    string
+	seq    uint64
+	stored uint64
+	now    func() time.Time
 }
 
-func (r *StatusLineRunner) Run(ctx context.Context, in StatusLineInput) string {
+func (r *StatusLineRunner) Run(ctx context.Context, in StatusLineInput) (string, time.Duration) {
 	r.mu.Lock()
 	now := time.Now
 	if r.now != nil {
 		now = r.now
 	}
-	if !r.last.IsZero() && now().Sub(r.last) < statusLineThrottle {
-		defer r.mu.Unlock()
-		return r.out
+	if !r.last.IsZero() {
+		if since := now().Sub(r.last); since < statusLineThrottle {
+			defer r.mu.Unlock()
+			return r.out, statusLineThrottle - since
+		}
 	}
 	r.last = now()
+	r.seq++
+	seq := r.seq
 	r.mu.Unlock()
 
 	out := runStatusLine(ctx, in)
 	r.mu.Lock()
-	r.out = out
-	r.mu.Unlock()
-	return out
+	defer r.mu.Unlock()
+	if seq > r.stored {
+		r.stored, r.out = seq, out
+	}
+	return r.out, 0
 }
 
 func runStatusLine(ctx context.Context, in StatusLineInput) string {

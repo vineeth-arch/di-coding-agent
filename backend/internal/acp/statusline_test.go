@@ -39,7 +39,7 @@ func TestStatusLineCapsOutput(t *testing.T) {
 	user, project := t.TempDir(), t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", user)
 	writeSettings(t, user, "settings.json", "head -c 300000 /dev/zero | tr '\\\\0' x")
-	got := (&StatusLineRunner{}).Run(context.Background(), NewStatusLineInput("s", project, "", "m", "M"))
+	got, _ := (&StatusLineRunner{}).Run(context.Background(), NewStatusLineInput("s", project, "", "m", "M"))
 	if len(got) != statusLineMaxOutput {
 		t.Fatalf("len = %d", len(got))
 	}
@@ -57,13 +57,14 @@ func TestStatusLineRunnerFeedsJSONAndThrottles(t *testing.T) {
 	clock := time.Unix(1000, 0)
 	runner := &StatusLineRunner{now: func() time.Time { return clock }}
 	in := NewStatusLineInput("s1", project, "", "claude-opus", "Opus")
-	first := runner.Run(context.Background(), in)
+	first, _ := runner.Run(context.Background(), in)
 	if first == "" {
 		t.Fatal("empty status line")
 	}
 	clock = clock.Add(100 * time.Millisecond)
-	if got := runner.Run(context.Background(), in); got != first {
-		t.Fatalf("throttled = %q", got)
+	got, wait := runner.Run(context.Background(), in)
+	if got != first || wait != statusLineThrottle-100*time.Millisecond {
+		t.Fatalf("throttled = %q, wait %v", got, wait)
 	}
 	clock = clock.Add(time.Second)
 	runner.Run(context.Background(), in)
@@ -78,7 +79,7 @@ func TestStatusLineRunnerTimesOut(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	writeSettings(t, user, "settings.json", "sleep 30 & echo $! > "+pidFile+"; wait")
 	start := time.Now()
-	if got := (&StatusLineRunner{}).Run(context.Background(), NewStatusLineInput("s", project, "", "m", "M")); got != "" {
+	if got, _ := (&StatusLineRunner{}).Run(context.Background(), NewStatusLineInput("s", project, "", "m", "M")); got != "" {
 		t.Fatalf("out = %q", got)
 	}
 	if time.Since(start) > 4*time.Second {
@@ -89,5 +90,27 @@ func TestStatusLineRunnerTimesOut(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if pid == 0 || exec.Command("kill", "-0", strconv.Itoa(pid)).Run() == nil {
 		t.Fatalf("child %d survived the timeout", pid)
+	}
+}
+
+func TestStatusLineRunnerKeepsNewerResultWhenOlderRunFinishesLast(t *testing.T) {
+	user, project := t.TempDir(), t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", user)
+	// The first run is slow and prints "old"; the second is fast and prints "new".
+	flag := filepath.Join(t.TempDir(), "second")
+	writeSettings(t, user, "settings.json", "if [ -e "+flag+" ]; then echo new; else sleep 1; echo old; fi")
+	clock := time.Unix(1000, 0)
+	runner := &StatusLineRunner{now: func() time.Time { return clock }}
+	in := NewStatusLineInput("s", project, "", "m", "M")
+	done := make(chan string)
+	go func() { out, _ := runner.Run(context.Background(), in); done <- out }()
+	time.Sleep(200 * time.Millisecond)
+	writeFile(t, flag, "")
+	clock = clock.Add(time.Second)
+	if out, _ := runner.Run(context.Background(), in); out != "new" {
+		t.Fatalf("second = %q", out)
+	}
+	if out := <-done; out != "new" {
+		t.Fatalf("stale run replaced the newer result with %q", out)
 	}
 }

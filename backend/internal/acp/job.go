@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/promptmodule"
@@ -106,6 +107,7 @@ type jobState struct {
 	agentSession          sessionevents.AgentSession
 	publishedSession      sessionevents.AgentSession
 	statusLine            StatusLineRunner
+	statusRetry           atomic.Bool
 	suggestedPrompt       string
 	backgroundTasks       map[string]sessionevents.AgentTask
 	backgroundWork        bool

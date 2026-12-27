@@ -182,3 +182,53 @@ func TestCheckpointBeforeTurnSkipsThreadWithoutCwd(t *testing.T) {
 		t.Fatalf("checkpoints = %+v", cps)
 	}
 }
+
+type notFoundForker struct{ ACPManager }
+
+func (notFoundForker) ForkThread(context.Context, string, string) (string, error) {
+	return "", acp.ErrMessageNotFound
+}
+
+func TestRewindMapsMissingMessageTo404(t *testing.T) {
+	s, session, _, cp := rewindFixture(t)
+	s.ACP = notFoundForker{}
+	if res := rewind(s, session, `{"checkpoint_id":"`+cp.ID+`","restore":"conversation"}`); res.Code != http.StatusNotFound {
+		t.Fatalf("status = %d", res.Code)
+	}
+}
+
+func TestRewindBothArchivesTheForkWhenFileRestoreFails(t *testing.T) {
+	s, session, file, cp := rewindFixture(t)
+	// A forked thread the fake manager hands back.
+	forked, err := s.Store.CreateSession(storage.CreateSession{Slug: "fork-out", Runtime: storage.RuntimeACP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ACP = &fixedForker{id: forked.ID}
+	// Break the restore after the fork: git cannot replace a file in a
+	// read-only directory.
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := filepath.Dir(file)
+	os.Chmod(dir, 0o500)
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	res := rewind(s, session, `{"checkpoint_id":"`+cp.ID+`","restore":"both"}`)
+	if res.Code == http.StatusOK {
+		t.Fatalf("rewind succeeded: %s", res.Body.String())
+	}
+	got, err := s.Store.LoadSession(forked.ID)
+	if err != nil || !got.Archived {
+		t.Fatalf("fork left behind: %+v, %v", got, err)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "two" {
+		t.Fatalf("file = %q", b)
+	}
+}
+
+type fixedForker struct {
+	ACPManager
+	id string
+}
+
+func (f *fixedForker) ForkThread(context.Context, string, string) (string, error) { return f.id, nil }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
+
+// ErrMessageNotFound means the thread has no message with that client request
+// id; the rewind route answers 404.
+var ErrMessageNotFound = errors.New("message not found in thread")
 
 // ErrForkUnsupported means the thread's agent cannot fork a conversation at a
 // message; the rewind route answers 501.
@@ -57,6 +62,7 @@ func (m *Manager) ForkThread(ctx context.Context, threadID, messageID string) (s
 
 	newRef := *ref
 	newRef.SessionID = ""
+	newRef.AdditionalDirectories = slices.Clone(ref.AdditionalDirectories)
 	if point.assistantID != "" {
 		if ref.SessionID == "" {
 			return "", errors.New("thread has no agent session to fork")
@@ -66,12 +72,18 @@ func (m *Manager) ForkThread(ctx context.Context, threadID, messageID string) (s
 		}
 	}
 	forked, err := m.store.CreateSession(storage.CreateSession{
-		Title: session.Title, Runtime: storage.RuntimeACP, RuntimeRef: &newRef,
+		Title: session.Title, TitleLocked: session.TitleLocked, Runtime: storage.RuntimeACP, RuntimeRef: &newRef,
 		ModelProvider: session.ModelProvider, Model: session.Model, ReasoningEffort: session.ReasoningEffort,
 		WorkspaceID: session.WorkspaceID, SpaceID: session.SpaceID,
 	})
 	if err != nil {
 		return "", err
+	}
+	if session.ManualTitle {
+		forked.ManualTitle = true
+		if err := m.store.SaveSession(forked); err != nil {
+			return "", m.abandonSession(forked, err)
+		}
 	}
 	if err := appender.AppendMessageRecords(forked.ID, point.messages...); err != nil {
 		return "", m.abandonSession(forked, err)
@@ -97,39 +109,78 @@ type forkPoint struct {
 	events      []sessionevents.Event
 }
 
-// findForkPoint cuts the transcript before the user message with messageID.
+// msPrecision covers the storage clock: message times are kept to the
+// millisecond, a turn's start is not.
+const msPrecision = 2 * time.Millisecond
+
+// findForkPoint cuts the transcript where the turn holding the user message
+// with messageID began. A turn is bounded by its turn_finished event
+// (turn_started_at names it), which orders the two tables without comparing a
+// message's clock to an event's: a prompt that was steered into a running turn
+// rewinds to that turn's start, and nothing of the previous turn's reply is
+// dropped. Without any finished turn on record, the message's own time cuts.
 func findForkPoint(messages []storage.Message, events []sessionevents.Event, messageID string) (forkPoint, error) {
-	cut := -1
+	at := -1
 	for i, message := range messages {
 		for _, block := range message.Blocks {
 			if block.Type == storage.BlockTypeClientRequest && block.RequestID == messageID {
-				cut = i
+				at = i
 			}
 		}
 	}
-	if cut < 0 {
-		return forkPoint{}, fmt.Errorf("message %q not found in thread", messageID)
+	if at < 0 {
+		return forkPoint{}, fmt.Errorf("%w: %q", ErrMessageNotFound, messageID)
 	}
-	var point forkPoint
-	point.messages = append(point.messages, messages[:cut]...)
-	cutAt := messages[cut].CreatedAt
-	sawAssistant := false
-	for _, event := range events {
-		if !event.At.Before(cutAt) {
-			continue
+	cutAt := messages[at].CreatedAt
+	cut, keep := at, -1 // keep: last event index of the kept history
+	turn := -1          // the finished turn holding the message
+	for i, event := range events {
+		if event.Type == sessionevents.TypeTurnFinished && event.ACP != nil && !event.ACP.TurnStartedAt.After(cutAt.Add(msPrecision)) &&
+			(turn < 0 || !event.ACP.TurnStartedAt.Before(events[turn].ACP.TurnStartedAt)) {
+			turn = i
 		}
-		point.events = append(point.events, event)
-		if event.Type == sessionevents.TypeACPMessage && event.ACP != nil {
-			sawAssistant = true
-			if id, ok := strings.CutPrefix(event.ACP.TextRunID, "message:"); ok {
-				point.assistantID = id
+	}
+	if turn >= 0 && events[turn].At.Before(cutAt) && events[turn].ACP.TurnStartedAt.Before(cutAt.Add(-msPrecision)) {
+		// That turn ended before the message: the message opened a turn of its
+		// own that has no finish on record, so everything up to it is history.
+		keep = turn
+	} else if turn >= 0 {
+		turnStart := events[turn].ACP.TurnStartedAt
+		for cut = 0; cut < at && messages[cut].CreatedAt.Add(msPrecision).Before(turnStart); cut++ {
+		}
+		for i := turn - 1; i >= 0; i-- {
+			if events[i].Type == sessionevents.TypeTurnFinished {
+				keep = i
+				break
+			}
+		}
+	} else {
+		for i, event := range events {
+			if event.At.Before(cutAt) {
+				keep = i
 			}
 		}
 	}
-	if sawAssistant && point.assistantID == "" {
+	point := forkPoint{messages: append([]storage.Message(nil), messages[:cut]...)}
+	if keep >= 0 {
+		point.events = append(point.events, events[:keep+1]...)
+	}
+	for _, event := range point.events {
+		if id, ok := strings.CutPrefix(textRunIDOf(event), "message:"); ok && event.Type == sessionevents.TypeACPMessage {
+			point.assistantID = id
+		}
+	}
+	if len(point.messages) > 0 && point.assistantID == "" {
 		return forkPoint{}, errors.New("cannot locate the agent message to fork after")
 	}
 	return point, nil
+}
+
+func textRunIDOf(event sessionevents.Event) string {
+	if event.ACP == nil {
+		return ""
+	}
+	return event.ACP.TextRunID
 }
 
 // forkAgentSession asks the Claude adapter to fork the thread's session after
