@@ -36,6 +36,8 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/server"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 	usagecore "github.com/gluonfield/jaz/backend/internal/usage"
+	"github.com/gluonfield/jaz/backend/internal/voice"
+	mistralvoice "github.com/gluonfield/jaz/backend/internal/voice/mistral"
 	"go.uber.org/fx"
 )
 
@@ -275,8 +277,30 @@ func NewPrivacy(layout runtimefiles.Layout) *privacy.Service {
 	return p
 }
 
-// ConfigurePrivacy enforces Private Mode at agent launch and MCP connect.
-func ConfigurePrivacy(manager *acp.Manager, mcp *mcpruntime.Manager, p *privacy.Service) {
+// gatePaidVoice puts Mistral speech behind its own paid API switch.
+func gatePaidVoice(hub *providershub.Service, clients ...any) {
+	for _, c := range clients {
+		client, ok := c.(*mistralvoice.Client)
+		if !ok {
+			continue
+		}
+		hub.AddPaidService("mistral", "Mistral voice")
+		client.SetSpendGate(func(baseURL string) error {
+			if provider.BaseURLIsLoopback(baseURL) {
+				return nil
+			}
+			return hub.RequirePaidAPI("mistral", "Mistral voice")
+		})
+	}
+}
+
+// ConfigurePrivacy enforces the paid API switch at agent launch and voice, and Private
+// Mode at agent launch and MCP connect.
+func ConfigurePrivacy(manager *acp.Manager, mcp *mcpruntime.Manager, p *privacy.Service, di *DIModuleServices, stt voice.STT, tts voice.TTS) {
+	if di != nil && di.ProvidersHub != nil {
+		manager.SetLaunchPolicy(di.ProvidersHub)
+		gatePaidVoice(di.ProvidersHub, stt, tts)
+	}
 	if p == nil {
 		return
 	}

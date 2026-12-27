@@ -9,12 +9,14 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
 } from 'electron'
 import appIcon from '../assets/jaz-icon-1024.png?asset'
-import { startLocalBackend, stopLocalBackend } from './backend'
+import { onBackendKeyChange, startLocalBackend, terminateLocalBackend } from './backend'
+import { registerBackendIpc } from './backendIpc'
 import { attachBrowserNavigationCommands, attachBrowserNavigationShortcuts } from '@main/browserNavigation'
 import { attachBrowserCloseShortcut } from '@main/browserCloseShortcut'
 import { attachWindowOpenHandler } from '@main/browserPopups'
@@ -106,6 +108,7 @@ const connectionSession = createConnectionSession({
     }),
   stopConsumers: () => notifications.stop(),
 })
+onBackendKeyChange((key) => connectionSession.refreshLocal(key))
 
 app.on('open-url', (event, url) => {
   event.preventDefault()
@@ -423,6 +426,7 @@ if (singleInstanceLock) {
     return shareFocus()
   })
   updates.registerIpc()
+  registerBackendIpc()
 
   ipcMain.on('jaz:open-board-window', trustedWindowListener((_event, boardId) => {
     if (typeof boardId === 'string' && boardId !== '') openBoardWindow(boardId)
@@ -474,11 +478,25 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+// Holding a quit cancels a logout, restart or shutdown, so then the backend is only told to stop.
+let systemEnding = false
+void app.whenReady().then(() => powerMonitor.on('shutdown', () => { systemEnding = true }))
+
+let quit: 'idle' | 'stopping' | 'ready' = 'idle'
+app.on('before-quit', (event) => {
+  if (quit === 'ready') return
+  // Hold the quit until the backend has had its drain time and really exited.
+  if (!systemEnding) event.preventDefault()
+  if (quit === 'stopping') return
+  quit = 'stopping'
   oidcGate.clear()
   notifications.stop()
   assistant.teardown()
   desktopApps?.teardown()
-  teardownLauncher()
-  stopLocalBackend('before_quit')
+  // A second instance quits before 'ready', when globalShortcut throws.
+  if (app.isReady()) teardownLauncher()
+  void terminateLocalBackend({ timeoutMs: 20_000, forceTimeoutMs: 1_000 }, 'before_quit').finally(() => {
+    quit = 'ready'
+    if (!systemEnding) app.quit()
+  })
 })

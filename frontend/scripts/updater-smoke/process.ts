@@ -4,8 +4,11 @@ export let ready: Promise<void>
 export let child: ReturnType<typeof spawnProcess>
 
 export const execFileSync = () => ''
+export const execFile = () => {}
+export let instanceID = ''
 
-export function spawn(): ReturnType<typeof spawnProcess> {
+export function spawn(_command: string, _args: string[], options: { env: NodeJS.ProcessEnv }): ReturnType<typeof spawnProcess> {
+  instanceID = options.env.JAZ_INSTANCE_ID ?? ''
   child = spawnProcess(process.execPath, ['-e', `
 process.on('SIGTERM', () => {})
 process.stdout.write('ready\\n')

@@ -76,7 +76,7 @@ func ClassifyFailure(errText string, statusCode int, airCategory string) Failure
 	if containsAny(lower, "connection refused", "dial tcp", "no such host", "network", "i/o timeout", "tls handshake") {
 		return FailureClassification{
 			Category:         FailureNetworkFailure,
-			EligibleFallback: true,
+			EligibleFallback: false,
 			RetrySameAllowed: true,
 			Reason:           "Network failure communicating with provider.",
 		}

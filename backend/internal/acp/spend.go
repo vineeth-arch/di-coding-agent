@@ -1,5 +1,11 @@
 package acp
 
+import (
+	"strings"
+
+	modelprovider "github.com/gluonfield/jaz/backend/internal/provider"
+)
+
 // LaunchIdentity is who would be billed for an agent process.
 type LaunchIdentity struct {
 	Agent         string
@@ -33,6 +39,36 @@ func (m *Manager) checkSpend(name string, cfg AgentConfig, env map[string]string
 }
 
 func (m *Manager) launchIdentity(name string, cfg AgentConfig, env map[string]string) LaunchIdentity {
-	auth := resolveAgentAuthWithProviders(name, cfg, m.cfg.Root, env, m.providers())
-	return LaunchIdentity{Agent: CanonicalAgentName(name), ModelProvider: cfg.ModelProvider, AuthKind: auth.Kind}
+	name = CanonicalAgentName(name)
+	providers := m.providers()
+	auth := resolveAgentAuthWithProviders(name, cfg, m.cfg.Root, env, providers)
+	id := LaunchIdentity{Agent: name, ModelProvider: BilledModelProvider(name, cfg), AuthKind: auth.Kind}
+	// The launch env drops the app's source key once it is bound, so the bound
+	// target is what tells that the process will bill a key.
+	if spec, ok := resolveAgentAPIKeySpec(name); ok && env[spec.TargetEnv] != "" {
+		id.AuthKind = AuthKindAPIKey
+	}
+	if name == AgentCodex && auth.Kind != AuthKindOAuth && CodexAPIKeyLogin(auth.Config.Path) {
+		id.AuthKind = AuthKindAPIKey
+	}
+	if id.ModelProvider != "" {
+		id.Local = modelprovider.IsLocalProvider(id.ModelProvider, modelprovider.ResolveModelProvider(id.ModelProvider, providers).Meta.BaseURL)
+	}
+	return id
+}
+
+// BilledModelProvider is the model provider an agent launch is billed by, or ""
+// when the agent's own login decides.
+func BilledModelProvider(agent string, cfg AgentConfig) string {
+	switch CanonicalAgentName(agent) {
+	case AgentOpenCode:
+		return openCodeProviderID(cfg)
+	case AgentCodex:
+		if codexNativeOpenAIProvider(cfg.ModelProvider) {
+			return ""
+		}
+		return codexProviderKeyID(cfg.ModelProvider)
+	default:
+		return strings.ToLower(strings.TrimSpace(cfg.ModelProvider))
+	}
 }

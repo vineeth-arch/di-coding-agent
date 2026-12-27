@@ -79,7 +79,7 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
 
   async function installDownloaded(installing: UpdateStatus): Promise<void> {
     try {
-      await terminateLocalBackend({ timeoutMs: 5_000, forceTimeoutMs: 1_000 }, 'install_update')
+      await terminateLocalBackend({ timeoutMs: 20_000, forceTimeoutMs: 1_000 }, 'install_update')
       if (status !== installing) return
       autoUpdater.quitAndInstall()
     } catch (err) {

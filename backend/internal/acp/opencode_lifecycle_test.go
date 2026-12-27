@@ -34,9 +34,10 @@ func TestOpenCodeSessionsKeepTheirOwnInstructionsAcrossRelaunch(t *testing.T) {
 			},
 			Agents: map[string]acp.AgentConfig{
 				acp.AgentOpenCode: {
-					Command: os.Args[0],
-					Args:    []string{"-test.run=TestFakeACPAgentProcess"},
-					Cwd:     filepath.Join(root, "wrong"),
+					ModelProvider: "openrouter",
+					Command:       os.Args[0],
+					Args:          []string{"-test.run=TestFakeACPAgentProcess"},
+					Cwd:           filepath.Join(root, "wrong"),
 					Env: map[string]string{
 						"JAZ_FAKE_ACP_AGENT":                   "1",
 						"JAZ_FAKE_ACP_UNIQUE_SESSION":          "cwd",

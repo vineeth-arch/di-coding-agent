@@ -1,22 +1,44 @@
-import { execFileSync, type ChildProcess, spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { execFile, execFileSync, type ChildProcess, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { app, powerMonitor } from 'electron'
 import { createBackendEventStream } from '@main/notificationStream'
 import { setPowerActivity } from '@main/powerActivity'
-import { logMain } from './diagnostics'
+import { logMain, logsDir } from './diagnostics'
+import { appendLog, redact } from './logFile'
 import { localBackendCommand } from './backendCommand'
+import { processIdentity } from './processIdentity'
+import { dataRoot } from './dataRoot'
 import { LOCAL_BACKEND_URL } from '@shared/localBackend'
+import type { BackendStatus } from '@shared/backendStatus'
 
 const LOCAL_HEALTH_URL = `${LOCAL_BACKEND_URL}/health`
-const START_TIMEOUT_MS = 30_000
+// Mutable so that tests do not have to wait out the real windows.
+export const backendTiming = { startMs: 60_000, healthMs: 2_000, pollMs: 5_000, hangMs: 30_000, stopMs: 20_000, drainMs: 30_000 }
+const RESTART_DELAYS_MS = [500, 2_000, 5_000]
+const FAILURE_WINDOW_MS = 5 * 60_000
 const LOGIN_ENV_KEYS = ['PATH', 'JAZ_BUNDLED_TELEGRAM_APP_ID', 'JAZ_BUNDLED_TELEGRAM_APP_HASH'] as const
 
 let child: ChildProcess | null = null
 let exitError: string | null = null
-let stderrTail = ''
-let stdoutBuffer = ''
+let outputTail = ''
+// True from a start request until an intentional stop; only then is an exit unexpected.
+let wanted = false
+let starting: Promise<LocalBackendResult> | null = null
+// Bumped by every intentional stop, so that a start already under way gives up.
+let generation = 0
+let restartTimer: NodeJS.Timeout | null = null
+let failures: number[] = []
+let status: BackendStatus = { state: 'stopped' }
+const statusListeners = new Set<(status: BackendStatus) => void>()
+let readyKey: string | undefined
+let keyChanged: (key: string) => Promise<void> = async () => {}
+let healthTimer: NodeJS.Timeout | null = null
+let failingSince: number | null = null
+let hungReason: string | null = null
+let instanceID = ''
 let startupKey = ''
 let startupRoot = ''
 const backendWork = {}
@@ -31,11 +53,123 @@ function stopActivityStream(): void {
   powerMonitor.removeListener('resume', activity.reconnect)
 }
 
+const backendLogPath = (): string => join(logsDir(), 'backend.log')
+
+export function getBackendStatus(): BackendStatus {
+  return status
+}
+
+export function onBackendStatus(listener: (status: BackendStatus) => void): void {
+  statusListeners.add(listener)
+}
+
+// Awaited before 'ready', so windows never probe the new backend with the old key.
+export function onBackendKeyChange(handler: (key: string) => Promise<void>): void {
+  keyChanged = handler
+}
+
+async function announceReady(key = ''): Promise<void> {
+  const previous = readyKey
+  readyKey = key
+  if (previous !== undefined && previous !== key) {
+    await keyChanged(key).catch((error: unknown) => logMain('local backend key handover failed', error))
+  }
+  if (wanted) setStatus({ state: 'ready' })
+}
+
+function setStatus(next: BackendStatus): void {
+  status = { ...next, logPath: backendLogPath() }
+  for (const listener of statusListeners) listener(status)
+}
+
+function recordFailure(reason: string): void {
+  // Whatever start is still waiting belongs to the process that just died.
+  starting = null
+  const now = Date.now()
+  failures = [...failures.filter((at) => now - at < FAILURE_WINDOW_MS), now]
+  const delay = RESTART_DELAYS_MS[failures.length - 1]
+  if (delay === undefined) {
+    backendLog('giving up after repeated failures', { reason })
+    setStatus({ state: 'failed', reason })
+    return
+  }
+  setStatus({ state: 'restarting', reason, attempt: failures.length, nextRetryAt: now + delay })
+  restartTimer = setTimeout(() => {
+    restartTimer = null
+    void ensureBackend()
+  }, delay)
+}
+
+// The backend refreshes this file every few seconds while it upgrades its database.
+function migrating(): boolean {
+  try {
+    const file = join(startupRoot || dataRoot(), 'backups', 'db', '.migrating')
+    return Date.now() - statSync(file).mtimeMs < 30_000
+  } catch {
+    return false
+  }
+}
+
+function resetHangWindow(): void {
+  failingSince = null
+}
+
+function unwatchHealth(): void {
+  if (healthTimer) clearTimeout(healthTimer)
+  healthTimer = null
+  powerMonitor.removeListener('resume', resetHangWindow)
+  powerMonitor.removeListener('unlock-screen', resetHangWindow)
+}
+
+function watchHealth(): void {
+  unwatchHealth()
+  resetHangWindow()
+  powerMonitor.on('resume', resetHangWindow)
+  powerMonitor.on('unlock-screen', resetHangWindow)
+  const schedule = (): void => {
+    const due = Date.now() + backendTiming.pollMs
+    const timer = setTimeout(async () => {
+      // A late timer or a slow request means the machine slept or the clock moved: start counting again.
+      const start = Date.now()
+      if (start - due > 2 * backendTiming.pollMs) resetHangWindow()
+      const health = await readHealth()
+      if (healthTimer !== timer) return
+      if (Date.now() - start > backendTiming.healthMs + 2 * backendTiming.pollMs) resetHangWindow()
+      if (health?.ok && (!child || health.instanceID === instanceID)) resetHangWindow()
+      else failingSince ??= Date.now()
+      if (failingSince !== null && Date.now() - failingSince >= backendTiming.hangMs && !migrating()) void replaceHung()
+      else schedule()
+    }, backendTiming.pollMs)
+    healthTimer = timer
+  }
+  schedule()
+}
+
+async function replaceHung(reason = 'backend stopped responding'): Promise<void> {
+  unwatchHealth()
+  backendLog('replacing hung backend', { pid: child?.pid })
+  const proc = child
+  if (!proc) {
+    stopActivityStream()
+    recordFailure(reason)
+    return
+  }
+  hungReason = reason
+  signalBackendProcess(proc, 'SIGTERM')
+  if (!(await waitForExit(proc, 5_000))) signalBackendProcess(proc, 'SIGKILL')
+}
+
+function clearRestart(): void {
+  if (restartTimer) clearTimeout(restartTimer)
+  restartTimer = null
+}
+
 type HealthStatus = {
   ok: boolean
   authRequired: boolean
-  // False on a backend from an older build that is still holding the port.
-  current: boolean
+  instanceID: string
+  version: string
+  draining: boolean
 }
 
 type LocalBackendResult = {
@@ -62,8 +196,7 @@ type LogValue = string | number | boolean | null | undefined
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const pidFilePath = (): string => join(app.getPath('userData'), 'local-backend.pid')
-const defaultRootPath = (): string => process.env['DICODING_HOME']?.trim() || join(homedir(), '.dicoding')
-const authFilePath = (root = defaultRootPath()): string => join(root, 'auth.json')
+const authFilePath = (root = dataRoot()): string => join(root, 'auth.json')
 
 function backendLog(message: string, fields: Record<string, LogValue> = {}): void {
   const suffix = Object.entries(fields)
@@ -78,17 +211,17 @@ function formatLogValue(value: LogValue): string {
   return String(value)
 }
 
-function localBackendEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env }
+let loginEnv: Promise<NodeJS.ProcessEnv> | null = null
+
+// An interactive login shell can take seconds, so it is read without blocking and once per launch.
+async function readLoginEnv(): Promise<NodeJS.ProcessEnv> {
+  const env: NodeJS.ProcessEnv = {}
   if (process.platform !== 'darwin') return env
-  const shell = env['SHELL']?.trim() || '/bin/zsh'
+  const shell = process.env['SHELL']?.trim() || '/bin/zsh'
   try {
-    const out = execFileSync(shell, ['-l', '-i', '-c', loginShellEnvCommand()], {
-      encoding: 'utf8',
-      timeout: 3_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    for (const entry of out.split(/\r?\n/)) {
+    const run = promisify(execFile)(shell, ['-l', '-i', '-c', loginShellEnvCommand()], { encoding: 'utf8', timeout: 3_000 })
+    run.child.stdin?.end()
+    for (const entry of (await run).stdout.split(/\r?\n/)) {
       if (!entry.startsWith('__JAZ_ENV__')) continue
       const index = entry.indexOf('=')
       if (index <= '__JAZ_ENV__'.length) continue
@@ -111,45 +244,72 @@ function isLoginEnvKey(value: string): value is (typeof LOGIN_ENV_KEYS)[number] 
   return (LOGIN_ENV_KEYS as readonly string[]).includes(value)
 }
 
-// The pid file marks a backend WE spawned. If it survives into a new session
-// (dev-watcher restart, crash — before-quit never ran), kill that group before
-// probing health, or we'd silently adopt a server running stale code. Backends
-// the user started themselves have no pid file and are still adopted.
-async function reapOrphan(): Promise<void> {
-  let rawPid: string
+type PidRecord = { pid: number; startedAt?: string }
+
+// Older builds wrote a bare number; those only get the executable check.
+function readPidRecord(): PidRecord | null {
+  let raw: string
   try {
-    rawPid = readFileSync(pidFilePath(), 'utf8')
+    raw = readFileSync(pidFilePath(), 'utf8').trim()
   } catch {
-    return
+    return null
   }
-  backendLog('orphan pid file found', { pid_file: pidFilePath(), raw_pid: rawPid.trim() })
+  try {
+    const value = JSON.parse(raw) as PidRecord | number
+    const record = typeof value === 'number' ? { pid: value } : value
+    return Number.isInteger(record?.pid) && record.pid > 1 ? record : null
+  } catch {
+    return null
+  }
+}
+
+// A PID is only signalled while it still is the program we would start ourselves.
+function isOurBackend(pid: number): boolean {
+  const identity = processIdentity(pid)
+  if (!identity || identity.command !== localBackendCommand(app.isPackaged).command) return false
+  const record = readPidRecord()
+  return record?.pid !== pid || !record.startedAt || record.startedAt === identity.startedAt
+}
+
+async function waitForDeath(alive: () => boolean, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (alive()) {
+    if (Date.now() >= deadline) return false
+    await sleep(100)
+  }
+  return true
+}
+
+function removePidFile(pid: number | undefined): void {
+  const record = readPidRecord()
+  if (record && record.pid !== pid) return
   try {
     rmSync(pidFilePath())
   } catch {
-    // best effort
+    // already gone
   }
-  const pid = Number(rawPid.trim())
-  if (!Number.isInteger(pid) || pid <= 1) {
-    backendLog('orphan pid ignored', { raw_pid: rawPid.trim() })
-    return
-  }
-  if (!backendPIDAlive(pid)) {
-    backendLog('orphan pid stale', { pid })
+}
+
+// The pid file marks a backend WE spawned. If it survives into a new session
+// (dev-watcher restart, crash — before-quit never ran), stop that group before
+// probing health, or we'd silently adopt a server running stale code.
+async function reapOrphan(): Promise<void> {
+  const record = readPidRecord()
+  if (!record) return
+  const { pid } = record
+  if (!isOurBackend(pid)) {
+    backendLog('orphan pid stale or not ours', { pid })
+    removePidFile(pid)
     return
   }
   backendLog('reaping orphan process group', { pid, signal: 'SIGTERM' })
   signalBackendPID(pid, 'SIGTERM')
-  // wait for the group to release the port before we spawn a fresh one
-  const deadline = Date.now() + 3_000
-  while (Date.now() < deadline) {
-    if (!backendPIDAlive(pid)) {
-      backendLog('orphan process group exited', { pid })
-      return
-    }
-    await sleep(150)
+  if (!(await waitForDeath(() => backendPIDAlive(pid), backendTiming.stopMs))) {
+    backendLog('orphan process group still alive after timeout', { pid, signal: 'SIGKILL' })
+    signalBackendPID(pid, 'SIGKILL')
+    await waitForDeath(() => backendPIDAlive(pid), 1_000)
   }
-  backendLog('orphan process group still alive after timeout', { pid, signal: 'SIGKILL' })
-  signalBackendPID(pid, 'SIGKILL')
+  removePidFile(pid)
 }
 
 function readAuthKey(path: string): string {
@@ -174,6 +334,7 @@ async function localBackendStartResult(
   const result = await localBackendResult(health, source)
   if (result.ok) {
     backendLog('ready', { source, auth_required: health.authRequired, child_pid: child?.pid })
+    if (wanted) watchHealth()
     if (!health.authRequired || result.key) {
       activity.follow({ baseUrl: LOCAL_BACKEND_URL, token: result.key ?? '' })
       powerMonitor.removeListener('resume', activity.reconnect)
@@ -200,11 +361,35 @@ function captureStartupLine(line: string): void {
   if (root) startupRoot = root[1].trim()
 }
 
-function captureStartupOutput(chunk: Buffer): void {
-  stdoutBuffer += chunk.toString()
-  const lines = stdoutBuffer.split(/\r?\n/)
-  stdoutBuffer = lines.pop() ?? ''
-  for (const line of lines) captureStartupLine(line)
+// Line-buffered so that a secret split across two chunks is still masked.
+function captureOutput(stream: NodeJS.ReadableStream, echo: NodeJS.WriteStream, onLine?: (line: string) => void): void {
+  let buffer = ''
+  const keep = (line: string): void => {
+    onLine?.(line)
+    const clean = `${redact(line)}\n`
+    outputTail = (outputTail + clean).slice(-2_000)
+    try {
+      appendLog(backendLogPath(), clean)
+    } catch {
+      // a full or read-only disk must not take the backend down
+    }
+  }
+  stream.on('data', (chunk: Buffer) => {
+    echo.write(`[jaz] ${chunk}`)
+    const lines = (buffer + chunk.toString()).split(/\r?\n/)
+    buffer = lines.pop() ?? ''
+    lines.forEach(keep)
+  })
+  stream.on('end', () => {
+    if (buffer) keep(buffer)
+    buffer = ''
+  })
+}
+
+function exitReason(code: number | null, signal: NodeJS.Signals | null): string {
+  const how = signal ? `was killed by ${signal}` : `exited with code ${code}`
+  const tail = outputTail.trim().split('\n').slice(-5).join('\n')
+  return `backend ${how}${tail ? `: ${tail}` : ''}`
 }
 
 // The process listening on the backend port (POSIX only; Windows keeps the old backend).
@@ -220,34 +405,41 @@ function portListenerPID(): number | null {
   }
 }
 
-async function stopStaleBackend(): Promise<void> {
+// Clears the port for a new backend. False when something that is not ours holds it.
+async function freePort(): Promise<boolean> {
   const pid = portListenerPID()
-  if (!pid) return
-  backendLog('replacing backend from an older build', { pid })
+  if (!pid) return true
+  if (!isOurBackend(pid)) return false
+  backendLog('replacing backend holding the port', { pid })
+  const alive = (): boolean => processIdentity(pid) !== null
   try {
     process.kill(pid, 'SIGTERM')
-  } catch {
-    return
-  }
-  const deadline = Date.now() + 5_000
-  while (Date.now() < deadline) {
-    if (!(await readHealth())) return
-    await sleep(200)
-  }
-  try {
-    process.kill(pid, 'SIGKILL')
+    if (!(await waitForDeath(alive, backendTiming.stopMs))) process.kill(pid, 'SIGKILL')
   } catch {
     // already gone
   }
-  await sleep(300)
+  await waitForDeath(() => portListenerPID() === pid, 1_000)
+  return true
+}
+
+// Only a backend of this app's own version may be shared; dev builds run unversioned ones.
+function adoptable(health: HealthStatus): boolean {
+  if (health.version === 'dev') return !app.isPackaged
+  return health.version.replace(/^v/, '') === app.getVersion()
 }
 
 async function readHealth(): Promise<HealthStatus | null> {
   try {
-    const res = await fetch(LOCAL_HEALTH_URL, { signal: AbortSignal.timeout(2_000) })
+    const res = await fetch(LOCAL_HEALTH_URL, { signal: AbortSignal.timeout(backendTiming.healthMs) })
     if (!res.ok) return null
-    const body = (await res.json()) as { ok?: boolean; auth_required?: boolean; capabilities?: { thread_marks?: boolean } }
-    return { ok: body.ok === true, authRequired: body.auth_required === true, current: body.capabilities?.thread_marks === true }
+    const body = (await res.json()) as { ok?: boolean; auth_required?: boolean; instance_id?: string; version?: string; draining?: boolean }
+    return {
+      ok: body.ok === true,
+      authRequired: body.auth_required === true,
+      instanceID: body.instance_id ?? '',
+      version: body.version ?? '',
+      draining: body.draining === true,
+    }
   } catch {
     return null
   }
@@ -264,14 +456,14 @@ async function localBackendResult(
     }
     return {
       ok: false,
-      error: `Jaz started the backend, but its auth key was not printed and was not readable at ${authFilePath(startupRoot || defaultRootPath())}.`,
+      error: `Jaz started the backend, but its auth key was not printed and was not readable at ${authFilePath(startupRoot || dataRoot())}.`,
     }
   }
   return { ok: true, url: LOCAL_BACKEND_URL, key: key || undefined }
 }
 
 function backendSpawnSpec(): BackendSpawnSpec {
-  const { command, args, cwd = defaultRootPath() } = localBackendCommand(app.isPackaged)
+  const { command, args, cwd = dataRoot() } = localBackendCommand(app.isPackaged)
   if (app.isPackaged) {
     // Run from the runtime root so application.yaml and .env can live next to
     // the server's data.
@@ -280,7 +472,7 @@ function backendSpawnSpec(): BackendSpawnSpec {
   return { command, args, cwd, packaged: app.isPackaged }
 }
 
-function spawnBackend(): ChildProcess {
+function spawnBackend(shellEnv: NodeJS.ProcessEnv): ChildProcess {
   const spec = backendSpawnSpec()
   backendLog('spawn start', {
     command: spec.command,
@@ -291,7 +483,7 @@ function spawnBackend(): ChildProcess {
   return spawn(spec.command, spec.args, {
     cwd: spec.cwd,
     detached: true,
-    env: localBackendEnv(),
+    env: { ...process.env, ...shellEnv, JAZ_INSTANCE_ID: instanceID },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 }
@@ -352,15 +544,13 @@ function signalBackendProcess(proc: ChildProcess, signal: NodeJS.Signals): void 
   }
 }
 
+// A backend already signalled but not yet gone, so that a later quit still waits for it.
+let stopping: ChildProcess | null = null
+
 function takeLocalBackend(): ChildProcess | null {
-  const proc = child
+  if (child?.pid) stopping = child
   child = null
-  try {
-    rmSync(pidFilePath())
-  } catch {
-    // nothing spawned this session
-  }
-  return proc?.pid ? proc : null
+  return stopping && stopping.exitCode === null && stopping.signalCode === null ? stopping : null
 }
 
 function waitForExit(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
@@ -381,67 +571,94 @@ function waitForExit(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
   })
 }
 
-export async function startLocalBackend(): Promise<LocalBackendResult> {
-  backendLog('start requested', { has_child: Boolean(child), child_pid: child?.pid })
-  if (!child) await reapOrphan()
-  let health = await readHealth()
-  // An older app's backend on the port would silently drop newer fields
-  // (thread marks vanish after a refresh), so replace it with ours.
-  if (health?.ok && !child && !health.current) {
-    await stopStaleBackend()
-    health = await readHealth()
-  }
-  if (health?.ok) return localBackendStartResult(health, child ? 'spawned' : 'adopted')
+export function startLocalBackend(): Promise<LocalBackendResult> {
+  // Asking again after the supervisor gave up is a fresh chance.
+  if (status.state === 'failed') failures = []
+  wanted = true
+  clearRestart()
+  return ensureBackend()
+}
 
+function ensureBackend(): Promise<LocalBackendResult> {
+  if (starting) return starting
+  const started = generation
+  const attempt = runStart(started)
+    .then(async (result) => {
+      // Superseded by a stop, or its process died and was counted.
+      if (starting !== attempt) return result
+      if (result.ok) await announceReady(result.key)
+      // Every attempt has to end in ready, failed or a scheduled restart.
+      else if (!child) setStatus({ state: 'failed', reason: redact(result.error ?? '') })
+      return result
+    })
+    .finally(() => {
+      if (starting === attempt) starting = null
+    })
+  starting = attempt
+  return attempt
+}
+
+async function runStart(started: number): Promise<LocalBackendResult> {
+  backendLog('start requested', { has_child: Boolean(child), child_pid: child?.pid })
   if (!child) {
+    await reapOrphan()
+    let health = await readHealth()
+    if (health?.ok && health.draining) {
+      const deadline = Date.now() + backendTiming.drainMs
+      while (health && Date.now() < deadline && started === generation) {
+        await sleep(200)
+        health = await readHealth()
+      }
+    }
+    if (health?.ok && !health.draining && adoptable(health)) return localBackendStartResult(health, 'adopted')
+    if (!(await freePort())) {
+      const error = `Port ${new URL(LOCAL_BACKEND_URL).port} is in use by another program, so the backend cannot start.`
+      backendLog('port taken', { error })
+      return { ok: false, error }
+    }
+    if (status.state !== 'restarting') setStatus({ state: 'starting' })
+    const shellEnv = await (loginEnv ??= readLoginEnv())
+    if (started !== generation) return { ok: false, error: 'backend stopped' }
     exitError = null
-    stderrTail = ''
-    stdoutBuffer = ''
+    hungReason = null
+    outputTail = ''
+    instanceID = randomUUID()
     startupKey = ''
     startupRoot = ''
     let proc: ChildProcess
     try {
-      proc = spawnBackend()
+      proc = spawnBackend(shellEnv)
     } catch (err) {
       backendLog('spawn failed', { error: err instanceof Error ? err.message : String(err) })
+      recordFailure(redact(err instanceof Error ? err.message : String(err)))
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
     backendLog('spawned child', { pid: proc.pid, packaged: app.isPackaged })
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      captureStartupOutput(chunk)
-      process.stdout.write(`[jaz] ${chunk}`)
-    })
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      process.stderr.write(`[jaz] ${chunk}`)
-      stderrTail = (stderrTail + chunk.toString()).slice(-2_000)
-    })
-    proc.on('error', (err) => {
-      backendLog('child error', { pid: proc.pid, error: err.message })
+    if (proc.stdout) captureOutput(proc.stdout, process.stdout, captureStartupLine)
+    if (proc.stderr) captureOutput(proc.stderr, process.stderr)
+    const settle = (reason: () => string): void => {
       if (child !== proc) return
-      exitError = err.message
+      exitError = hungReason ?? reason()
+      unwatchHealth()
+      backendLog('child gone', { pid: proc.pid, detail: exitError })
       stopActivityStream()
       child = null
-    })
+      if (wanted) recordFailure(exitError)
+    }
+    proc.on('error', (err) => settle(() => redact(err.message)))
     proc.on('exit', (code, signal) => {
-      if (child !== proc) return
-      // a nonzero exit usually leaves the real reason on stderr; signal kills
-      // and clean exits get a plain message instead of "code null"
-      const detail = stderrTail.trim().split('\n').at(-1)
-      exitError = code
-        ? detail || `backend exited with code ${code}`
-        : `backend exited${signal ? ` (${signal})` : ''}`
-      backendLog('child exit', { pid: proc.pid, code, signal, detail: exitError })
-      try {
-        rmSync(pidFilePath())
-      } catch {
-        // already gone
-      }
-      stopActivityStream()
-      child = null
+      removePidFile(proc.pid)
+      // The last stderr lines can arrive after 'exit', but a grandchild may hold the pipe open forever.
+      const finish = (): void => settle(() => exitReason(code, signal))
+      const timer = setTimeout(finish, 200)
+      proc.once('close', () => {
+        clearTimeout(timer)
+        finish()
+      })
     })
     if (proc.pid) {
       try {
-        writeFileSync(pidFilePath(), String(proc.pid))
+        writeFileSync(pidFilePath(), JSON.stringify({ pid: proc.pid, startedAt: processIdentity(proc.pid)?.startedAt }))
         backendLog('pid file written', { pid: proc.pid, pid_file: pidFilePath() })
       } catch {
         backendLog('pid file write failed', { pid: proc.pid, pid_file: pidFilePath() })
@@ -451,39 +668,44 @@ export async function startLocalBackend(): Promise<LocalBackendResult> {
     child = proc
   }
 
-  const deadline = Date.now() + START_TIMEOUT_MS
+  const proc = child
+  // A dev start may compile the backend first.
+  const deadline = Date.now() + backendTiming.startMs * (app.isPackaged ? 1 : 5)
   let authError: string | null = null
-  while (Date.now() < deadline) {
-    health = await readHealth()
-    if (health?.ok) {
+  while (Date.now() < deadline || (proc && migrating())) {
+    if (started !== generation) return { ok: false, error: 'backend stopped' }
+    const health = await readHealth()
+    if (health?.ok && health.instanceID === instanceID) {
       const result = await localBackendStartResult(health, 'spawned')
       if (result.ok) return result
       authError = result.error ?? null
     }
-    if (!child) {
+    if (child !== proc) {
       backendLog('child exited before healthy', { error: exitError ?? 'backend exited' })
       return { ok: false, error: exitError ?? 'backend exited' }
     }
     await new Promise((r) => setTimeout(r, 500))
   }
-  if (authError) return { ok: false, error: authError }
-  backendLog('start timed out', { timeout_ms: START_TIMEOUT_MS })
-  return { ok: false, error: 'timed out waiting for the backend to become healthy' }
+  backendLog('start timed out', { timeout_ms: backendTiming.startMs })
+  const error = authError ?? 'timed out waiting for the backend to become healthy'
+  if (proc && child === proc) void replaceHung(error)
+  return { ok: false, error }
 }
 
-export function stopLocalBackend(reason = 'stop'): void {
+function stopSupervising(): void {
+  wanted = false
+  generation += 1
+  readyKey = undefined
+  starting = null
+  failures = []
+  clearRestart()
+  unwatchHealth()
   stopActivityStream()
-  const proc = takeLocalBackend()
-  if (!proc) {
-    backendLog('stop requested with no spawned child', { reason })
-    return
-  }
-  backendLog('stop requested', { reason, pid: proc.pid, signal: 'SIGTERM' })
-  signalBackendProcess(proc, 'SIGTERM')
+  setStatus({ state: 'stopped' })
 }
 
 export async function terminateLocalBackend(options: TerminateOptions = {}, reason = 'terminate'): Promise<void> {
-  stopActivityStream()
+  stopSupervising()
   const proc = takeLocalBackend()
   if (!proc) {
     backendLog('terminate requested with no spawned child', { reason })
