@@ -19,3 +19,11 @@ func SetAgentAnswerLimit(t testing.TB, limit time.Duration) {
 	agentAnswerLimit = limit
 	t.Cleanup(func() { agentAnswerLimit = previous })
 }
+
+// SetUnwatchedPermissionLimit shortens how long an unwatched supervised thread
+// waits for an answer.
+func SetUnwatchedPermissionLimit(t testing.TB, limit time.Duration) {
+	previous := unwatchedPermissionLimit
+	unwatchedPermissionLimit = limit
+	t.Cleanup(func() { unwatchedPermissionLimit = previous })
+}

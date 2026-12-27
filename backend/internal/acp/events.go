@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,8 +23,14 @@ func (m *Manager) awaitPermission(ctx context.Context, job *jobState, req acpsch
 	if ctx.Err() != nil || job.hasQueuedPromptSuccessor() {
 		return permissionCancelled()
 	}
-	kind := job.permissionToolCall(req.ToolCall).Kind
-	if kind != string(acpschema.ToolKindSwitchMode) {
+	session, err := m.store.LoadSession(job.ID)
+	if err != nil {
+		m.log.Error("read supervised mode; denying", "session", job.ID, "error", err)
+		return permissionCancelled()
+	}
+	call := job.permissionToolCall(req.ToolCall)
+	switchMode := call.Kind == string(acpschema.ToolKindSwitchMode)
+	if !switchMode && !session.Supervised {
 		for _, kind := range []acpschema.PermissionOptionKind{acpschema.PermissionOptionKindAllowOnce, acpschema.PermissionOptionKindAllowAlways} {
 			for _, option := range req.Options {
 				if option.Kind == kind {
@@ -33,16 +40,33 @@ func (m *Manager) awaitPermission(ctx context.Context, job *jobState, req acpsch
 		}
 		return permissionCancelled()
 	}
+	if session.Supervised {
+		req.Options = onceOptions(req.Options)
+	}
 	permission := job.permissionEvent(req)
 	permission.ID = newPermissionID()
 	permission.SessionID = string(req.SessionID)
 	permission.Status = "pending"
+	if session.Supervised && !switchMode {
+		permission.ToolKind = firstNonEmpty(call.Kind, string(acpschema.ToolKindOther))
+		permission.Detail = permissionDetail(req.ToolCall.RawInput, call)
+	}
 
-	answer := m.awaitPermissionAnswer(ctx, job, permission, nil)
-	if answer.OptionID == "" {
+	waitCtx := ctx
+	if session.Supervised && unwatchedSource(session.SourceType) {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeoutCause(ctx, unwatchedPermissionLimit, errNobodyAnswered)
+		defer cancel()
+	}
+	answer := m.awaitPermissionAnswer(waitCtx, job, permission, nil)
+	optionID := acpschema.PermissionOptionID(answer.OptionID)
+	if optionID == "" && errors.Is(context.Cause(waitCtx), errNobodyAnswered) {
+		optionID, _ = m.denyUnanswered(job, permission.Title, req.Options)
+	}
+	if optionID == "" {
 		return permissionCancelled()
 	}
-	return jsonrpc.EncodeResult(acpschema.RequestPermissionResponseSelected(acpschema.PermissionOptionID(answer.OptionID)))
+	return jsonrpc.EncodeResult(acpschema.RequestPermissionResponseSelected(optionID))
 }
 
 func permissionCancelled() (json.RawMessage, *jsonrpc.Error) {
@@ -148,7 +172,7 @@ func (m *Manager) AnswerInteractive(ctx context.Context, req InteractiveAnswer) 
 	// a restart or provider failure is re-sent with plan_requested, and the agent
 	// plans again and asks for approval again. Also drop it when the user
 	// explicitly denies the plan with no revision prompt.
-	if option, _ := permissionOption(pending.request.Options, req.OptionID); pending.request.VaultRequest == nil &&
+	if option, _ := permissionOption(pending.request.Options, req.OptionID); pending.request.VaultRequest == nil && pending.request.ToolKind == "" &&
 		(strings.HasPrefix(option.Kind, "allow") ||
 			(strings.HasPrefix(option.Kind, "reject") && text == "" && !req.PlanRequested)) {
 		job.mu.Lock()

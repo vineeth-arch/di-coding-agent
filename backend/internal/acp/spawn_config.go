@@ -99,6 +99,14 @@ func (m *Manager) spawnConfig(req SpawnRequest) (SpawnRequest, AgentConfig, stri
 		}
 	}
 	cfg.ReasoningEffort = effort
+	if req.Supervised, err = m.supervisedSpawn(req); err != nil {
+		return SpawnRequest{}, AgentConfig{}, "", err
+	}
+	if req.Supervised {
+		if err := checkSupervised(req.ACPAgent, cfg); err != nil {
+			return SpawnRequest{}, AgentConfig{}, "", err
+		}
+	}
 	return req, cfg, effort, nil
 }
 

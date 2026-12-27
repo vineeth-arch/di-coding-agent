@@ -211,6 +211,12 @@ func (m *Manager) resumeLockedOnce(ctx context.Context, ref string, auth *cloudL
 	}
 	ac.state.attach(m, job, cfg)
 	m.restoreSessionControls(ctx, job, overview)
+	if session.Supervised {
+		if err := m.prepareModeForTurn(ctx, job, false); err != nil {
+			m.teardown(job.ID)
+			return nil, err
+		}
+	}
 	m.log.Info("resumed agent session", "agent", job.ACPAgent, "session", job.ID,
 		"acp_session", acpSessionID, "loaded", loaded)
 	return job, nil
@@ -242,6 +248,7 @@ func (m *Manager) restoreACPSession(ctx context.Context, ac *agentConn, agentNam
 			return "", ModeState{}, false, err
 		}
 		meta, servers := m.applyPureMode(session.ID, meta, ac.mcpServers)
+		meta = applySupervised(session.Supervised, meta)
 		raw, err := ac.openSession(ctx, restoreMethod, struct {
 			Meta                  map[string]any      `json:"_meta,omitempty"`
 			Cwd                   string              `json:"cwd"`

@@ -14,6 +14,8 @@ import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import type { QueuedMessage } from '@/lib/api/types'
 import { MentionText } from './mentions'
+import { useSecretGuard } from './SecretWarning'
+import { findSecrets, removeSecrets } from './secrets'
 
 export function QueuedPromptList({
   prompts,
@@ -55,9 +57,12 @@ export function QueuedPromptList({
     setEditingId(item.id)
     setDraft(item.text)
   }
-  const finishEdit = () => {
+  const secretGuard = useSecretGuard()
+  const finishEdit = async () => {
     if (editingId === null) return
     const trimmed = draft.trim()
+    const found = findSecrets(trimmed)
+    if (found.length && !(await secretGuard.confirm(found, () => setDraft(removeSecrets)))) return
     if (trimmed) onEdit(editingId, trimmed)
     setEditingId(null)
     setDraft('')
@@ -102,12 +107,13 @@ export function QueuedPromptList({
               onDelete={() => onDelete(item.id)}
               onStartEdit={() => startEdit(item)}
               onDraftChange={setDraft}
-              onSubmitEdit={finishEdit}
+              onSubmitEdit={() => void finishEdit()}
               onCancelEdit={cancelEdit}
             />
           ))}
         </AnimatePresence>
       </Reorder.Group>
+      {secretGuard.dialog}
     </motion.div>
   )
 }

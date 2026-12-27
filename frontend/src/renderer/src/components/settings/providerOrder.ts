@@ -19,7 +19,7 @@ export function movedOrder(providers: Array<{ id: string }>, order: string[], id
 const ROUTING_MODES = [
   { id: 'manual', label: 'Manual: never switch automatically' },
   { id: 'suggest_fallback', label: 'Suggest a fallback, do not switch' },
-  { id: 'auto_safe_fallback', label: 'Switch automatically, in the order below' },
+  { id: 'auto_safe_fallback', label: 'Switch automatically, in the order above' },
   { id: 'preferred_order', label: 'Preferred order (same as automatic)', extra: true },
   { id: 'highest_quota', label: 'Switch to the most remaining quota' },
   { id: 'local_only', label: 'Switch to local models only' },

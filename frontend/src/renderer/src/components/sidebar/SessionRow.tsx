@@ -7,6 +7,7 @@ import { ActiveRowHighlight } from '@/components/sidebar/SidebarScroll'
 import { Button } from '@/components/ui/Button'
 import { HoverCard } from '@/components/ui/HoverCard'
 import { Input } from '@/components/ui/Input'
+import { discardThreadDrafts } from '@/components/session/stash'
 import { KeyboardShortcut } from '@/components/ui/KeyboardShortcut'
 import { Modal } from '@/components/ui/Modal'
 import { ContextMenu, MenuRow } from '@/components/ui/Popover'
@@ -423,13 +424,12 @@ function useArchive(session: Session) {
       const notice = (
         <span className="flex items-center gap-3">
           Archived {sessionLabel(session)}
-          <Button size="sm" variant="soft" autoFocus onClick={undo}>
+          <Button size="sm" variant="soft" onClick={undo}>
             Undo
           </Button>
         </span>
       )
-      // The toast renders whatever it is given; its type only admits text.
-      toast(notice as unknown as string)
+      toast(notice)
     },
     onError: (error) => {
       toast(error instanceof Error ? error.message : 'Could not archive the thread', 'danger')
@@ -508,6 +508,7 @@ function RowActionsMenu({
   const remove = useMutation({
     mutationFn: () => deleteSession(session.id),
     onSuccess: () => {
+      discardThreadDrafts(session.id)
       invalidateSessionLists(queryClient)
       toast('Deleted chat')
       if (pathname === `/sessions/${session.id}`) {

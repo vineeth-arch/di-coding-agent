@@ -22,6 +22,8 @@ import { MessageMarkdown } from '@/components/session/MessageMarkdown'
 import { ShellCommandBlock, hasInlineShellCommand } from './ShellCommandBlock'
 import { ToolCallDetail } from './ToolCallContent'
 import { ToolActivityReveal } from '@/components/session/ToolActivityReveal'
+import { useHiddenSteps } from './HiddenSteps'
+import { isAlwaysShownCall } from './toolVisibility'
 import {
   hasToolCallDetail,
   isRunningToolStatus,
@@ -130,6 +132,7 @@ export const ActivityBlock = memo(function ActivityBlock({
 }) {
   const inlineDiffs = useInlineDiffs()
   const inlineShell = useInlineShellCommands()
+  const { shown, line } = useHiddenSteps(entries, (entry) => entry.kind !== 'tool' || isAlwaysShownCall(entry.call), findActive)
   const rows: ReactElement[] = []
   let tools: ToolEntry[] = []
   const flushTools = (rowActive = false) => {
@@ -148,8 +151,8 @@ export const ActivityBlock = memo(function ActivityBlock({
     tools = []
   }
 
-  for (const [index, entry] of entries.entries()) {
-    const rowActive = active && index === entries.length - 1
+  for (const entry of shown) {
+    const rowActive = active && entry === entries.at(-1)
     let row: ReactElement
     if (entry.kind === 'thought') {
       row = <ThinkingBlock key={entry.key} text={entry.text} pending={rowActive} findActive={findActive} />
@@ -167,11 +170,12 @@ export const ActivityBlock = memo(function ActivityBlock({
     flushTools()
     rows.push(row)
   }
-  flushTools(active)
+  flushTools(active && tools.at(-1) === entries.at(-1))
 
   return (
     <div className="flex w-full max-w-[var(--prose-max)] flex-col gap-2">
       {header ? <ACPEventHeader {...header} /> : null}
+      {line}
       {rows}
     </div>
   )

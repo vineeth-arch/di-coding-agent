@@ -127,7 +127,7 @@ Run the tests with `cd backend && go test ./...` and `cd frontend && bun run typ
 - **Port `5399` already in use:** set `DICODING_ADDR=127.0.0.1:5499` before launching.
 - **Quota shows `Unknown`:** install CodexBar and sign in for that provider (`codexbar usage --format json --provider <name>`).
 - **Back up everything:** archive `~/.dicoding/` and `~/Library/Application Support/Design Insaeit Agent/`.
-- **Undo a skills import:** Studio → Skills & MCP Registry → Rollback, or `POST /v1/di/registry/backups/{id}/rollback`.
+- **Undo a skills import:** Settings → Tools → Skills registry → Rollback, or `POST /v1/di/registry/backups/{id}/rollback`.
 - **Phone access:** build the web client with `bun run build:web` and serve it only over a trusted VPN such as Tailscale, never the open internet.
 - **Pull in upstream Jaz changes:** `./scripts/upstream-sync.sh upstream/main` for a dry run, then `--apply` to merge on a candidate branch with tests.
 

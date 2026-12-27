@@ -1,6 +1,6 @@
 import type { CloudGitRepoSpec } from '@/lib/api/cloudThreadRepos'
 import { createFileRoute, useLocation, useNavigate } from '@tanstack/react-router'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ThreadRepoPicker } from '@/components/cloud/GitHubRepoPicker'
 import { EnvironmentUserSecretsDialog } from '@/components/environments/EnvironmentUserSecrets'
 import { useThreadEnvironment } from '@/components/environments/useThreadEnvironment'
@@ -14,9 +14,12 @@ import { useProjectWorktree } from '@/components/home/useProjectWorktree'
 import { CloudSpendBanner } from '@/components/session/CloudSpendBanner'
 import { deleteAttachmentDraft, saveAttachmentDraft } from '@/components/session/composerAttachmentDraftStore'
 import { fileAttachment } from '@/components/session/composerAttachmentTypes'
-import { useComposerDraft } from '@/components/session/useComposerDraft'
+import { fromWire } from '@/components/session/draftWire'
+import { storedOpeningAttempt } from '@/components/session/openingAttempt'
+import { hasSecret } from '@/components/session/secrets'
+import { appendToDraft, discardDraft, useComposerDraft } from '@/components/session/useComposerDraft'
 import { AgentModelControls, useNewThreadControls, useNewThreadVoice } from '@/components/session/useNewThreadControls'
-import { FastModeOption, PureModeOption } from '@/components/session/NativeModelOptions'
+import { FastModeOption, PureModeOption, SupervisedOption } from '@/components/session/NativeModelOptions'
 import { useToast } from '@/components/ui/toast'
 import { missingEnvironmentSecrets, type EnvironmentUserSecret } from '@/lib/api/cloudEnvironments'
 import { useCloudMachinesQuery } from '@/lib/hooks/useCloudCatalogQueries'
@@ -35,7 +38,7 @@ import { invalidateSessionLists } from '@/lib/query/invalidate'
 import type { SendMessageOptions } from '@/lib/sendMessage'
 import { useGlobalVoice } from '@/lib/voice/VoiceProvider'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { submitNewSession, type OpeningAttempt } from '@/routes/-newSessionSubmission'
+import { submitNewSession } from '@/routes/-newSessionSubmission'
 
 type NewSearch = {
   space?: string
@@ -106,11 +109,12 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
   const controls = useNewThreadControls({ preset: selectedProject?.default_model })
   const incomingPrompt = useLocation({ select: (loc) => loc.state.newThreadPrompt })
   const draftKey = controls.isCloudTarget ? `${NEW_SESSION_DRAFT_KEY}:${scope.account}` : NEW_SESSION_DRAFT_KEY
-  const { setDraft } = useComposerDraft({ storageKey: draftKey })
+  const { setDraft, currentDraft } = useComposerDraft({ storageKey: draftKey, storage: 'local' })
   const { runtimeAvailable, runtime } = controls
   // Canvas threads show a board instead of a transcript; fixed at creation.
   const [canvas, setCanvas] = useState(false)
   const [pureMode, setPureMode] = useState(false)
+  const [supervised, setSupervised] = useState(false)
   const pureAvailable = !cloud.active && !targetIsCloud && runtime === 'claude'
   // The backend places a project's chats in its folders; the default folder here
   // roots file mentions and, for a Cloud model on this machine, needs a grant.
@@ -133,7 +137,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
     selectedProject,
   )
 
-  const openingAttempt = useRef<OpeningAttempt>(undefined)
+  const openingAttempt = useMemo(() => storedOpeningAttempt(draftKey), [draftKey])
   const handleStart = async (text?: string, options: SendMessageOptions = {}, fromApp = false) => {
     if (isViewer) {
       toast('Viewers have read-only access in this workspace.', 'danger')
@@ -170,6 +174,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         worktree,
         ...(!cloud.active && canvas ? { artifact_surface: 'canvas' as const } : {}),
         ...(pureAvailable && pureMode ? { pure_mode: true } : {}),
+        ...(pureAvailable && supervised ? { supervised: true } : {}),
         ...(spaceId ? { space_id: spaceId } : {}),
         ...(cloud.active ? {
           environment_id: targetIsCloud ? environment.requestId : undefined,
@@ -193,9 +198,10 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         options,
         (initialSessionPrompt) => {
           const sessionId = initialSessionPrompt.sessionId
-          if (!fromApp) {
-            sessionStorage.removeItem(draftKey)
-            void deleteAttachmentDraft(draftKey, 'session')
+          // A prompt from outside is only in the box if the box was empty.
+          if (!fromApp || currentDraft().text === text) {
+            discardDraft(draftKey, 'local')
+            void deleteAttachmentDraft(draftKey, 'local')
           }
           invalidateSessionLists(queryClient, { session: sessionId })
           void navigate({
@@ -227,12 +233,14 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
     if (handledPrompt.current === prompt) return
     handledPrompt.current = prompt
     void navigate({ replace: true, search: true, state: (previous) => ({ ...previous, newThreadPrompt: undefined }) })
-    if (prompt.mode === 'send' && !isViewer) {
-      void handleStart(prompt.text, { files: prompt.files }, true)
-      return
-    }
-    setDraft({ text: prompt.text, tokens: new Map() })
-    if (prompt.files?.length) void saveAttachmentDraft(draftKey, 'session', prompt.files.map(fileAttachment)).catch(() => {})
+    const send = prompt.mode === 'send' && !isViewer
+    // A prompt with a key waits in the box, where sending it asks first.
+    const secret = hasSecret(prompt.text)
+    const boxed = !send || secret || !currentDraft().text
+    if (secret) appendToDraft(draftKey, prompt.text, 'local')
+    else if (boxed) setDraft(fromWire(prompt.text))
+    if (boxed && prompt.files?.length) void saveAttachmentDraft(draftKey, 'local', prompt.files.map(fileAttachment)).catch(() => {})
+    if (send && !secret) void handleStart(prompt.text, { files: prompt.files }, true)
   })
   useEffect(() => {
     if (!incomingPrompt) return
@@ -335,6 +343,7 @@ function NewSession({ scope }: { scope: ReturnType<typeof useCloudCatalogScope> 
         optionsSlot={controls.fastMode || pureAvailable ? <>
           {controls.fastMode ? <FastModeOption {...controls.fastMode} disabled={creating || isViewer} /> : null}
           {pureAvailable ? <PureModeOption checked={pureMode} onChange={setPureMode} disabled={creating || isViewer} /> : null}
+          {pureAvailable ? <SupervisedOption checked={supervised} onChange={setSupervised} disabled={creating || isViewer} /> : null}
         </> : null}
         draftStorageKey={draftKey}
         // Tokens freeze their absolute expansion at insert time, so re-picking

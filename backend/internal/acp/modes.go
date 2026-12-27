@@ -51,6 +51,13 @@ func (m *Manager) prepareModeForTurn(ctx context.Context, job *jobState, planReq
 	modes := job.Modes.Clone()
 	job.mu.RUnlock()
 
+	session, err := m.store.LoadSession(job.ID)
+	if err != nil {
+		return fmt.Errorf("read supervised mode: %w", err)
+	}
+	if session.Supervised && !planRequested {
+		return m.superviseMode(ctx, job, modes)
+	}
 	if modes.planConfigID != "" {
 		if err := m.ensureTurnMode(ctx, job, baselineModeID(job.ACPAgent, modes)); err != nil {
 			return err
