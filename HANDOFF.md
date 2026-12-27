@@ -14,7 +14,10 @@ Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge
 | 1E data safety | `rel/1e` | Merged |
 
 - Wave 1 gate on 2026-12-28: full Go suite, frontend typecheck, lint and 1,180 tests pass; all 16 drills passed three times in a row. The new banners and error screens have not been looked at in a packaged app.
-- Next: Wave 2 contracts (migration `0130`), then lanes 2A to 2E.
+- Wave 2 contracts are in (`d0f24344d`): `threads.supervised` (migration `0130`), `ToolKind`/`Detail` on permission requests, `appendToDraft`.
+- Lane 2E merged: hold ⌘Q to quit, `dicoding://assistant` links (text in a link is sent only after a confirmation), adapter downloads from our copy, then Jaz's, then the previous install, always checksum-pinned. Hold ⌘Q has only been tested with simulated events; try tap, hold, menu Quit and Dock Quit in the packaged app.
+- Our adapter copies are not published. They need the owner's approval, a release tagged `adapters` that is not marked latest (the updater reads the latest release), and a licence check for Antigravity and Copilot. File names: `<adapter>-<version>-<platform>.<tar.gz|zip>`.
+- Being built: 2A (`rel/2a`), 2D (`rel/2d`), 2C (`rel/2c`). Then 2B, then 2F.
 - Shutdown and the next start end what agents left running, dev servers they started included. Three starts in a row that die with the same turn open fail that turn. A starting agent has 60 s to answer and 2 minutes to open its session. Turn goroutines are deliberately not wrapped in `safego`: a panic there can leave a lock held, so the process restarts and resumes instead.
 - Data: backups are in `<data root>/backups/db/<id>`; `latest.json` there names the one a failed update rolls back to. `jaz backup list` and `jaz backup restore <id>` run from the app's bundled backend with the app closed. `before-restore-*` folders are never pruned. A key file set through `JAZ_SECRET_KEY_FILE` outside the data folder is not backed up.
 - Behaviour change to announce: API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Studio > Providers. An OpenCode provider the app does not know counts as paid. OpenCode without a provider is an error and never falls back to OpenRouter.
