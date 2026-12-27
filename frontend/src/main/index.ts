@@ -41,6 +41,7 @@ import { createUpdateController } from './updater'
 import { createConnectionSession } from '@main/connectionSession'
 import { readNodeCloudConfig } from '@shared/cloudConfig'
 import { installDroppedFileInspection, installFileActions } from '@main/fileActions'
+import { installClaudeConfigFiles } from '@main/claudeConfigFiles'
 import { attachContextMenu } from '@main/contextMenu'
 import { configureLocalBackendTransport, registerLocalBackendTransport } from '@main/localBackendTransport'
 import { installDesktopApps, type DesktopAppsController } from '@main/desktopApps'
@@ -351,6 +352,7 @@ if (singleInstanceLock) {
   installBrowserDownloads()
   installDroppedFileInspection()
   installFileActions(connectionSession)
+  installClaudeConfigFiles(connectionSession)
   desktopApps = installDesktopApps({
     preloadPath: join(__dirname, '../preload/index.js'),
     rendererPath,

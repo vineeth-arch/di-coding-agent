@@ -34,6 +34,7 @@ import { CONNECTION_SESSION_CHANNEL, LOCAL_SESSION_CHANNEL, type ConnectionSessi
 import { readNodeCloudConfig } from '@shared/cloudConfig'
 import { LOCAL_BACKEND_TRANSPORT_URL, LOCAL_BACKEND_URL } from '@shared/localBackend'
 import { FILE_ACTIONS_CHANNEL, type FileActionsAPI } from '@shared/fileActions'
+import { CLAUDE_CONFIG_FILES_CHANNEL, type ClaudeConfigFilesAPI } from '@shared/claudeConfigFiles'
 import { DESKTOP_APPS_CHANNEL, type DesktopAppsAPI } from '@shared/desktopApps'
 import {
   ASSISTANT_CHANNEL,
@@ -94,6 +95,13 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
       canReveal: (backendUrl, sessionId) => ipcRenderer.invoke(FILE_ACTIONS_CHANNEL, 'canReveal', backendUrl, sessionId),
       reveal: (backendUrl, sessionId, path) => ipcRenderer.invoke(FILE_ACTIONS_CHANNEL, 'reveal', backendUrl, sessionId, path),
     } satisfies FileActionsAPI,
+    claudeConfigFiles: {
+      configDir: () => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'configDir'),
+      readText: (path) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'readText', path),
+      writeText: (path, content) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'writeText', path, content),
+      listDir: (path) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'listDir', path),
+      removeFile: (path) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'removeFile', path),
+    } satisfies ClaudeConfigFilesAPI,
     desktopApps: {
       list: () => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}list`),
       get: (appId) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}get`, appId),

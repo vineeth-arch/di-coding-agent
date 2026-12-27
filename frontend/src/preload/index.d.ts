@@ -17,6 +17,7 @@ import type { BrowserDownloadAPI } from '@shared/browserDownloads'
 import type { VoiceOverlayAPI } from '@shared/voice'
 import type { ConnectionSessionAPI } from '@shared/connectionSession'
 import type { FileActionsAPI, InspectDroppedFile } from '@shared/fileActions'
+import type { ClaudeConfigFilesAPI } from '@shared/claudeConfigFiles'
 import type { DesktopAppsAPI } from '@shared/desktopApps'
 import type { AssistantAPI } from '@shared/assistant'
 
@@ -26,6 +27,7 @@ declare global {
       claudeVoice: ClaudeVoiceAPI
       connectionSession: ConnectionSessionAPI
       fileActions: FileActionsAPI
+      claudeConfigFiles?: ClaudeConfigFilesAPI
       desktopApps: DesktopAppsAPI
       computer: ComputerAPI
       systemPermissions: SystemPermissionsAPI
