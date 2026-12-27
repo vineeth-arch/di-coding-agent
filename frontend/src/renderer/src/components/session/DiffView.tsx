@@ -71,9 +71,9 @@ export const DiffHunkTable = memo(function DiffHunkTable({
   if (binary) {
     return <Notice>Binary file — no text diff.</Notice>
   }
-  const lost = comments.outdated.length ? <div className="bg-bg/45">{comments.outdated}</div> : null
+  const lost = comments.outdated.length ? <div className="sticky left-0 w-[100cqw] bg-bg/45">{comments.outdated}</div> : null
   if (!hunks.length) {
-    return <>{lost}<Notice>No changes to show.</Notice></>
+    return <div className="[container-type:inline-size]">{lost}<Notice>No changes to show.</Notice></div>
   }
   let offset = 0
   return (
