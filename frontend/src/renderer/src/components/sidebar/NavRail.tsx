@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, linkOptions, useRouterState } from '@tanstack/react-router'
-import { FolderGit2, LayoutGrid, MessageSquare, PanelsTopLeft, Repeat, Settings, Wrench } from 'lucide-react'
+import { FolderGit2, LayoutGrid, MessageSquare, Moon, PanelsTopLeft, Repeat, Settings, Sun, Wrench } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { AppIcon } from '@/components/apps/AppIcon'
 import { tabClass, tabTip } from '@/components/sidebar/tabStyle'
@@ -10,6 +10,7 @@ import { WhatsNew } from '@/components/update/WhatsNew'
 import { BotsGlyph } from '@/components/bots/BotAvatar'
 import type { SettingsSection } from '@/components/settings/sections'
 import { botsQuery } from '@/lib/api/bots'
+import { useTheme } from '@/lib/theme'
 import { entrypointKey, mcpEntrypointsQuery } from '@/lib/api/mcp'
 import { pluginsQuery } from '@/lib/api/plugins'
 import { useCloudSession } from '@/lib/cloudSession'
@@ -145,6 +146,7 @@ export function NavRail({
       <div className="mt-auto flex flex-col gap-2">
         <WhatsNew onOpenSettings={onOpenSettings} />
         <UpdateIndicator />
+        <ThemeToggle />
         <button
           type="button"
           data-rail-tab=""
@@ -157,5 +159,18 @@ export function NavRail({
         </button>
       </div>
     </nav>
+  )
+}
+
+// One click flips what is on screen; it stores an explicit light/dark choice
+// (Settings still offers "system").
+function ThemeToggle() {
+  const { resolved, setTheme } = useTheme()
+  const next = resolved === 'dark' ? 'light' : 'dark'
+  const label = next === 'dark' ? 'Switch to dark mode' : 'Switch to light mode'
+  return (
+    <button type="button" data-rail-tab="" onClick={() => setTheme(next)} aria-label={label} className={tabClass(false)} {...tabTip(label)}>
+      {resolved === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
+    </button>
   )
 }
