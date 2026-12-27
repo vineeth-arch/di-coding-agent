@@ -52,6 +52,7 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/serverconfig"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/sessionlock"
+	"github.com/gluonfield/jaz/backend/internal/sessionrecovery"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 	"github.com/gluonfield/jaz/backend/internal/swarm"
@@ -503,6 +504,9 @@ func startServer(
 	manager.TurnEnding = botService.TurnEnding
 	manager.TurnFinished = func(ctx context.Context, job acp.Job) {
 		handler.HandleACPTurnFinished(ctx, job)
+		if err := sessionrecovery.Forget(store, job.ID); err != nil {
+			logger.Error("clear chat resume count", "session", job.ID, "error", err)
+		}
 		botService.TurnEnded(job.ID)
 	}
 	manager.ThreadStarted = handler.TitleThread
