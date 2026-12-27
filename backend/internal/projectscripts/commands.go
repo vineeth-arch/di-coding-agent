@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
@@ -21,6 +22,7 @@ const (
 	approvalSettings = "project_scripts_approvals"
 	commandsFile     = ".dicoding/commands.json"
 	maxFile          = 1 << 20
+	maxRepoCommand   = 1000
 )
 
 var (
@@ -183,6 +185,10 @@ func (s *Service) commands(p place) (saved Saved, list []Command, warnings []str
 			return
 		}
 		name := strings.TrimPrefix(id, "dev:")
+		if source != "saved" && !plain(id, command, text) {
+			warnings = append(warnings, fmt.Sprintf("%s: the command %q is hidden because it is too long or has invisible characters", source, name))
+			return
+		}
 		found[id] = Command{ID: id, Name: name, Source: source, Command: command, Text: text, Approved: slices.Contains(approved, text)}
 	}
 
@@ -231,6 +237,17 @@ func (s *Service) commands(p place) (saved Saved, list []Command, warnings []str
 		list = append(list, found[id])
 	}
 	return saved, list, warnings, nil
+}
+
+// plain reports that a repository's command can be read in full where the person
+// approves it: no invisible characters, and no length that pushes part of it out
+// of sight. The lines of a package.json text are checked one by one.
+func plain(id, command, text string) bool {
+	hidden := func(r rune) bool { return !unicode.IsPrint(r) }
+	if strings.ContainsFunc(id+command, hidden) || len(text) > maxRepoCommand {
+		return false
+	}
+	return !strings.ContainsFunc(strings.ReplaceAll(text, "\n", ""), hidden) && !strings.Contains(text, "\n\n")
 }
 
 func (s *Service) command(ctx context.Context, sessionID, folder, id string) (place, Command, error) {

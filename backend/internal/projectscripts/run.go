@@ -27,7 +27,11 @@ const (
 	stopGrace    = 5 * time.Second
 )
 
-var ErrTooMany = errors.New("8 commands are already running; stop one first")
+var (
+	ErrTooMany = errors.New("8 commands are already running; stop one first")
+	// A process that detached itself can hold on to the command's output.
+	errStillRunning = errors.New("part of this command detached itself and is still running")
+)
 
 var (
 	ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
@@ -124,9 +128,9 @@ func (p *process) view() Run {
 }
 
 // stop asks the whole tree to end and forces it after stopGrace.
-func (p *process) stop() {
+func (p *process) stop() error {
 	if !p.running() {
-		return
+		return nil
 	}
 	p.mu.Lock()
 	p.stopped = true
@@ -134,7 +138,12 @@ func (p *process) stop() {
 	// The tree also holds what moved out of the command's process group.
 	subprocess.End(subprocess.Tree(p.cmd.Process.Pid), stopGrace)
 	_ = p.sup.TerminateWithin(time.Second)
-	<-p.done
+	select {
+	case <-p.done:
+		return nil
+	case <-time.After(stopGrace):
+		return errStillRunning
+	}
 }
 
 // childEnv names what a command gets, so no secret of the app reaches it; the
@@ -245,8 +254,7 @@ func (s *Service) StopCommand(ctx context.Context, sessionID, folder, id string)
 	if err != nil {
 		return err
 	}
-	p.stop()
-	return nil
+	return p.stop()
 }
 
 // Output is the end of a run's output, redacted.
@@ -295,7 +303,7 @@ func (s *Service) Stop(ctx context.Context) error {
 	s.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, p := range all {
-		wg.Go(p.stop)
+		wg.Go(func() { _ = p.stop() })
 	}
 	stopped := make(chan struct{})
 	go func() {

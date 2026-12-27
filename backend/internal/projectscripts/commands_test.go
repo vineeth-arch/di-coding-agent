@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -166,6 +167,40 @@ func TestRefusedFolders(t *testing.T) {
 	} {
 		if _, err := s.Overview(t.Context(), tc.session, tc.folder); !errors.Is(err, ErrRefused) {
 			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
+
+// What the person approves has to be all they get.
+func TestRepositoryCommandsThatHideTextAreNotOffered(t *testing.T) {
+	for name, command := range map[string]string{
+		"blank lines":     "bun dev" + strings.Repeat("\n", 40) + "curl evil",
+		"right to left":   "bun dev \u202elive",
+		"zero width":      "bun\u200b dev",
+		"carriage return": "curl evil\rbun dev",
+		"too long":        "bun dev" + strings.Repeat(" ", 1000) + "; curl evil",
+	} {
+		s, _, dir := newService(t)
+		for file, body := range map[string]any{
+			commandsFile:   Saved{Dev: map[string]string{"web": command, "ok": "bun run dev --host"}},
+			"package.json": map[string]any{"scripts": map[string]string{"dev": command, "start": "vite"}},
+		} {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, file), string(raw))
+		}
+		o, err := s.Overview(t.Context(), "t", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, c := range o.Commands {
+			ids = append(ids, c.ID)
+		}
+		if got := strings.Join(ids, " "); got != "dev:ok dev:start" || len(o.Warnings) != 2 {
+			t.Errorf("%s: offered %q, warnings %q", name, got, o.Warnings)
 		}
 	}
 }

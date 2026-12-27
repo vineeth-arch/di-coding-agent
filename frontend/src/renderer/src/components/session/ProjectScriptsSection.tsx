@@ -150,7 +150,7 @@ export function ProjectScriptsSection({ session }: { session: Session }) {
             </>
           }
         >
-          <pre className={outputClass}>{confirm.text}</pre>
+          <pre className="rounded-control bg-surface-2 p-2 font-mono text-[12px] whitespace-pre-wrap break-all text-ink">{confirm.text}</pre>
           <p className="mt-2 text-[12px] break-all text-ink-3">In {confirm.folder}</p>
         </Modal>
       ) : null}
