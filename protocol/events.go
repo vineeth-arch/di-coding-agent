@@ -387,8 +387,18 @@ type ACPToolCall struct {
 	RawInput  map[string]any    `json:"raw_input,omitempty"`
 	RawOutput json.RawMessage   `json:"raw_output,omitempty"`
 	Runtime   ACPToolRuntime    `json:"runtime,omitzero"`
+	// Compaction is set when the tool call is Claude Code's context compaction
+	// (jetbrains.air.contextCompaction); the UI renders it as a boundary row.
+	Compaction *ACPCompaction `json:"compaction,omitempty"`
 	StartedAt time.Time         `json:"started_at,omitzero"`
 	UpdatedAt time.Time         `json:"updated_at,omitzero"`
+}
+
+type ACPCompaction struct {
+	Trigger    string `json:"trigger,omitempty"`
+	PreTokens  int    `json:"pre_tokens,omitempty"`
+	PostTokens int    `json:"post_tokens,omitempty"`
+	DurationMs int    `json:"duration_ms,omitempty"`
 }
 
 type ACPToolLocation struct {
@@ -416,6 +426,9 @@ type ACPToolRuntime struct {
 	TerminalOutput     string  `json:"terminal_output,omitempty"`
 	TerminalExitCode   *int    `json:"terminal_exit_code,omitempty"`
 	TerminalExitSignal *string `json:"terminal_exit_signal,omitempty"`
+	// Background is true once the command was moved to a background task
+	// (jetbrains.air.asyncTasks.backgrounded).
+	Background bool `json:"background,omitempty"`
 }
 
 func (r ACPToolRuntime) IsZero() bool {
@@ -424,7 +437,8 @@ func (r ACPToolRuntime) IsZero() bool {
 		r.ElapsedTimeSeconds == 0 &&
 		r.TerminalOutput == "" &&
 		r.TerminalExitCode == nil &&
-		r.TerminalExitSignal == nil
+		r.TerminalExitSignal == nil &&
+		!r.Background
 }
 
 type ACPPermission struct {

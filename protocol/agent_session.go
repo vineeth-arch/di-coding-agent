@@ -5,6 +5,9 @@ type AgentSession struct {
 	Commands      []AgentCommand      `json:"commands"`
 	Auth          *AgentAuthIdentity  `json:"auth,omitempty"`
 	Notices       []string            `json:"notices,omitempty"`
+	// StatusLine is the latest output of the user's Claude Code statusLine
+	// command, rendered under the composer.
+	StatusLine string `json:"status_line,omitempty"`
 }
 
 type AgentConfigOption struct {

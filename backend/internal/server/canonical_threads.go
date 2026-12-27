@@ -55,6 +55,9 @@ func (s *Server) mountCanonicalThreads(mux workspaceMux) {
 	mux.HandleFunc("GET /v1/threads/{id}/repo", s.canonicalThread(s.handleSessionRepo))
 	mux.HandleFunc("GET /v1/threads/{id}/repo/changes", s.canonicalThread(s.handleSessionRepoChanges))
 	mux.HandleFunc("GET /v1/threads/{id}/repo/diff", s.canonicalThread(s.handleSessionRepoDiff))
+	mux.HandleFunc("GET /v1/threads/{id}/checkpoints", s.canonicalThread(s.listThreadCheckpoints))
+	mux.handleAdapter("POST /v1/threads/{id}/rewind", s.canonicalThread(s.rewindThread))
+	mux.handleAdapter("PUT /v1/threads/{id}/pure-mode", s.canonicalThread(s.setThreadPureMode))
 	for _, route := range s.ThreadRoutes {
 		mux.HandleFunc(route.Pattern, s.canonicalThread(route.Handle))
 	}
