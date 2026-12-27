@@ -99,6 +99,7 @@ export type FailoverPolicy = {
   max_handoffs_per_run: number
   stopped: boolean
   proactive_handoff?: boolean
+  resume_after_reset?: boolean
   allowlist: {
     include_objective: boolean
     include_constraints: boolean

@@ -70,6 +70,32 @@ func (h *autoFailoverHook) ShouldAttempt(session storage.Session, text string, f
 	return failover.IsLimitMessage(text)
 }
 
+func (h *autoFailoverHook) LimitWaits() *failover.Service { return h.failover }
+
+// MayWait reports whether the thread may continue without the person once its
+// limit resets.
+func (h *autoFailoverHook) MayWait(session storage.Session) bool {
+	if !h.eligible(session) {
+		return false
+	}
+	policy := h.failover.Policy()
+	if policy.Mode == failover.ModeSuggestFallback || !policy.ResumeAfterReset {
+		return false
+	}
+	cp, err := h.failover.LoadCheckpoint(session.ID)
+	if err != nil && !errors.Is(err, storage.ErrSettingNotFound) {
+		return false
+	}
+	if reader, ok := h.store.(storage.MessageRecordReader); ok {
+		messages, err := reader.LoadMessageRecords(session.ID)
+		if err != nil {
+			return false
+		}
+		cp.PendingToolOps = failover.MergeOperations(failover.TranscriptOperations(messages), cp.PendingToolOps)
+	}
+	return failover.ReconcileReason(cp) == ""
+}
+
 func (h *autoFailoverHook) TurnSucceeded(sessionID string) {
 	if h != nil && h.failover != nil {
 		h.failover.ResetHandoffs(sessionID)

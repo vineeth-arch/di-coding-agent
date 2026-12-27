@@ -88,7 +88,6 @@ func (h Handler) ResumeCheckpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	message := storage.NewInternalQueuedMessage(h.Service.RecoveryPrompt(cp))
-	message.ID = "checkpoint-resume-" + cp.CheckpointID
 	if err := h.Ops.QueueInternalTurn(r.Context(), storage.TurnDelivery{SessionID: cp.SessionID, Message: message}); err != nil {
 		httpapi.WriteError(w, 409, err)
 		return

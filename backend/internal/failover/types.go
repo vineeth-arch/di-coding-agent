@@ -147,7 +147,9 @@ type RoutingPolicy struct {
 	// ProactiveHandoff switches provider after a turn ends once the thread's
 	// plan limit reaches the handoff level, before it runs out mid-task. Off
 	// by default: it changes agents without a failure.
-	ProactiveHandoff bool                  `json:"proactive_handoff"`
+	ProactiveHandoff bool `json:"proactive_handoff"`
+	// ResumeAfterReset continues a thread once the limit that stopped it resets.
+	ResumeAfterReset bool                  `json:"resume_after_reset"`
 	Allowlist        DataBoundaryAllowlist `json:"allowlist"`
 }
 
@@ -158,6 +160,7 @@ func DefaultPolicy() RoutingPolicy {
 		PaidAPIEnabled:    false,
 		PreferredOrder:    []string{"codex", "claude", "antigravity", "grok", "opencode", "ollama", "lmstudio"},
 		MaxHandoffsPerRun: 3,
+		ResumeAfterReset:  true,
 		Allowlist:         DefaultAllowlist(),
 	}
 }

@@ -65,6 +65,9 @@ func (s *Server) handleSessionAgentModel(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusConflict, err)
 		return
 	}
+	if !keepsCurrent {
+		s.dropLimitWait(session.ID)
+	}
 	updated, err := s.Store.LoadSession(session.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)

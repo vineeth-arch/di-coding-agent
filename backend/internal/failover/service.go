@@ -51,6 +51,8 @@ type Service struct {
 	// limited remembers when a provider last hit a limit; limits belong to the
 	// account, so every session shares them.
 	limited sync.Map // provider -> time.Time
+	// waitMu serialises every change of a limit wait.
+	waitMu sync.Mutex
 }
 
 const limitCooldown = 10 * time.Minute

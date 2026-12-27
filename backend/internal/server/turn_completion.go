@@ -111,6 +111,10 @@ func (s *Server) finishTurnWithFailover(job acp.Job) (string, storage.Turn, erro
 	if err != nil {
 		return "", storage.Turn{}, err
 	}
+	// Any turn that ends is newer than a wait for an earlier one.
+	if session.Turn != nil {
+		s.dropLimitWait(job.ID)
+	}
 	s.publishMessagesChanged(job.ID)
 	s.publishSessionChanged(job.ID)
 	if s.Events != nil {
@@ -187,8 +191,10 @@ func (s *Server) runAutoFailover(sessionID string, ended storage.Turn, errText s
 		}
 	}
 	// A turn can arrive while the thread switches.
-	if session, err = s.Store.LoadSession(sessionID); err != nil || overtaken(session, ended) {
+	if current, err := s.Store.LoadSession(sessionID); err != nil || overtaken(current, ended) {
 		handled = false
+	} else if !handled {
+		s.recordLimitWait(context.Background(), session, ended, errText, failed)
 	}
 	if !handled {
 		s.drainQueueSoon(sessionID)
@@ -253,6 +259,7 @@ func (s *Server) ResumeQueuedTurns() error {
 	if err != nil {
 		return err
 	}
+	s.watchLimitWaits()
 	for _, session := range sessions {
 		if takesQueuedTurns(session.Status) && len(session.QueuedMessages) > 0 {
 			s.drainQueueSoon(session.ID)

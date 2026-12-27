@@ -30,6 +30,7 @@ import { ArtifactPanelContext } from '@/lib/artifactPanel'
 import { SessionErrorNotice, type SessionErrorAction } from '@/components/session/SessionErrorNotice'
 import { SessionLivenessIndicator } from '@/components/session/SessionLivenessIndicator'
 import { GoalStatusBar } from '@/components/session/GoalStatusBar'
+import { LimitWaitNotice } from '@/components/session/LimitWaitNotice'
 import { CloudSpendBanner } from '@/components/session/CloudSpendBanner'
 import { PendingSteerBubble } from '@/components/session/PendingSteerBubble'
 import { PendingSessionHistory } from '@/components/session/PendingSessionHistory'
@@ -788,6 +789,7 @@ export function ThreadView({
               ) : (
                 <>
                   {goalStatusVisible ? <GoalStatusBar goal={goal} /> : null}
+                  {isACP && !isCloudThreadView && !sessionRunning ? <LimitWaitNotice sessionId={session.id} /> : null}
                   {isCloudThreadView ? (
                     <CloudSpendBanner
                       capError={sendError && isSpendCapError(new Error(sendError)) ? sendError : null}

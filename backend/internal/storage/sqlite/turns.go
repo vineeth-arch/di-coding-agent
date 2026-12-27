@@ -467,7 +467,9 @@ func (s *Store) queueMessage(ctx context.Context, tx *sql.Tx, thread string, mes
 			return false, err
 		}
 	}
-	message.ID = s.NewSessionID()
+	if message.ID == "" {
+		message.ID = s.NewSessionID()
+	}
 	raw, err := storage.MarshalQueuedMessage(&message)
 	if err != nil {
 		return false, err
