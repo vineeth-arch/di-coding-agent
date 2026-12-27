@@ -32,4 +32,5 @@ export function discardThreadDrafts(threadId: string): void {
   const draftKey = `jaz.sessionDraft.${threadId}`
   discardDraft(draftKey, 'local')
   discardDraft(stashKey(draftKey), 'local')
+  discardDraft(`jaz.diffComments:${threadId}:`, 'local')
 }

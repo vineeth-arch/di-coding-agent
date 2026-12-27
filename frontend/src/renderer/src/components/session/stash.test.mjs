@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from 'bun:test'
+import { saveDiffComment } from './diffCommentStore'
 import { discardThreadDrafts, isStashKey, readStash, toggleStash } from './stash'
 import { readStoredDraft, writeStoredDraft } from './useComposerDraft'
 
@@ -49,11 +50,14 @@ test('the shortcut is Command or Control, Shift and X', () => {
   expect(isStashKey({ ...press, isComposing: true })).toBe(false)
 })
 
-test('a deleted thread leaves neither a draft nor a stash', () => {
+test('a deleted thread leaves no draft, stash or diff comments', () => {
   const key = 'jaz.sessionDraft.gone'
   toggleStash(key, draft('aside'))
   writeStoredDraft(key, 'local', draft('typed'))
+  saveDiffComment('gone:', { id: '1', path: 'a.ts', side: 'new', start: 1, end: 1, lines: ['a'], body: 'why?' })
+  expect(readStoredDraft('jaz.diffComments:gone:', 'local')).not.toBeNull()
   discardThreadDrafts('gone')
   expect(readStash(key)).toBeNull()
   expect(readStoredDraft(key, 'local')).toBeNull()
+  expect(readStoredDraft('jaz.diffComments:gone:', 'local')).toBeNull()
 })
