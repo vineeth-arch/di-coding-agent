@@ -14,7 +14,7 @@ import {
   shell,
 } from 'electron'
 import appIcon from '../assets/jaz-icon-1024.png?asset'
-import { startLocalBackend, stopLocalBackend } from './backend'
+import { startLocalBackend, terminateLocalBackend } from './backend'
 import { attachBrowserNavigationCommands, attachBrowserNavigationShortcuts } from '@main/browserNavigation'
 import { attachBrowserCloseShortcut } from '@main/browserCloseShortcut'
 import { attachWindowOpenHandler } from '@main/browserPopups'
@@ -474,11 +474,21 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+let quit: 'idle' | 'stopping' | 'ready' = 'idle'
+app.on('before-quit', (event) => {
+  if (quit === 'ready') return
+  // Hold the quit until the backend has had its drain time and really exited.
+  event.preventDefault()
+  if (quit === 'stopping') return
+  quit = 'stopping'
   oidcGate.clear()
   notifications.stop()
   assistant.teardown()
   desktopApps?.teardown()
-  teardownLauncher()
-  stopLocalBackend('before_quit')
+  // A second instance quits before 'ready', when globalShortcut throws.
+  if (app.isReady()) teardownLauncher()
+  void terminateLocalBackend({ timeoutMs: 20_000, forceTimeoutMs: 1_000 }, 'before_quit').finally(() => {
+    quit = 'ready'
+    app.quit()
+  })
 })

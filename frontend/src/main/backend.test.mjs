@@ -43,8 +43,9 @@ process.env.DICODING_HOME = join(dir, 'root')
 mkdirSync(join(dir, 'root'))
 
 const powerMonitor = new EventEmitter()
+const app = { isPackaged: false, getVersion: () => '0.1.24', getPath: () => dir }
 mock.module('electron', () => ({
-  app: { isPackaged: false, getVersion: () => '0.1.24', getPath: () => dir },
+  app,
   powerMonitor,
   webContents: {},
 }))
@@ -246,4 +247,145 @@ test('a changed local key is handed over before ready is announced', async () =>
   } finally {
     rmSync(auth)
   }
+})
+
+// A backend this app did not spawn in this session: same executable unless a stranger path is given.
+const runElsewhere = async (command = process.execPath) => {
+  const proc = spawn(command, [fakeScript, String(port), dir], { stdio: 'ignore', env: { PATH: process.env.PATH } })
+  await until(health)
+  return proc.pid
+}
+const stranger = join(dir, 'stranger')
+symlinkSync(process.execPath, stranger)
+const pidFile = join(dir, 'local-backend.pid')
+const sleeper = async (command = process.execPath) => {
+  const proc = spawn(command, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true })
+  await Bun.sleep(150)
+  return proc
+}
+
+test('every spawn gets a fresh instance id', async () => {
+  await backend.startLocalBackend()
+  const first = (await health()).instance_id
+  await backend.terminateLocalBackend({ timeoutMs: 2_000 }, 'test')
+  await backend.startLocalBackend()
+  const second = (await health()).instance_id
+  expect(first).toBeTruthy()
+  expect(second).toBeTruthy()
+  expect(second).not.toBe(first)
+})
+
+test('a health answer from another instance is not taken for our backend', async () => {
+  backend.backendTiming.startMs = 900
+  control({ instanceId: 'someone-else' })
+  expect((await backend.startLocalBackend()).ok).toBe(false)
+})
+
+test('adopts a running backend of the app version, or a dev one in a dev build', async () => {
+  for (const version of ['v0.1.24', 'dev']) {
+    control({ version })
+    const pid = await runElsewhere()
+    expect((await backend.startLocalBackend()).ok).toBe(true)
+    expect(spawns()).toEqual([pid])
+    process.kill(pid, 'SIGKILL')
+    await until(async () => !(await health()))
+    await backend.terminateLocalBackend({}, 'test')
+    rmSync(join(dir, 'spawns'))
+  }
+})
+
+test('replaces our own backend of another version, and a dev one in a packaged build', async () => {
+  for (const [version, packaged] of [['v0.1.1', false], ['dev', true]]) {
+    control({ version })
+    app.isPackaged = packaged
+    try {
+      const pid = await runElsewhere()
+      const started = backend.startLocalBackend()
+      await until(() => spawns().length === 2)
+      control({})
+      expect((await started).ok).toBe(true)
+      expect(alive(pid)).toBe(false)
+    } finally {
+      app.isPackaged = false
+    }
+    await backend.terminateLocalBackend({ timeoutMs: 2_000 }, 'test')
+    rmSync(join(dir, 'spawns'))
+  }
+})
+
+test('waits for a draining backend to leave, then starts a new one', async () => {
+  const pid = await runElsewhere()
+  control({ draining: pid })
+  const started = backend.startLocalBackend()
+  await Bun.sleep(700)
+  expect(spawns()).toEqual([pid])
+  expect(alive(pid)).toBe(true)
+  process.kill(pid, 'SIGKILL')
+  expect((await started).ok).toBe(true)
+  expect(spawns()).toHaveLength(2)
+})
+
+test('never signals a program on the port that is not our backend', async () => {
+  for (const extra of [{ version: 'v0.0.1' }, { hang: 'all' }]) {
+    control({})
+    const pid = await runElsewhere(stranger)
+    control(extra)
+    const result = await backend.startLocalBackend()
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain(String(port))
+    expect(backend.getBackendStatus()).toMatchObject({ state: 'failed', reason: result.error })
+    expect(alive(pid)).toBe(true)
+    expect(spawns()).toEqual([pid])
+    process.kill(pid, 'SIGKILL')
+    await until(async () => !(await health()))
+    await backend.terminateLocalBackend({}, 'test')
+    rmSync(join(dir, 'spawns'))
+  }
+}, 20_000)
+
+test('a PID file never leads to signalling a stranger', async () => {
+  const other = await sleeper(stranger)
+  const reused = await sleeper()
+  try {
+    for (const record of [
+      String(other.pid),
+      JSON.stringify({ pid: reused.pid, startedAt: 'Thu Jan  1 00:00:00 1970' }),
+    ]) {
+      writeFileSync(pidFile, record)
+      expect((await backend.startLocalBackend()).ok).toBe(true)
+      expect(alive(other.pid)).toBe(true)
+      expect(alive(reused.pid)).toBe(true)
+      await backend.terminateLocalBackend({ timeoutMs: 2_000 }, 'test')
+      await until(async () => !(await health()))
+    }
+  } finally {
+    other.kill('SIGKILL')
+    reused.kill('SIGKILL')
+  }
+})
+
+test('reaps its own orphan, from a new or an old-format PID file', async () => {
+  await backend.startLocalBackend()
+  const record = JSON.parse(readFileSync(pidFile, 'utf8'))
+  expect(record).toMatchObject({ pid: spawns()[0], startedAt: expect.any(String) })
+  await backend.terminateLocalBackend({ timeoutMs: 2_000 }, 'test')
+
+  const orphan = await sleeper()
+  const exited = new Promise((resolve) => orphan.once('exit', resolve))
+  writeFileSync(pidFile, String(orphan.pid))
+  await backend.startLocalBackend()
+  await exited
+  expect(orphan.signalCode).toBe('SIGTERM')
+})
+
+test('the PID file stays until the process has really exited', async () => {
+  await backend.startLocalBackend()
+  const [pid] = spawns()
+  control({ termDelayMs: 600 })
+  const stopped = backend.terminateLocalBackend({ timeoutMs: 3_000 }, 'quit')
+  await Bun.sleep(200)
+  expect(alive(pid)).toBe(true)
+  expect(existsSync(pidFile)).toBe(true)
+  await stopped
+  await until(() => !existsSync(pidFile), 1_000)
 })
