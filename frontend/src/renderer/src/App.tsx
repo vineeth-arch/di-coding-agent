@@ -25,10 +25,9 @@ import { mountWorkspaceRoutes, workspaceRouteScope, type WorkspaceRouteScope } f
 export function App({ router }: { router: RegisteredRouter }) {
   const connection = useConnection()
   const { status } = connection
-  const cloud = useCloudAccount()
-  const workspace = workspaceRouteScope(connection, cloud)
-  const outboxScope = workspace
-    && JSON.stringify([connection.url, connection.user?.id, cloud.activeWorkspaceId, cloud.user?.id])
+  const workspace = workspaceRouteScope(connection, useCloudAccount())
+  // Not the cloud account: it may not load offline, which would hide unsent messages.
+  const outboxScope = workspace && JSON.stringify([connection.url, connection.user?.id])
   useLayoutEffect(() => {
     if (outboxScope) setOutboxScope(outboxScope)
   }, [outboxScope])

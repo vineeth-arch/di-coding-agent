@@ -15,6 +15,7 @@ import { useHistoryWindow } from '@/components/session/useHistoryWindow'
 import { useEasedHeight } from '@/lib/hooks/useEasedHeight'
 import type { HistoryPaging } from '@/lib/hooks/useSessionHistory'
 import { SpokenReply } from '@/components/session/SpokenReply'
+import { ErrorBoundary } from '@/components/status/ErrorScreen'
 import { ActivityBlock } from './ActivityBlock'
 import { AppDeliverableCard } from './AppDeliverableCard'
 import { Bubble } from './Bubble'
@@ -197,7 +198,11 @@ export const Transcript = memo(function Transcript({
   const visibleTurns = turns.slice(historyStart)
   const errorActionEventIndex = errorAction ? trailingErrorEventIndex(chronological, anchored) : undefined
 
-  const renderItem = (item: TimelineItem, options: RenderOptions = {}): ReactNode => {
+  const renderItem = (item: TimelineItem, options: RenderOptions = {}): ReactNode => (
+    <ErrorBoundary key={itemKey(item)} level="card" resetKey={item}>{renderContent(item, options)}</ErrorBoundary>
+  )
+
+  const renderContent = (item: TimelineItem, options: RenderOptions): ReactNode => {
     const showAssistantCopy = options.showAssistantCopy ?? true
     switch (item.kind) {
       case 'message':
