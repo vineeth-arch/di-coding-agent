@@ -6,3 +6,5 @@ B | frontend/src/renderer/src/components/session/ThreadView.tsx | mount: pass Co
 lane-c | frontend/src/renderer/src/components/session/ToolCallContent.tsx | export HumanToolPreview (one keyword) so ToolDisclosure renders the body directly | 2026-12-27
 lane-c | frontend/src/renderer/src/components/session/LiveEvent.tsx | pass verbose (useVerboseTranscript) and findActive to ToolDisclosure | 2026-12-27
 lane-c | frontend/src/renderer/src/components/session/useVerboseTranscript.ts | new local stub of Lane B's useVerboseTranscript(); swap imports in ToolCalls.tsx and LiveEvent.tsx to composerKeys after merge | 2026-12-27
+A | backend/internal/acp/toolcontent.go, toolruntime.go | compaction + background meta parsing (task 1) | 2026-12-27
+A | backend/internal/storage/claude_parity.go (new, type only) | ThreadCheckpoint shared by acp, server, sqlite without import cycle | 2026-12-27

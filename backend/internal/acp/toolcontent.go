@@ -8,6 +8,7 @@ import (
 
 	acpschema "github.com/gluonfield/acp-transport/acp"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
+	"github.com/gluonfield/jaz/protocol"
 )
 
 const (
@@ -62,6 +63,15 @@ func mergeToolCall(dst *sessionevents.ACPToolCall, src sessionevents.ACPToolCall
 		dst.RawOutput = src.RawOutput
 	}
 	mergeACPToolRuntime(&dst.Runtime, src.Runtime)
+	if src.Compaction != nil {
+		if dst.Compaction == nil {
+			dst.Compaction = &protocol.ACPCompaction{}
+		}
+		// The start frame carries no numbers; the final update fills them in.
+		if src.Compaction.Trigger != "" || src.Compaction.PreTokens != 0 {
+			*dst.Compaction = *src.Compaction
+		}
+	}
 	if !src.StartedAt.IsZero() && dst.StartedAt.IsZero() {
 		dst.StartedAt = src.StartedAt
 	}
@@ -75,15 +85,16 @@ func mergeToolCall(dst *sessionevents.ACPToolCall, src sessionevents.ACPToolCall
 // A ToolCall converts to a ToolCallUpdate, so every path shares one merge.
 func toolUpdateSnapshot(update acpschema.ToolCallUpdate) sessionevents.ACPToolCall {
 	src := sessionevents.ACPToolCall{
-		ID:        string(update.ToolCallID),
-		Title:     update.Title,
-		Kind:      derefString(update.Kind),
-		ToolName:  toolUpdateName(update),
-		Content:   normalizeToolContent(update.Content),
-		Locations: normalizeToolLocations(update.Locations),
-		RawInput:  boundedRawInput(update.RawInput),
-		RawOutput: boundedRawOutput(update.RawOutput),
-		Runtime:   acpToolRuntime(update.Meta),
+		ID:         string(update.ToolCallID),
+		Title:      update.Title,
+		Kind:       derefString(update.Kind),
+		ToolName:   toolUpdateName(update),
+		Content:    normalizeToolContent(update.Content),
+		Locations:  normalizeToolLocations(update.Locations),
+		RawInput:   boundedRawInput(update.RawInput),
+		RawOutput:  boundedRawOutput(update.RawOutput),
+		Runtime:    acpToolRuntime(update.Meta),
+		Compaction: acpCompaction(update.Meta),
 	}
 	if update.Status != nil {
 		src.Status = string(*update.Status)
