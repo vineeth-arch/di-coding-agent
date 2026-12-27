@@ -408,8 +408,10 @@ func TestRetriesKeepTheBackupFromBeforeTheFirstAttempt(t *testing.T) {
 	root, _ := oldData(t)
 	addMigrations(t, "CREATE TABLE first_step(x)", "NOT SQL")
 	var original string
+	var last error
 	for i := range 6 {
-		if store, err := New(root); err == nil {
+		store, err := New(root)
+		if last = err; err == nil {
 			store.Close()
 			t.Fatal("bad migration succeeded")
 		}
@@ -419,6 +421,10 @@ func TestRetriesKeepTheBackupFromBeforeTheFirstAttempt(t *testing.T) {
 	}
 	if _, err := os.Stat(original); err != nil {
 		t.Fatalf("original data backup was pruned: %v", err)
+	}
+	// A later attempt starts from partly updated data; the advice must not.
+	if !strings.Contains(last.Error(), "jaz backup restore "+filepath.Base(original)) {
+		t.Fatalf("advice does not name the original data: %v", last)
 	}
 	if ids := dirNames(t, filepath.Join(root, "backups", "db")); len(ids) != 1+keepBackups+1 {
 		t.Fatalf("retries are not bounded: %v", ids)

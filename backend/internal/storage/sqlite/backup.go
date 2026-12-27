@@ -52,6 +52,7 @@ type upgrade struct {
 	root string
 	id   string
 	from int64
+	to   int64
 	stop func()
 }
 
@@ -80,7 +81,7 @@ func prepareUpgrade(root string) (*upgrade, error) {
 	if err != nil {
 		return nil, err
 	}
-	up := &upgrade{root: root, from: from, id: time.Now().UTC().Format(backupIDLayout), stop: stop}
+	up := &upgrade{root: root, from: from, to: to, id: time.Now().UTC().Format(backupIDLayout), stop: stop}
 	if err := writeBackup(root, up.id, from, to); err != nil {
 		stop()
 		return nil, fmt.Errorf("your data was not updated because it could not be backed up first: %w", err)
@@ -135,7 +136,19 @@ func (u *upgrade) failed(err error) error {
 		return err
 	}
 	pruneBackups(u.root, func(m backupManifest) bool { return m.FromVersion == u.from })
-	return fmt.Errorf("%w\nYour data from before this update is saved. Restore it with: jaz backup restore %s", err, u.id)
+	return fmt.Errorf("%w\nYour data from before this update is saved. Restore it with: jaz backup restore %s", err, u.original())
+}
+
+// original is the newest backup of the earliest version this update started from.
+func (u *upgrade) original() string {
+	id, from := u.id, u.from
+	backups, _ := ListBackups(u.root)
+	for _, b := range backups {
+		if b.ToVersion == u.to && b.FromVersion < from {
+			id, from = b.ID, b.FromVersion
+		}
+	}
+	return id
 }
 
 func (u *upgrade) succeeded() {
