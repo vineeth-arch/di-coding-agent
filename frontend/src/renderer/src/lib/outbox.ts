@@ -105,20 +105,65 @@ function matchingQuotes(draft: ChatMessage['blocks'], saved: ChatMessage['blocks
   )
 }
 
-// Outboxes outlive the thread view: a message sent just before the person
-// opens another thread is still there, with its outcome, when they come back.
+// Outboxes outlive the thread view and a reload: a message that may not have
+// arrived keeps its ID, so sending it again cannot make a second copy.
 const boxes = new Map<string, OutboxSend[]>()
 const listeners = new Set<() => void>()
-const NONE: OutboxSend[] = []
+const STORAGE_PREFIX = 'dicoding.outbox:'
+const UNCONFIRMED = 'The app closed before this was confirmed as sent.'
+const FILES_LOST = 'Its files were not uploaded. Retry sends the text only.'
+let scope = ''
 
-function write(sessionId: string, next: OutboxSend[]) {
-  if (next.length) boxes.set(sessionId, next)
-  else boxes.delete(sessionId)
+// The server and account the outbox belongs to. Nothing is stored without one.
+export function setOutboxScope(next: string) {
+  if (next === scope) return
+  scope = next
+  boxes.clear()
+  notify()
+}
+
+function notify() {
   for (const listener of listeners) listener()
 }
 
+const storageKey = (sessionId: string) => STORAGE_PREFIX + JSON.stringify([scope, sessionId])
+
+function restore(sessionId: string): OutboxSend[] {
+  if (!scope) return []
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey(sessionId)) ?? '[]') as OutboxSend[]
+    return saved.map((entry) => entry.state === 'sending' ? { ...entry, state: 'failed', error: UNCONFIRMED } : entry)
+  } catch {
+    return []
+  }
+}
+
+// Accepted messages are the server's to keep.
+function persist(sessionId: string, entries: OutboxSend[]) {
+  if (!scope) return
+  const unsent = entries
+    .filter((entry) => entry.state === 'sending' || entry.state === 'failed')
+    .map((entry) => entry.options.files?.length
+      ? { ...entry, state: 'failed', error: FILES_LOST, options: { ...entry.options, files: undefined } }
+      : entry)
+  try {
+    if (unsent.length) localStorage.setItem(storageKey(sessionId), JSON.stringify(unsent))
+    else localStorage.removeItem(storageKey(sessionId))
+  } catch {
+    // Full or blocked storage: the message still lives until the app closes.
+  }
+}
+
+function write(sessionId: string, next: OutboxSend[]) {
+  boxes.set(sessionId, next)
+  persist(sessionId, next)
+  notify()
+}
+
 export function outbox(sessionId: string): OutboxSend[] {
-  return boxes.get(sessionId) ?? NONE
+  let box = boxes.get(sessionId)
+  if (!box) boxes.set(sessionId, box = restore(sessionId))
+  return box
 }
 
 export function putOutboxMessage(sessionId: string, entry: OutboxSend) {
