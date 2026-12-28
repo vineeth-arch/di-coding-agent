@@ -414,7 +414,6 @@ func (j *jobState) discardTurnResult() {
 	j.Thought = ""
 	j.Plan = nil
 	j.ToolCalls = nil
-	j.Permissions = nil
 	j.ActiveOperation = ""
 	j.assistant = assistantTurn{}
 	j.Result = ""
