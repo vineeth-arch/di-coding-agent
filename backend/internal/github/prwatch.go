@@ -15,12 +15,13 @@ import (
 var (
 	ErrNoPR = errors.New("this thread's branch has no pull request")
 
-	prURL  = regexp.MustCompile(`^https://[^/\s]+/([^/\s]+/[^/\s]+)/pull/[0-9]+$`)
+	prURL  = regexp.MustCompile(`^https://([^/\s]+/[^/\s]+/[^/\s]+)/pull/[0-9]+$`)
 	jobURL = regexp.MustCompile(`/actions/runs/[0-9]+/job/([0-9]+)`)
+	host   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$`)
 )
 
 type PRRef struct {
-	Repo   string
+	Repo   string // owner/name, after its server unless that is github.com
 	Number int
 	URL    string
 	State  string // OPEN, CLOSED, MERGED
@@ -71,17 +72,35 @@ func (s *Service) CurrentPR(ctx context.Context, dir string) (PRRef, error) {
 	if m == nil {
 		return PRRef{}, fmt.Errorf("gh pr view returned an unexpected URL")
 	}
-	if err := errors.Join(checkRepo(m[1]), checkNumber(pr.Number)); err != nil {
+	repo := strings.TrimPrefix(m[1], "github.com/")
+	if _, _, err := splitHost(repo); err != nil {
 		return PRRef{}, err
 	}
-	return PRRef{Repo: m[1], Number: pr.Number, URL: pr.URL, State: pr.State}, nil
+	if err := checkNumber(pr.Number); err != nil {
+		return PRRef{}, err
+	}
+	return PRRef{Repo: repo, Number: pr.Number, URL: pr.URL, State: pr.State}, nil
+}
+
+// splitHost returns the server and owner/name of a PRRef's Repo. gh would
+// otherwise ask its default server.
+func splitHost(repo string) (string, string, error) {
+	server, name := "github.com", repo
+	if strings.Count(repo, "/") == 2 {
+		server, name, _ = strings.Cut(repo, "/")
+	}
+	if !host.MatchString(server) {
+		return "", "", ErrInvalidRepo
+	}
+	return server, name, checkRepo(name)
 }
 
 func (s *Service) PRStatus(ctx context.Context, repo string, number int) (PRStatus, error) {
-	if err := errors.Join(checkRepo(repo), checkNumber(number)); err != nil {
+	server, name, err := splitHost(repo)
+	if err := errors.Join(err, checkNumber(number)); err != nil {
 		return PRStatus{}, err
 	}
-	out, err := gh(ctx, "pr", "view", strconv.Itoa(number), "--repo", repo, "--json", "state,mergeable,headRefOid,statusCheckRollup")
+	out, err := gh(ctx, "pr", "view", strconv.Itoa(number), "--repo", server+"/"+name, "--json", "state,mergeable,headRefOid,statusCheckRollup")
 	if err != nil {
 		return PRStatus{}, err
 	}
@@ -119,7 +138,8 @@ func (s *Service) PRStatus(ctx context.Context, repo string, number int) (PRStat
 // PRFeedback lists the conversation comments, line comments, and the reviews
 // that ask for changes or say something.
 func (s *Service) PRFeedback(ctx context.Context, repo string, number int) ([]PRFeedback, error) {
-	if err := errors.Join(checkRepo(repo), checkNumber(number)); err != nil {
+	server, name, err := splitHost(repo)
+	if err := errors.Join(err, checkNumber(number)); err != nil {
 		return nil, err
 	}
 	var all []PRFeedback
@@ -128,7 +148,7 @@ func (s *Service) PRFeedback(ctx context.Context, repo string, number int) ([]PR
 		{"line", "pulls/%d/comments"},
 		{"review", "pulls/%d/reviews"},
 	} {
-		out, err := gh(ctx, "api", "--paginate", "repos/"+repo+"/"+fmt.Sprintf(source.path, number)+"?per_page=100")
+		out, err := gh(ctx, "api", "--hostname", server, "--paginate", "repos/"+name+"/"+fmt.Sprintf(source.path, number)+"?per_page=100")
 		if err != nil {
 			return nil, err
 		}
@@ -165,9 +185,10 @@ func (s *Service) PRFeedback(ctx context.Context, repo string, number int) ([]PR
 
 // FailedLog returns the log of an Actions job's failed steps.
 func (s *Service) FailedLog(ctx context.Context, repo string, jobID int64) (string, error) {
-	if err := checkRepo(repo); err != nil {
+	server, name, err := splitHost(repo)
+	if err != nil {
 		return "", err
 	}
-	out, err := gh(ctx, "run", "view", "--repo", repo, "--job", strconv.FormatInt(jobID, 10), "--log-failed")
+	out, err := gh(ctx, "run", "view", "--repo", server+"/"+name, "--job", strconv.FormatInt(jobID, 10), "--log-failed")
 	return scrub(string(out)), err
 }

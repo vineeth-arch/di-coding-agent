@@ -56,8 +56,36 @@ func TestPullRequestWatchQueries(t *testing.T) {
 	if err != nil || !strings.Contains(log, "boom") || strings.Contains(log, "ghp_abc") {
 		t.Fatalf("log = %q, %v", log, err)
 	}
-	if got := readLog(t, cfg); !strings.Contains(got, "run view --repo o/r --job 77 --log-failed") {
+	if got := readLog(t, cfg); !strings.Contains(got, "run view --repo github.com/o/r --job 77 --log-failed") {
 		t.Fatalf("args = %s", got)
+	}
+}
+
+// gh asks its default server unless it is told which one.
+func TestPullRequestWatchAsksTheServerOfThePullRequest(t *testing.T) {
+	cfg := hermetic(t, strings.ReplaceAll(fakeWatchGH, "https://github.com/", "https://git.corp.example/"))
+	s, ctx := NewService(), context.Background()
+	ref, err := s.CurrentPR(ctx, t.TempDir())
+	if err != nil || ref.Repo != "git.corp.example/o/r" {
+		t.Fatalf("ref = %+v, %v", ref, err)
+	}
+	if _, err := s.PRStatus(ctx, ref.Repo, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PRFeedback(ctx, ref.Repo, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FailedLog(ctx, ref.Repo, 77); err != nil {
+		t.Fatal(err)
+	}
+	log := readLog(t, cfg)
+	if strings.Count(log, "--repo git.corp.example/o/r") != 2 || strings.Count(log, "--hostname git.corp.example") != 3 || strings.Contains(log, "github.com") {
+		t.Fatalf("args = %s", log)
+	}
+	for _, repo := range []string{"-x/o/r", "a b/o/r", "h/o/r/x"} {
+		if _, err := s.PRStatus(ctx, repo, 3); !errors.Is(err, ErrInvalidRepo) {
+			t.Fatalf("%q was accepted: %v", repo, err)
+		}
 	}
 }
 
