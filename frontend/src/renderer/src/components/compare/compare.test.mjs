@@ -27,8 +27,10 @@ function backend({ refuse = '', lose = '' } = {}) {
     state.requests.push({ method: init?.method ?? 'GET', path: pathname, body })
     if (pathname === '/v1/di/compare') return Response.json(state.records[body.id] ??= body)
     if (pathname.includes('/choices/')) {
-      state.choices[Number(pathname.split('/').at(-1))] = body
-      return Response.json({})
+      const [, , , , id, , index] = pathname.split('/')
+      state.choices[Number(index)] = body
+      Object.assign(state.records[id].choices[Number(index)], body)
+      return Response.json(state.records[id])
     }
     if (pathname === '/v1/threads') {
       if (body.agent === refuse) return Response.json({ error: 'Paid API use is off' }, { status: 403 })
@@ -77,6 +79,23 @@ test('retrying after a lost reply makes no second thread', async () => {
   await startChoice(id, 1)
   expect(server.threads.size).toBe(3)
   expect(server.choices[1].thread_id).toStartWith('codex-')
+})
+
+test('a prompt is stored only while a model still needs it, and only for the latest comparisons', async () => {
+  const stored = () => JSON.stringify([...values])
+  const server = backend({ lose: 'codex' })
+  const { id, settled } = await start('stored', 'a stored prompt')
+  await settled
+  expect(stored()).toContain('a stored prompt')
+  await startChoice(id, 1)
+  expect(server.choices[1].thread_id).toStartWith('codex-')
+  expect(stored()).not.toContain('a stored prompt')
+
+  backend({ refuse: 'codex' })
+  for (let i = 0; i < 8; i++) await (await start('many', `refused prompt ${i}`)).settled
+  expect(stored().match(/refused prompt/g).length).toBeLessThan(8 * 2)
+  expect(stored()).not.toContain('refused prompt 0')
+  expect(stored()).toContain('refused prompt 7')
 })
 
 test('sending again after nothing started keeps the comparison', async () => {

@@ -6,7 +6,7 @@ import { newThreadRequestID } from '@/lib/api/canonicalThreads'
 import type { CreateSessionInput } from '@/lib/api/sessions'
 import type { SendMessageOptions } from '@/lib/sendMessage'
 import { submitNewSession } from '@/routes/-newSessionSubmission'
-import { createComparison, setComparisonChoice, type CompareChoice } from './api'
+import { createComparison, setComparisonChoice, type CompareChoice, type Comparison } from './api'
 
 export interface Submission {
   inputs: CreateSessionInput[]
@@ -16,10 +16,33 @@ export interface Submission {
   files: number
 }
 
-const PENDING = 'jaz.compare.pending:'
+const PENDING = 'jaz.compare.pending'
+const MAX_PENDING = 5
 const LAST = 'jaz.compare.last:'
 const held = new Map<string, Submission>()
 const inFlight = new Set<string>()
+
+// Prompts that a model has yet to get, newest first, so Retry works after a reload.
+function pending(): [string, Submission][] {
+  try {
+    return JSON.parse(localStorage.getItem(PENDING) ?? '[]') as [string, Submission][]
+  } catch {
+    return []
+  }
+}
+
+/** Stores the comparisons still worth retrying and drops what the others left. */
+function setPending(next: [string, Submission][]): void {
+  const kept = next.slice(0, MAX_PENDING)
+  for (const [id, { inputs }] of pending()) {
+    if (!kept.some(([other]) => other === id)) inputs.forEach((_, index) => (storedOpeningAttempt(`compare:${id}:${index}`).current = undefined))
+  }
+  try {
+    localStorage.setItem(PENDING, JSON.stringify(kept))
+  } catch {
+    // Without storage, retry lasts until the app closes.
+  }
+}
 
 export const isStarting = (id: string, index: number) => inFlight.has(`${id}:${index}`)
 
@@ -27,12 +50,8 @@ export const isStarting = (id: string, index: number) => inFlight.has(`${id}:${i
 export function heldSubmission(id: string): Submission | undefined {
   const inMemory = held.get(id)
   if (inMemory) return inMemory
-  try {
-    const stored = JSON.parse(localStorage.getItem(PENDING + id) ?? 'null') as Submission | null
-    return stored && !stored.files ? stored : undefined
-  } catch {
-    return undefined
-  }
+  const stored = pending().find(([other]) => other === id)?.[1]
+  return stored && !stored.files ? stored : undefined
 }
 
 export async function startChoice(id: string, index: number): Promise<void> {
@@ -55,8 +74,12 @@ export async function startChoice(id: string, index: number): Promise<void> {
         set current(next) { if (next) attempt.current = next },
       },
     )
-    await setComparisonChoice(id, index, { thread_id: threadId })
+    const saved: Comparison = await setComparisonChoice(id, index, { thread_id: threadId })
     attempt.current = undefined
+    if (saved.choices.every((choice) => choice.thread_id)) {
+      held.delete(id)
+      setPending(pending().filter(([other]) => other !== id))
+    }
   } catch (error) {
     await setComparisonChoice(id, index, { error: (error as Error).message }).catch(() => {})
     throw error
@@ -91,7 +114,7 @@ export async function startComparison({ draftKey, directory, choices, submission
   held.set(id, submission)
   if (!hasSecret(submission.text)) {
     try {
-      localStorage.setItem(PENDING + id, JSON.stringify({ ...submission, options: { ...submission.options, files: undefined } }))
+      setPending([[id, { ...submission, options: { ...submission.options, files: undefined } }], ...pending().filter(([other]) => other !== id)])
       localStorage.setItem(LAST + draftKey, JSON.stringify({ id, fingerprint }))
     } catch {
       // Without storage, retry lasts until the app closes.
