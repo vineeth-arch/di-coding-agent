@@ -29,7 +29,7 @@ func (m *Manager) SetLaunchPolicy(p LaunchPolicy) {
 
 // checkSpend runs in openConn, the single point every agent launch goes
 // through. With no policy wired (tests, embedded use) it allows everything.
-func (m *Manager) checkSpend(name string, cfg AgentConfig, env map[string]string, cwd string) error {
+func (m *Manager) checkSpend(name string, cfg AgentConfig, env map[string]string, cwd string, auth *cloudLaunchAuth) error {
 	m.mu.RLock()
 	p := m.launchPolicy
 	m.mu.RUnlock()
@@ -37,6 +37,13 @@ func (m *Manager) checkSpend(name string, cfg AgentConfig, env map[string]string
 		return nil
 	}
 	id := m.launchIdentity(name, cfg, env)
+	if auth != nil {
+		// The launch replaces the machine's own login with the cloud profile's.
+		id.AuthKind = AuthKindOAuth
+		if auth.initial.APIKey != "" {
+			id.AuthKind = AuthKindAPIKey
+		}
+	}
 	why := ""
 	if id.Agent == AgentClaude {
 		if why = claudeSettingsBilling(env, cwd); why != "" {

@@ -3,9 +3,12 @@ package acp
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/gluonfield/jaz/backend/internal/acpcredentials"
 )
 
 type denyLaunch struct{ seen LaunchIdentity }
@@ -26,6 +29,32 @@ func TestLaunchPolicyStopsAnAgentBeforeItsProcessStarts(t *testing.T) {
 	}
 	if policy.seen.Agent != AgentClaude || policy.seen.AuthKind != AuthKindAPIKey {
 		t.Fatalf("identity = %+v", policy.seen)
+	}
+}
+
+// A cloud profile replaces the machine's own login, so it alone says who pays.
+func TestLaunchPolicyReadsTheCloudProfile(t *testing.T) {
+	key := acpcredentials.Profile{ID: "acp:claude", Agent: AgentClaude, Kind: acpcredentials.APIKey, APIKey: "test-key"}
+	oauth := acpcredentials.Profile{ID: "acp:claude", Agent: AgentClaude, Kind: acpcredentials.OAuthBundle, OAuth: &acpcredentials.OAuthTokens{AccessToken: "t"}}
+	for _, tc := range []struct {
+		profile acpcredentials.Profile
+		env     map[string]string
+		apiKey  bool
+	}{
+		{profile: key, apiKey: true},
+		{profile: oauth, env: map[string]string{"JAZ_ACP_CLAUDE_API_KEY": "test-key"}},
+	} {
+		policy := &denyLaunch{}
+		m := NewManager(nil, Config{Root: t.TempDir()}, nil)
+		m.SetLaunchPolicy(policy)
+		env := map[string]string{"HOME": t.TempDir()}
+		maps.Copy(env, tc.env)
+		if _, _, err := m.openConn(context.Background(), AgentClaude, AgentConfig{Command: "/does/not/exist"}, env, "", "", &cloudLaunchAuth{initial: tc.profile}); err == nil {
+			t.Fatal("the launch was not refused")
+		}
+		if got := policy.seen.AuthKind == AuthKindAPIKey; got != tc.apiKey {
+			t.Fatalf("%s: identity = %+v", tc.profile.Kind, policy.seen)
+		}
 	}
 }
 
