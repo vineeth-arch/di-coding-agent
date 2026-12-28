@@ -18,7 +18,8 @@ const (
 	maxResetWait = 8 * 24 * time.Hour
 )
 
-// LimitWait is a thread that continues by itself once a usage limit resets.
+// LimitWait is a thread that continues by itself once a usage limit resets, or
+// shortly after its provider could not be reached.
 type LimitWait struct {
 	SessionID     string    `json:"session_id"`
 	TurnID        string    `json:"turn_id"`
@@ -28,6 +29,8 @@ type LimitWait struct {
 	ModelProvider string    `json:"model_provider,omitempty"`
 	ResumeAt      time.Time `json:"resume_at"`
 	Reschedules   int       `json:"reschedules,omitempty"`
+	// Retry numbers a network retry; zero is a wait for a limit reset.
+	Retry int `json:"retry,omitempty"`
 }
 
 // SetClock replaces the wall clock, for tests.

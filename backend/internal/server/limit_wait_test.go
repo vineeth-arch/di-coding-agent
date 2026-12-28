@@ -331,7 +331,6 @@ func TestNoWaitWithoutALimitOrAResetTime(t *testing.T) {
 		error, notice string
 		change        func(*waitFixture)
 	}{
-		"network error":  {"dial tcp: connection refused", "", func(*waitFixture) {}},
 		"login error":    {"401 unauthorized", "", func(*waitFixture) {}},
 		"unknown error":  {"something broke", "", func(*waitFixture) {}},
 		"rate limit":     {"429 too many requests", "", func(*waitFixture) {}},
