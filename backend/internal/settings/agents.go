@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
+	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
@@ -255,7 +256,8 @@ func NormalizeAgentDefaults(input AgentDefaults, catalog acp.AgentCatalog, valid
 			model = cfg.Model
 		}
 		if validator != nil {
-			if err := validator.ValidateReasoningEffort(name, modelProvider, model, effort); err != nil {
+			// An unreachable catalog must not block saving; every launch checks the effort again.
+			if err := validator.ValidateReasoningEffort(name, modelProvider, model, effort); err != nil && !errors.Is(err, modelcatalog.ErrCatalogUnavailable) {
 				return AgentDefaults{}, err
 			}
 		}

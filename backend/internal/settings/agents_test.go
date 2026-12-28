@@ -151,6 +151,26 @@ func TestNormalizeAgentDefaultsRejectsModelSpecificUnsupportedReasoning(t *testi
 	}
 }
 
+func TestNormalizeAgentDefaultsKeepsEffortWhenCatalogIsUnreachable(t *testing.T) {
+	input := testAgentDefaultsSeed()
+	opencode := input.ACP[acp.AgentOpenCode]
+	opencode.ModelProvider = provider.ProviderOpenRouter
+	opencode.Model = provider.DefaultOpenRouterModel
+	opencode.ReasoningEffort = "high"
+	input.ACP[acp.AgentOpenCode] = opencode
+	service := modelcatalog.NewService(provider.StaticSource(map[string]provider.ModelProviderConfig{
+		provider.ProviderOpenRouter: {BaseURL: "http://127.0.0.1:1/api/v1"},
+	}))
+
+	normalized, err := NormalizeAgentDefaults(input, acp.BuiltinAgents(), acp.ModelCapabilities{Catalog: service})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := normalized.ACP[acp.AgentOpenCode].ReasoningEffort; got != "high" {
+		t.Fatalf("opencode effort = %q, want high", got)
+	}
+}
+
 func warmSettingsModelCatalog(t *testing.T, body string) *modelcatalog.Service {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
