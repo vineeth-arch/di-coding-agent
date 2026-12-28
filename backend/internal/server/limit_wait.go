@@ -216,7 +216,8 @@ func (s *Server) checkLimitWait(ctx context.Context, waiter limitWaiter, wait fa
 		}
 		return
 	}
-	if waits.Now().Before(wait.ResumeAt.Add(limitWaitMargin)) {
+	// Reading the quota asks the provider, so not while the thread is busy.
+	if waits.Now().Before(wait.ResumeAt.Add(limitWaitMargin)) || !s.takesTurnNow(session) {
 		return
 	}
 	reached, reset := waits.QuotaReset(ctx, wait.Agent, wait.ModelProvider)
@@ -235,6 +236,10 @@ func (s *Server) checkLimitWait(ctx context.Context, waiter limitWaiter, wait fa
 	}
 }
 
+func (s *Server) takesTurnNow(session storage.Session) bool {
+	return takesQueuedTurns(session.Status) && !s.sessionRuntimeRunning(session) && s.Store.CheckTaskAdmission(session.ID) == nil
+}
+
 // continueWait removes the wait and only then queues the turn, so a
 // crash between the two loses the continuation and never runs it twice.
 func (s *Server) continueWait(waiter limitWaiter, wait failover.LimitWait) {
@@ -250,8 +255,7 @@ func (s *Server) continueWait(waiter limitWaiter, wait failover.LimitWait) {
 			defer release()
 		}
 		session, err := s.Store.LoadSession(wait.SessionID)
-		if err != nil || waitIsStale(waiter, session, wait) || !takesQueuedTurns(session.Status) ||
-			s.sessionRuntimeRunning(session) || s.Store.CheckTaskAdmission(session.ID) != nil ||
+		if err != nil || waitIsStale(waiter, session, wait) || !s.takesTurnNow(session) ||
 			!waiter.LimitWaits().TakeWait(wait) {
 			return false
 		}

@@ -40,6 +40,12 @@ func TestWaitEndpointsShowAndCancelAThreadsWait(t *testing.T) {
 	if got := call("GET"); got != `{"resume_at":"2026-12-28T14:30:00Z"}` {
 		t.Fatalf("wait = %s", got)
 	}
+	if err := service.SaveWait(failover.LimitWait{SessionID: "t", ResumeAt: at, Retry: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("GET"); got != `{"resume_at":"2026-12-28T14:30:00Z","reason":"network"}` {
+		t.Fatalf("network wait = %s", got)
+	}
 	call("DELETE")
 	if _, ok := service.Wait("t"); ok {
 		t.Fatal("cancel kept the wait")
