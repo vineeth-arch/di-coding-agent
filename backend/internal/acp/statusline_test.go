@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -99,14 +100,14 @@ func TestStatusLineRunnerKeepsNewerResultWhenOlderRunFinishesLast(t *testing.T) 
 	// The first run is slow and prints "old"; the second is fast and prints "new".
 	flag := filepath.Join(t.TempDir(), "second")
 	writeSettings(t, user, "settings.json", "if [ -e "+flag+" ]; then echo new; else sleep 1; echo old; fi")
-	clock := time.Unix(1000, 0)
-	runner := &StatusLineRunner{now: func() time.Time { return clock }}
+	var clock atomic.Int64
+	runner := &StatusLineRunner{now: func() time.Time { return time.Unix(clock.Load(), 0) }}
 	in := NewStatusLineInput("s", project, "", "m", "M")
 	done := make(chan string)
 	go func() { out, _ := runner.Run(context.Background(), in); done <- out }()
 	time.Sleep(200 * time.Millisecond)
 	writeFile(t, flag, "")
-	clock = clock.Add(time.Second)
+	clock.Add(1)
 	if out, _ := runner.Run(context.Background(), in); out != "new" {
 		t.Fatalf("second = %q", out)
 	}
