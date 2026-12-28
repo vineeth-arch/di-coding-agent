@@ -77,7 +77,7 @@ export function ConnectedMachinesSettings() {
           status={bridge.data}
           isPending={bridge.isPending}
           error={bridge.error}
-          key={scope.account}
+          key={`this-${scope.account}`}
           scope={scope}
         />
       ) : null}
@@ -96,7 +96,7 @@ export function ConnectedMachinesSettings() {
       ) : null}
 
       <AddMachineDisclosure
-        key={scope.account}
+        key={`add-${scope.account}`}
         cloudUrl={cloudUrl}
         label={hasThisMachine ? 'Add another machine' : 'Add a machine'}
         defaultOpen={!hasThisMachine && machines.data?.length === 0}
