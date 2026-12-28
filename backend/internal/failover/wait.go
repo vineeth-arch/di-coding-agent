@@ -152,7 +152,7 @@ func UsableReset(at, now time.Time) bool {
 var (
 	resetEpoch = regexp.MustCompile(`limit reached\|(\d{10})\b`)
 	resetStamp = regexp.MustCompile(`(?i)(?:resets?(?: at)?|try again (?:at|after))\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))`)
-	resetAfter = regexp.MustCompile(`(?i)(?:try again in|resets? in|retry after)\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|h|m|s)\b(?:,?\s*and\s+|,?\s*))*\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|h|m|s)\b)`)
+	resetAfter = regexp.MustCompile(`(?i)(?:try again in|resets? in|retry after)\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|h|m|s)(?:,?\s*and\s+|,?\s*))*\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|d|h|m|s)\b)`)
 	resetPart  = regexp.MustCompile(`(?i)(\d+)\s*([dhms])`)
 	resetClock = regexp.MustCompile(`(?i:resets?(?: at)?)\s+(?:((?i:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))[a-z]*\.? (\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*((?i:am|pm))\s*\(([A-Za-z]+(?:/[A-Za-z0-9_+\-]+)*)\)`)
 )

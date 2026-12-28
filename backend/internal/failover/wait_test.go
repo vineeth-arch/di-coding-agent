@@ -9,6 +9,14 @@ import (
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 )
 
+const antigravityLimit = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h14m18s."
+
+func TestAntigravityLimitIsAnExhaustedQuota(t *testing.T) {
+	if got := ClassifyFailure(antigravityLimit, 0, "").Category; got != FailureQuotaExhausted {
+		t.Fatalf("category = %s", got)
+	}
+}
+
 func TestResetInMessageReadsOnlyUnambiguousTimes(t *testing.T) {
 	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
 	berlin, err := time.LoadLocation("Europe/Berlin")
@@ -22,6 +30,8 @@ func TestResetInMessageReadsOnlyUnambiguousTimes(t *testing.T) {
 		"Claude AI usage limit reached|1798473600":                    time.Unix(1798473600, 0),
 		"usage limit reached, try again in 2 days 3 hours 5 minutes.": now.Add(51*time.Hour + 5*time.Minute),
 		"usage_limit_reached: resets in 3h 20m":                       now.Add(3*time.Hour + 20*time.Minute),
+		// As Antigravity wrote it.
+		antigravityLimit: now.Add(3*time.Hour + 14*time.Minute + 18*time.Second),
 		"usage limit reached, try again at 2026-12-28T18:00:00+05:30": time.Date(2026, 12, 28, 12, 30, 0, 0, time.UTC),
 		"You've hit your limit · resets 3pm":                          {},
 		"usage limit reached, try again at 3:05 PM":                   {},
