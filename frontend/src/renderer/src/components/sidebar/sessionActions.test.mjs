@@ -58,6 +58,7 @@ const { SessionTitlebar } = await loadComponent('../session/SessionTitlebar.tsx'
   '@/components/session/EnvironmentPopover': {},
   '@/components/session/TokenStats': { TokenStats: nothing },
   '@/components/session/CloudThreadControls': { CloudThreadControls: nothing },
+  '@/components/compare/ComparisonLink': { ComparisonLink: nothing },
   '@/components/share/ThreadShareButton': {},
   '@/components/session/ThreadModelPicker': { ThreadModelPicker: nothing },
   '@/components/sidebar/sessionMarks': sessionMarks,
