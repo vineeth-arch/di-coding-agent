@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"fmt"
 	"strings"
 
 	modelprovider "github.com/gluonfield/jaz/backend/internal/provider"
@@ -28,14 +29,25 @@ func (m *Manager) SetLaunchPolicy(p LaunchPolicy) {
 
 // checkSpend runs in openConn, the single point every agent launch goes
 // through. With no policy wired (tests, embedded use) it allows everything.
-func (m *Manager) checkSpend(name string, cfg AgentConfig, env map[string]string) error {
+func (m *Manager) checkSpend(name string, cfg AgentConfig, env map[string]string, cwd string) error {
 	m.mu.RLock()
 	p := m.launchPolicy
 	m.mu.RUnlock()
 	if p == nil {
 		return nil
 	}
-	return p.AllowLaunch(m.launchIdentity(name, cfg, env))
+	id := m.launchIdentity(name, cfg, env)
+	why := ""
+	if id.Agent == AgentClaude {
+		if why = claudeSettingsBilling(env, cwd); why != "" {
+			id.AuthKind = AuthKindAPIKey
+		}
+	}
+	err := p.AllowLaunch(id)
+	if err != nil && why != "" {
+		return fmt.Errorf("%w (%s)", err, why)
+	}
+	return err
 }
 
 func (m *Manager) launchIdentity(name string, cfg AgentConfig, env map[string]string) LaunchIdentity {
