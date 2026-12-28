@@ -14,10 +14,12 @@ Before installing: v0.1.24 still stops the app after 5 seconds during an update.
 - A turn that crashes the backend on every start stops after three tries.
 - Updates wait for the backend to close. The databases are backed up and checked before an upgrade, and a failed update brings back the old app with its matching data. `jaz backup list` and `jaz backup restore <id>` do the same by hand.
 - A chat stopped by a usage limit continues once after the limit resets.
+- A chat stopped by a network failure tries again after 5 seconds, 30 seconds and 2 minutes on the same provider, then says it is offline.
+- A question an agent asks just as its turn ends no longer disappears.
 
 ### Never spends without permission
 
-- **Behaviour change:** API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Settings > Model Providers.
+- **Behaviour change:** API-key logins, paid providers, OpenAI live voice and Mistral speech stay blocked until Paid API billing is on in Settings > Model Providers. This includes a key or helper in Claude Code's own settings and an API key in a cloud workspace profile.
 - Automatic switching never falls back to a paid provider, never switches because of a network failure, and never overrides a newer message.
 
 ### New
