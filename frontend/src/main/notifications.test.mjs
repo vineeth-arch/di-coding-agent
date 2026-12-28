@@ -63,7 +63,7 @@ if (process.env.JAZ_NOTIFICATION_TEST_CHILD === '1') {
     onAlert(alert('question', 'needs_you'))
     await settle()
     expect(notifications.map((item) => item.options)).toEqual([
-      { title: 'Fix the build', subtitle: 'Jaz', body: 'Fixed.', groupId: 'thread', silent: false, sound: 'Blow' },
+      { title: 'Fix the build', subtitle: 'Design Insaeit Agent', body: 'Fixed.', groupId: 'thread', silent: false, sound: 'Blow' },
     ])
     router.configure({ mode: 'center', ...target })
     onAlert(alert('reply', 'reply'))

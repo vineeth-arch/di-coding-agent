@@ -45,7 +45,7 @@ func Plugin() integrations.Plugin {
 		},
 		Auth: []integrations.AuthOption{{
 			Kind:        integrations.AuthKindOAuth,
-			Description: "Jaz-managed Google OAuth for Gmail tools.",
+			Description: "Built-in Google OAuth for Gmail tools.",
 			Scopes:      OAuthScopes,
 		}, {
 			Kind:        integrations.AuthKindRemoteMCP,
@@ -78,9 +78,9 @@ func Plugin() integrations.Plugin {
 		},
 		ConnectionNotes: []string{
 			"Connect each Gmail account separately.",
-			"Jaz-owned Gmail tools use Google APIs directly and require a Gmail-enabled Google OAuth client.",
-			"Custom builds can supply another Gmail-enabled OAuth client through Jaz configuration.",
-			"The official Gmail MCP endpoint is useful as a compatibility target, but is not the consumer-clean Jaz default.",
+			"Built-in Gmail tools use Google APIs directly and require a Gmail-enabled Google OAuth client.",
+			"Custom builds can supply another Gmail-enabled OAuth client through the app configuration.",
+			"The official Gmail MCP endpoint is useful as a compatibility target, but is not the consumer-clean default.",
 		},
 		Implementation: integrations.Implementation{
 			Status: "available",

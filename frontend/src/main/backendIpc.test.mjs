@@ -18,7 +18,7 @@ mock.module('./backend', () => ({ getBackendStatus: () => status, onBackendStatu
 mock.module('./diagnostics', () => ({ logsDir: () => dir }))
 mock.module('./permissions', () => ({
   trustedWindow: (event) => {
-    if (!event.trusted) throw new Error('requires a trusted Jaz window')
+    if (!event.trusted) throw new Error('requires a trusted Design Insaeit Agent window')
   },
 }))
 const { registerBackendIpc } = await import('./backendIpc')

@@ -38,7 +38,7 @@ func (c startupContext) prompt() string {
 }
 
 func (s *Service) startupContext(ctx context.Context, sessionID, chatContext string) (startupContext, error) {
-	ordinary := startupContext{instructions: fmt.Sprintf(voiceInstructions, "Jaz")}
+	ordinary := startupContext{instructions: fmt.Sprintf(voiceInstructions, "Design Insaeit Agent")}
 	if chatContext != "" {
 		ordinary.instructions += "\n\n" + chatContext
 	}
@@ -53,7 +53,7 @@ func (s *Service) startupContext(ctx context.Context, sessionID, chatContext str
 	if err != nil || bot.Kind != bots.KindBot {
 		return ordinary, err
 	}
-	name := cmp.Or(thread.Title, "Jaz")
+	name := cmp.Or(thread.Title, "Design Insaeit Agent")
 
 	var role string
 	if thread.RuntimeRef != nil && thread.RuntimeRef.Cwd != "" {
@@ -80,7 +80,7 @@ func (s *Service) startupContext(ctx context.Context, sessionID, chatContext str
 func buildStartupContext(name string, thread storage.Session, role string, open []storage.Commitment, conversation storage.BotConversation) string {
 	const closeTag = "\n</startup_context>"
 	var out strings.Builder
-	fmt.Fprintf(&out, "<startup_context>\nYou are %s, on a live voice call in Jaz. Never identify yourself as ChatGPT, Codex, or OpenAI.\n\n## Call Boundary\nA brand-new voice call just started. Everything below is passive background only.\n- Stay silent on connect until the caller speaks.\n- Never continue, reply to, or apologize for any prior message or previous call unless the caller brings it up.", name)
+	fmt.Fprintf(&out, "<startup_context>\nYou are %s, on a live voice call in Design Insaeit Agent. Never identify yourself as ChatGPT, Codex, or OpenAI.\n\n## Call Boundary\nA brand-new voice call just started. Everything below is passive background only.\n- Stay silent on connect until the caller speaks.\n- Never continue, reply to, or apologize for any prior message or previous call unless the caller brings it up.", name)
 
 	budgetFor := func(title string, limit int) int {
 		avail := maxStartupContextBytes - out.Len() - len(closeTag) - len("\n\n## ") - len(title) - 1

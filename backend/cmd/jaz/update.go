@@ -250,5 +250,5 @@ func replaceExecutable(path string, binary []byte, mode os.FileMode) error {
 }
 
 func updateUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: jaz update [--latest|--version vX.Y.Z]\n\nDownload a Jaz backend release from GitHub, verify its sha256, and replace the current server binary.")
+	fmt.Fprintln(w, "usage: jaz update [--latest|--version vX.Y.Z]\n\nDownload a Design Insaeit Agent backend release from GitHub, verify its sha256, and replace the current server binary.")
 }

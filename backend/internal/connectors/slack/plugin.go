@@ -23,7 +23,7 @@ func Plugin() integrations.Plugin {
 		},
 		Auth: []integrations.AuthOption{{
 			Kind:        integrations.AuthKindOAuth,
-			Description: "Jaz-managed Slack OAuth (public client + PKCE) for the official Slack MCP server.",
+			Description: "Built-in Slack OAuth (public client + PKCE) for the official Slack MCP server.",
 			Scopes:      UserScopes,
 		}},
 		Capabilities: []integrations.Capability{

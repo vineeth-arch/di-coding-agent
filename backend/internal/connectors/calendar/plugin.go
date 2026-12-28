@@ -34,7 +34,7 @@ func Plugin() integrations.Plugin {
 		},
 		Auth: []integrations.AuthOption{{
 			Kind:        integrations.AuthKindOAuth,
-			Description: "Jaz-managed Google OAuth for Calendar tools.",
+			Description: "Built-in Google OAuth for Calendar tools.",
 			Scopes:      OAuthScopes,
 		}},
 		Capabilities: []integrations.Capability{

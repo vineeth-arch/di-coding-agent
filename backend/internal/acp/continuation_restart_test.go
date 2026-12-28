@@ -20,7 +20,7 @@ import (
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 )
 
-const continuationUnconfirmed = "Jaz restarted before the agent confirmed the continuation. Earlier task progress is saved."
+const continuationUnconfirmed = "Design Insaeit Agent restarted before the agent confirmed the continuation. Earlier task progress is saved."
 
 func TestRepeatedRestartPreservesOriginAndNeverReplaysUnconfirmedContinuation(t *testing.T) {
 	for _, agent := range []string{acp.AgentCodex, acp.AgentClaude} {

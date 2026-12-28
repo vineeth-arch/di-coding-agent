@@ -123,7 +123,7 @@ export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}
     connectionPreference()?.mode === 'remote' || cloudOnly
       ? 'Connecting to Cloud…'
       : connectionPreference()?.mode === 'local' && canStartLocal
-        ? `Starting Design Insaeit Agentic OS on ${deviceLabel}…`
+        ? `Starting Design Insaeit Agent on ${deviceLabel}…`
         : 'Connecting to backend…'
 
   const reconnectHint = canStartLocal
@@ -140,10 +140,10 @@ export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}
     : visibleError
       ? cloudOnly
         ? 'Sign in to Cloud'
-        : 'Reconnect to Design Insaeit Agentic OS'
+        : 'Reconnect to Design Insaeit Agent'
       : cloudOnly
         ? 'Welcome to Cloud'
-        : 'Welcome to Design Insaeit Agentic OS'
+        : 'Welcome to Design Insaeit Agent'
 
   const discoveredSso: SsoTarget | null =
     !manual && currentAuth === 'oidc' && currentUrl && status === 'disconnected'
@@ -207,7 +207,7 @@ export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}
                 ) : manual ? (
                   <>
                     Currently on <span className="text-ink">{current.title}</span>.{' '}
-                    {canStartLocal ? 'Run Design Insaeit Agentic OS locally or switch to a cloud workspace.' : 'Switch to another cloud server.'}
+                    {canStartLocal ? 'Run Design Insaeit Agent locally or switch to a cloud workspace.' : 'Switch to another cloud server.'}
                   </>
                 ) : visibleError ? (
                   <>
@@ -248,7 +248,7 @@ export function LaunchScreen({ manual = false, onClose }: LaunchScreenProps = {}
                       />
                       {awaitingBrowserSso ? (
                         <p className="px-0.5 text-center text-[11.5px] text-ink-3">
-                          Complete sign-in in your browser — Jaz will connect automatically.
+                          Complete sign-in in your browser — Design Insaeit Agent will connect automatically.
                         </p>
                       ) : null}
                       <div className="flex items-center justify-between px-0.5 pt-0.5">

@@ -370,7 +370,7 @@ function agentName(agent: string): string {
     case 'antigravity':
       return 'Antigravity'
     case 'jaz':
-      return 'Design Insaeit Agentic OS'
+      return 'Design Insaeit Agent'
     default:
       return agent === 'unknown' ? 'Unknown agent' : agent
   }

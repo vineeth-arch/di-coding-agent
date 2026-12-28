@@ -14,7 +14,7 @@ export async function preparePreviewProxySource(
   proxy: PreviewProxyResponse,
   fetcher: PreviewFetch = fetch,
 ): Promise<string> {
-  if (!proxy.url) throw new Error('The Jaz backend did not return a preview URL.')
+  if (!proxy.url) throw new Error('The Design Insaeit Agent backend did not return a preview URL.')
   let source: URL
   try {
     source = new URL(proxy.url)

@@ -28,7 +28,7 @@ export function installClaudeVoice(): void {
         cachedAccount = undefined
       }
       throw new Error(response.status === 401 || response.status === 403
-        ? 'Sign in to Claude in the Jaz side browser, then reopen Voice settings.'
+        ? 'Sign in to Claude in the Design Insaeit Agent side browser, then reopen Voice settings.'
         : 'Claude returned HTTP ' + response.status + '.')
     }
     return response
@@ -43,7 +43,7 @@ export function installClaudeVoice(): void {
     const organization = organizations.find((entry) => entry.uuid === active)?.uuid ?? (organizations.length === 1 ? organizations[0].uuid : '')
     if (!organization) {
       cachedAccount = undefined
-      throw new Error('Choose your Claude account in the Jaz side browser, then reopen Voice settings.')
+      throw new Error('Choose your Claude account in the Design Insaeit Agent side browser, then reopen Voice settings.')
     }
     const catalog = await (await request('organizations/' + organization + '/model_selector/voice', undefined, signal)).json() as ModelCatalog
     const model = catalog.model_selector_config.find((entry) => entry.id === 'voice')?.models

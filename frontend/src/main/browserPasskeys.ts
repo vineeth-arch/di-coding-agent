@@ -79,7 +79,7 @@ export function configureBrowserPasskeys(browser: Session, preload: string, owne
       : googlePasskeyDestination(page.href, sender.getTitle()) ?? page.origin + '/'
     const response = await ask(sender, frame, {
       message: `Sign in to ${page.host}`,
-      detail: `If you have a security key for this site, insert and touch it. For Touch ID, restart sign-in at ${new URL(destination).host} in your browser, then import cookies in Jaz.`,
+      detail: `If you have a security key for this site, insert and touch it. For Touch ID, restart sign-in at ${new URL(destination).host} in your browser, then import cookies in Design Insaeit Agent.`,
       buttons: ['Open in Browser', 'Cancel'],
       cancelId: 1,
       defaultId: 1,

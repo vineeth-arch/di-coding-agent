@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
     let archivedImportFailure: string | undefined
     if (broken) {
       assert.equal(computer.available, false)
-      assert.match(computer.reason, /Update or reinstall Jaz/)
+      assert.match(computer.reason, /Update or reinstall Design Insaeit Agent/)
       assert.doesNotMatch(computer.reason, /dlopen|app\.asar|libcua/)
       assert.match(await readFile(join(app.getPath('userData'), 'logs/main.log'), 'utf8'), /libcua_driver_sdk\.dylib/)
       native.destroy()

@@ -147,7 +147,7 @@ async function optionalText(file: string): Promise<string | undefined> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return undefined
     }
-    throw new Error('Browser profiles could not be read. Check that Jaz has access to your browser data.', { cause: error })
+    throw new Error('Browser profiles could not be read. Check that Design Insaeit Agent has access to your browser data.', { cause: error })
   }
 }
 
@@ -159,6 +159,6 @@ async function exists(file: string): Promise<boolean> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return false
     }
-    throw new Error('Browser profiles could not be read. Check that Jaz has access to your browser data.', { cause: error })
+    throw new Error('Browser profiles could not be read. Check that Design Insaeit Agent has access to your browser data.', { cause: error })
   }
 }

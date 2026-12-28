@@ -105,13 +105,13 @@ async function run() {
   }
   const update = `document.querySelector('#update button')`
   const shown = `getComputedStyle(${update}).opacity === '1'`
-  const ready = 'Restart to install Jaz 0.0.999'
-  const installingDOM = `${update}?.getAttribute('aria-busy') === 'true' && ${update}.getAttribute('aria-disabled') === 'true' && ${update}.getAttribute('aria-label') === 'Restarting Jaz…'`
+  const ready = 'Restart to install Design Insaeit Agent 0.0.999'
+  const installingDOM = `${update}?.getAttribute('aria-busy') === 'true' && ${update}.getAttribute('aria-disabled') === 'true' && ${update}.getAttribute('aria-label') === 'Restarting Design Insaeit Agent…'`
   const retryDOM = `${update}?.getAttribute('aria-label') === 'Restart failed' && ${update}.getAttribute('aria-disabled') === 'false'`
   autoUpdater.emit('update-available', { version: '0.0.999' })
   autoUpdater.emit('download-progress', { percent: 42.4 })
   await window.loadFile(rendererPath)
-  await waitFor(`${update}?.getAttribute('aria-label') === 'Downloading Jaz 0.0.999 · 42%' && ${update}.querySelector('g circle').getAttribute('stroke-dashoffset') === '58'`)
+  await waitFor(`${update}?.getAttribute('aria-label') === 'Downloading Design Insaeit Agent 0.0.999 · 42%' && ${update}.querySelector('g circle').getAttribute('stroke-dashoffset') === '58'`)
   await waitFor(shown)
   await composite()
   await capture('downloading.png')

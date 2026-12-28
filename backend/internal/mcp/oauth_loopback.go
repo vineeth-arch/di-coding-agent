@@ -30,7 +30,7 @@ func (r *callbackReceiver) serveLoopback(ctx context.Context, state string) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><title>Connected to Jaz</title><p>Connected. You can close this tab and return to Jaz.</p></html>`)
+		_, _ = io.WriteString(w, `<!doctype html><html lang="en"><title>Connected to Design Insaeit Agent</title><p>Connected. You can close this tab and return to Design Insaeit Agent.</p></html>`)
 	})}
 	context.AfterFunc(ctx, func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)

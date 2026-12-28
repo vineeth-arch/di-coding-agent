@@ -223,7 +223,7 @@ func (s *AuthService) CompleteCallback(ctx context.Context, state, code, oauthEr
 
 	entry, ok := s.takePending(state)
 	if !ok {
-		return errors.New("authorization state expired or was not started by Jaz")
+		return errors.New("authorization state expired or was not started by Design Insaeit Agent")
 	}
 	defer func() {
 		entry.finish(retErr)

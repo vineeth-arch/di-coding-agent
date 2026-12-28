@@ -167,12 +167,12 @@ export function AppearanceSettings() {
         </div>
         <Row
           title="Logo"
-          description="Enter text or a direct image URL. Leave blank for “Design Insaeit Agentic OS”."
+          description="Enter text or a direct image URL. Leave blank for “Design Insaeit Agent”."
         >
           <input
             type="text"
             value={homeWordmark}
-            placeholder="Design Insaeit Agentic OS"
+            placeholder="Design Insaeit Agent"
             aria-label="Logo"
             onChange={(event) => {
               setHomeWordmark(event.currentTarget.value)

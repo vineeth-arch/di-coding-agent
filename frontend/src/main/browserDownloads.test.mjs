@@ -144,7 +144,7 @@ if (process.env.JAZ_DOWNLOAD_TEST_CHILD === '1') {
       { sender, senderFrame: { url: 'file:///app/out/renderer/index.html' } },
       { sender: { ...sender, mainFrame: untrustedFrame }, senderFrame: untrustedFrame },
     ]) {
-      await expect(invoke(undefined, request)).rejects.toThrow('managed from Jaz')
+      await expect(invoke(undefined, request)).rejects.toThrow('managed from Design Insaeit Agent')
     }
     writeFileSync(history, '[{"path":"/arbitrary"}]')
     reload()

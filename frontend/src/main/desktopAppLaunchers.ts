@@ -63,7 +63,7 @@ export function launcherName(title: string, appId: string): string {
     .replace(/^\.+/, '')
     .slice(0, 60)
     .trim()
-  return cleaned || `Jaz App ${appId.slice(0, 8)}`
+  return cleaned || `Design Insaeit Agent App ${appId.slice(0, 8)}`
 }
 
 export function createLauncher(

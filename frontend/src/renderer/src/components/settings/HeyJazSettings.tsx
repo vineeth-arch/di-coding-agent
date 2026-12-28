@@ -16,7 +16,7 @@ const WAKE_MODES: { value: AssistantWakeMode; label: string; description: string
   {
     value: 'voice',
     label: 'Open live voice with primary bot',
-    description: 'Brings Design Insaeit Agentic OS forward and starts a live voice conversation with your primary bot.',
+    description: 'Brings Design Insaeit Agent forward and starts a live voice conversation with your primary bot.',
   },
 ]
 
@@ -45,7 +45,7 @@ export function HeyJazSettings() {
     <div className="mt-6">
       <h2 className="text-sm font-semibold text-ink">“Hey Design Insaeit” & Mac Shortcuts</h2>
       <p className="mt-0.5 text-[12px] text-ink-2">
-        Trigger Design Insaeit Agentic OS from Apple Vocal Shortcuts, Shortcuts, or macOS automations using <code className="font-mono text-ink">dicoding://assistant</code>.
+        Trigger Design Insaeit Agent from Apple Vocal Shortcuts, Shortcuts, or macOS automations using <code className="font-mono text-ink">dicoding://assistant</code>.
       </p>
       <SettingsCard className="mt-3 divide-y divide-border px-4">
         <div className="flex min-h-16 items-center justify-between gap-4 py-3">

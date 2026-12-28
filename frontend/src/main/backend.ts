@@ -456,7 +456,7 @@ async function localBackendResult(
     }
     return {
       ok: false,
-      error: `Jaz started the backend, but its auth key was not printed and was not readable at ${authFilePath(startupRoot || dataRoot())}.`,
+      error: `Design Insaeit Agent started the backend, but its auth key was not printed and was not readable at ${authFilePath(startupRoot || dataRoot())}.`,
     }
   }
   return { ok: true, url: LOCAL_BACKEND_URL, key: key || undefined }

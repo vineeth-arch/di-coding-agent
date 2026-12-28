@@ -94,7 +94,7 @@ export function createAssistant(
   function ensurePill(): BrowserWindow {
     if (pill && !pill.isDestroyed()) return pill
     const win = new BrowserWindow({
-      title: 'Design Insaeit Agentic OS',
+      title: 'Design Insaeit Agent',
       show: false,
       frame: false,
       transparent: true,

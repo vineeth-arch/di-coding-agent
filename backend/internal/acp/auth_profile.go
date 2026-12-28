@@ -80,10 +80,10 @@ func NormalizeAgentAuthConfig(name string, auth AgentAuthConfig) (AgentAuthConfi
 	}
 	if name == AgentMicrosoftCopilot {
 		if mode == AuthModeExistingCLI {
-			return AgentAuthConfig{}, fmt.Errorf("acp agent %q uses Jaz-managed Microsoft Work/School OAuth, not an external CLI profile", name)
+			return AgentAuthConfig{}, fmt.Errorf("acp agent %q uses app-managed Microsoft Work/School OAuth, not an external CLI profile", name)
 		}
 		if path != "" {
-			return AgentAuthConfig{}, fmt.Errorf("acp agent %q stores credentials in Jaz's OAuth store and has no custom profile path", name)
+			return AgentAuthConfig{}, fmt.Errorf("acp agent %q stores credentials in Design Insaeit Agent's OAuth store and has no custom profile path", name)
 		}
 	}
 	return AgentAuthConfig{
@@ -490,7 +490,7 @@ func agentManualDisconnect(name string, cfg AgentConfig) string {
 		if err != nil {
 			command = "copilot"
 		}
-		return fmt.Sprintf("To sign out, run %s on the Jaz server and enter /logout.", shellQuote(command))
+		return fmt.Sprintf("To sign out, run %s on the Design Insaeit Agent server and enter /logout.", shellQuote(command))
 	}
 	return ""
 }

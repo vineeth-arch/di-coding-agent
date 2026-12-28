@@ -135,7 +135,7 @@ func (s *OAuthService) Callback(ctx context.Context, state, code, failure string
 	}
 	stored, ok := s.takeState(state)
 	if !ok {
-		return errors.New("authorization state expired or was not started by Jaz")
+		return errors.New("authorization state expired or was not started by Design Insaeit Agent")
 	}
 	if time.Now().UTC().After(stored.expiresAt) {
 		return errors.New("authorization state expired")

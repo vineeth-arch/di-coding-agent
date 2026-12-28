@@ -397,7 +397,7 @@ test('a locked credential store leaves startup in an actionable disconnected sta
     },
   })
   expect(connection.useConnection().status).toBe('disconnected')
-  expect(connection.useConnection().error).toContain('restart Jaz')
+  expect(connection.useConnection().error).toContain('restart Design Insaeit Agent')
   expect(stored.get('jaz.backendAuth.' + target)).toBe('enc:v1:sealed-credential')
 })
 
@@ -456,7 +456,7 @@ test('remote startup waits for health before unlocking, stops on denial, and rec
   await settle()
   first.connection.DesktopNotifications()
   expect(events).toEqual(['health', 'health', 'unlock'])
-  expect(first.connection.useConnection().error).toContain('restart Jaz')
+  expect(first.connection.useConnection().error).toContain('restart Design Insaeit Agent')
   expect(first.timers.size).toBe(0)
   expect(first.stored.get('jaz.backendAuth.' + target)).toBe('enc:v1:sealed-credential')
   first.connection.disconnectBackend()

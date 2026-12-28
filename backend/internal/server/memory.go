@@ -205,7 +205,7 @@ func (s *Server) normalizeMemorySettingsInput(store storage.SettingsStorage, inp
 		return jazsettings.MemorySettings{}, err
 	}
 	if settings.Agent == acp.AgentJaz {
-		return jazsettings.MemorySettings{}, fmt.Errorf("built-in Jaz cannot be used as the memory agent yet")
+		return jazsettings.MemorySettings{}, fmt.Errorf("the built-in agent cannot be used as the memory agent yet")
 	}
 	if err := validateMemoryAgent(agentSettings, settings.Agent); err != nil {
 		return jazsettings.MemorySettings{}, err

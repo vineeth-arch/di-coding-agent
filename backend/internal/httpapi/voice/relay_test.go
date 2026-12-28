@@ -178,7 +178,7 @@ func TestClaudeRelayUsesAuthenticatedDesktopAndIsolatesOwnedCalls(t *testing.T) 
 		t.Helper()
 		_ = connection.WriteJSON(map[string]any{"id": "start", "command": map[string]any{"type": "start", "id": "caller-chosen-id", "options": map[string]string{"sdp": "v=0\r\noffer", "context": "Raw mobile chat context", "voice": "untrusted"}}})
 		command := waitHost(t, requests, "start")
-		if command.Method != "Claude.voice" || command.Params.ID == "caller-chosen-id" || command.Params.Options.Voice != "buttery" || !strings.HasPrefix(command.Params.Options.Context, "## Identity\n- Your name is Jaz.") || !strings.HasSuffix(command.Params.Options.Context, "Raw mobile chat context") {
+		if command.Method != "Claude.voice" || command.Params.ID == "caller-chosen-id" || command.Params.Options.Voice != "buttery" || !strings.HasPrefix(command.Params.Options.Context, "## Identity\n- Your name is Design Insaeit Agent.") || !strings.HasSuffix(command.Params.Options.Context, "Raw mobile chat context") {
 			t.Fatalf("noncanonical start reached desktop: %#v", command)
 		}
 		frame := readPhone(t, connection)
@@ -297,7 +297,7 @@ func TestClaudeRelayDisconnectDuringSetupReleasesOnlyItsCall(t *testing.T) {
 			} else if closed == "desktop" {
 				host.Close()
 				frame := readPhone(t, phone)
-				if !strings.Contains(frame.Data, "jaz_disconnected") && !strings.Contains(frame.Error, "Jaz Desktop") {
+				if !strings.Contains(frame.Data, "jaz_disconnected") && !strings.Contains(frame.Error, "Design Insaeit Agent desktop app") {
 					t.Fatalf("lost host did not fail setup: %#v", frame)
 				}
 				return
@@ -351,7 +351,7 @@ func TestClaudeRelayKeepsFirstDesktopUntilItDisconnects(t *testing.T) {
 	_ = second.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, _, err := second.ReadMessage()
 	var rejected *websocket.CloseError
-	if !errors.As(err, &rejected) || rejected.Code != websocket.ClosePolicyViolation || !strings.Contains(rejected.Text, "Another Jaz Desktop") {
+	if !errors.As(err, &rejected) || rejected.Code != websocket.ClosePolicyViolation || !strings.Contains(rejected.Text, "Another Design Insaeit Agent desktop app") {
 		t.Fatalf("second desktop was not explicitly rejected: %v", err)
 	}
 	_ = phone.WriteJSON(map[string]any{"id": "send", "command": map[string]any{"type": "send", "data": `{"type":"observation"}`}})

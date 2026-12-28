@@ -233,7 +233,7 @@ async function discoverServer(
 
 function begin(url: string, announce = true): Attempt {
   if (!ownsConnection && announce) {
-    throw new Error('Use the main Jaz window to connect')
+    throw new Error('Use the main Design Insaeit Agent window to connect')
   }
   invalidate()
   if (announce && bridge && desktop) {
@@ -795,7 +795,7 @@ export async function startLocal(): Promise<string | null> {
     if (!current(value)) {
       return null
     }
-    const message = error instanceof Error ? error.message : 'Could not start local Jaz'
+    const message = error instanceof Error ? error.message : 'Could not start local Design Insaeit Agent'
     block(message, true)
     return message
   }
@@ -962,7 +962,7 @@ async function restore(url: string): Promise<void> {
     resolveSaved: () => savedCredential(url),
     onSavedError: () => clientRuntime.kind === 'web'
       ? 'Could not restore the saved browser login. Check site storage access, then connect again.'
-      : 'Could not unlock the saved connection. Allow Jaz access to your system keychain, then restart Jaz.',
+      : 'Could not unlock the saved connection. Allow Design Insaeit Agent access to your system keychain, then restart Design Insaeit Agent.',
     remembered: true,
     allowWebCookie: true,
     retryOnRecoverable: true,

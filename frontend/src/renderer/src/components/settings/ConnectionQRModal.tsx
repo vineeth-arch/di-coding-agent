@@ -237,7 +237,7 @@ function statusContent(provider: string, status: string, error?: string, account
   if (status === 'connected') {
     return {
       title: 'Connected',
-      detail: accountID ? `${accountID} is ready in Design Insaeit Agentic OS.` : `${provider} is ready in Design Insaeit Agentic OS.`,
+      detail: accountID ? `${accountID} is ready in Design Insaeit Agent.` : `${provider} is ready in Design Insaeit Agent.`,
       tone: 'text-ok',
     }
   }
@@ -271,7 +271,7 @@ function statusContent(provider: string, status: string, error?: string, account
   }
   return {
     title: 'Scan the QR code',
-    detail: error || 'Keep this window open. Design Insaeit Agentic OS will connect as soon as your phone approves the scan.',
+    detail: error || 'Keep this window open. Design Insaeit Agent will connect as soon as your phone approves the scan.',
     tone: 'text-ink',
   }
 }

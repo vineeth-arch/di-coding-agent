@@ -9,7 +9,7 @@ import (
 // routines hold their runs.
 const awayAfter = 72 * time.Hour
 
-const awayReason = "Skipped: you had not written to Jaz for 3 days."
+const awayReason = "Skipped: you had not written to Design Insaeit Agent for 3 days."
 
 // GuardAway holds the runs of every bot's routine that does not keep running
 // once the user has written nothing for awayAfter, and lets them run again
@@ -96,7 +96,7 @@ func (s *Service) tellAway(away bool) {
 	for _, bot := range bots {
 		text := "Welcome back. My routines run again: " + strings.Join(names[bot], ", ") + "."
 		if away {
-			text = "You haven't written to Jaz for 3 days, so my routines wait until you're back: " + strings.Join(names[bot], ", ") + ". Your next message starts them again."
+			text = "You haven't written to Design Insaeit Agent for 3 days, so my routines wait until you're back: " + strings.Join(names[bot], ", ") + ". Your next message starts them again."
 		}
 		if err := s.Notice(bot, text); err != nil {
 			s.Log.Warn("away notice failed", "bot", bot, "error", err)

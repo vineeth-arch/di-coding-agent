@@ -164,7 +164,7 @@ func TestRestartAcrossAMissedSlotCatchesUpOnceAndSkipsTheJoke(t *testing.T) {
 	jaz.eventually("both routines settled", func() bool { return len(jaz.runs(sync.ID)) == 1 && len(jaz.runs(joke.ID)) == 1 })
 	stop()
 	caughtUp := jaz.runs(sync.ID)[0]
-	if caughtUp.Reason != "Catching up: Jaz was not running at Mon 8 Jun 09:00 UTC. No run of this routine has finished successfully yet." {
+	if caughtUp.Reason != "Catching up: Design Insaeit Agent was not running at Mon 8 Jun 09:00 UTC. No run of this routine has finished successfully yet." {
 		t.Fatalf("sync run = %+v", caughtUp)
 	}
 	jaz.waitRun(caughtUp.ID, loops.RunStatusOK)

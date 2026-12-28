@@ -65,7 +65,7 @@ export function installSystemPermissions(): void {
     }
     return allow(permission).catch((error) => {
       logMain(`System permission action failed: ${permission}`, error)
-      throw new Error('Couldn’t change this permission. Open System Settings → Privacy & Security, or Notifications, and select Jaz.')
+      throw new Error('Couldn’t change this permission. Open System Settings → Privacy & Security, or Notifications, and select Design Insaeit Agent.')
     })
   })
 }

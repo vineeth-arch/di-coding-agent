@@ -214,7 +214,7 @@ func validateAgentLaunch(name string, cfg AgentConfig) error {
 	if cfg.URL != "" {
 		switch CanonicalAgentName(name) {
 		case AgentCodex, AgentMuse, AgentCopilot:
-			return fmt.Errorf("configured acp agent %q cannot use a URL: its model and Jaz system prompt require the local agent launch", name)
+			return fmt.Errorf("configured acp agent %q cannot use a URL: its model and Design Insaeit Agent system prompt require the local agent launch", name)
 		}
 	}
 	return nil

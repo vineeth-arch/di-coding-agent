@@ -24,7 +24,7 @@ export function registerDictation(): void {
       return { available: false, reason: 'Native dictation is currently available on macOS 26 or later.' }
     }
     if (!existsSync(executable)) {
-      return { available: false, reason: 'Rebuild or update Jaz to install native dictation.' }
+      return { available: false, reason: 'Rebuild or update Design Insaeit Agent to install native dictation.' }
     }
     try {
       const { stdout } = await execute(executable, ['--check', '--locale', app.getLocale()], { timeout: 15_000 })
@@ -41,7 +41,7 @@ export function registerDictation(): void {
       isMainFrame: event.senderFrame === event.sender.mainFrame,
       requestingUrl: event.senderFrame?.url,
     })) {
-      throw new Error('Dictation is only available in Jaz windows.')
+      throw new Error('Dictation is only available in Design Insaeit Agent windows.')
     }
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(id)) {
       throw new Error('Invalid dictation session.')

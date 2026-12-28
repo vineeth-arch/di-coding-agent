@@ -134,7 +134,7 @@ func (s *Service) ApproveProposal(ctx context.Context, id string) (ImprovementPr
 		return p, errors.New("only an awaiting-approval proposal can start")
 	}
 	if s.ops == nil {
-		return s.failure(p, errors.New("Jaz thread operations unavailable"))
+		return s.failure(p, errors.New("Design Insaeit Agent thread operations unavailable"))
 	}
 	p.Status = StatusRunning
 	p.UpdatedAt = s.now().UTC()
@@ -144,7 +144,7 @@ func (s *Service) ApproveProposal(ctx context.Context, id string) (ImprovementPr
 	prompt := "Implement this approved improvement in the isolated worktree only. Do not merge, push, install, deploy, or modify security/auth/credential files. Leave changes for Developer Studio review. Run relevant tests.\n\n" + p.Description
 	p.ThreadID, err = s.ops.CreateLocalThread(ctx, p.WorktreePath, p.Agent, "Developer Studio: "+p.ID, prompt)
 	if err != nil {
-		return s.failure(p, fmt.Errorf("start Jaz thread: %w", err))
+		return s.failure(p, fmt.Errorf("start Design Insaeit Agent thread: %w", err))
 	}
 	return p, s.saveProposal(p)
 }
@@ -160,7 +160,7 @@ func (s *Service) turnFinished(id string, failed bool) {
 		p.UpdatedAt = s.now().UTC()
 		if failed {
 			p.Status = StatusFailed
-			p.FailureReason = "Jaz execution failed; inspect the linked thread"
+			p.FailureReason = "Design Insaeit Agent execution failed; inspect the linked thread"
 		}
 		_ = s.saveProposal(p)
 	}
@@ -174,7 +174,7 @@ func (s *Service) RollbackProposal(ctx context.Context, id string) (ImprovementP
 		return p, err
 	}
 	if p.Status == StatusRunning && !p.RunFinished {
-		return p, errors.New("stop the Jaz thread and wait for completion before discarding")
+		return p, errors.New("stop the Design Insaeit Agent thread and wait for completion before discarding")
 	}
 	if p.Status == StatusRolledBack {
 		return p, errors.New("proposal is already discarded")

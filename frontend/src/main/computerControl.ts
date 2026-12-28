@@ -24,7 +24,7 @@ async function availability(): Promise<ComputerStatus> {
     return { ...status, available: true }
   } catch (error) {
     logMain('Computer driver unavailable', error)
-    return { ...status, reason: 'Computer tools couldn’t start. Update or reinstall Jaz, then try again.' }
+    return { ...status, reason: 'Computer tools couldn’t start. Update or reinstall Design Insaeit Agent, then try again.' }
   }
 }
 

@@ -59,7 +59,7 @@ export function configureAppPermissions(target: Session): void {
 export function trustedWindow(event: IpcMainEvent | IpcMainInvokeEvent): number {
   const { sender, senderFrame } = event
   if (!senderFrame || sender.getType() !== 'window' || senderFrame !== sender.mainFrame || !isTrustedRendererURL(senderFrame.url)) {
-    throw new Error('Requires a trusted Jaz window')
+    throw new Error('Requires a trusted Design Insaeit Agent window')
   }
   return sender.id
 }

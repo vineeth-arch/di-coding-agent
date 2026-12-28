@@ -72,7 +72,7 @@ if (process.env.JAZ_PRIVILEGED_IPC_TEST_CHILD === '1') {
     }
     const url = mainFrame.url
     mainFrame.url = 'https://untrusted.example/'
-    expect(() => capture(trusted, rect)).toThrow('trusted Jaz window')
+    expect(() => capture(trusted, rect)).toThrow('trusted Design Insaeit Agent window')
     hide(trusted)
     expect(visible).toBe(true)
     expect(screenChecks).toBe(0)
@@ -86,7 +86,7 @@ if (process.env.JAZ_PRIVILEGED_IPC_TEST_CHILD === '1') {
   test('dictation availability requires a trusted main frame', async () => {
     registerDictation()
     const availability = handlers.get('jaz:dictation:availability')
-    expect(() => availability(subframe)).toThrow('trusted Jaz window')
+    expect(() => availability(subframe)).toThrow('trusted Design Insaeit Agent window')
     expect(await availability(trusted)).toEqual(expect.objectContaining({ available: false }))
   })
 

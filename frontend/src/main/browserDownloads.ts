@@ -73,7 +73,7 @@ export function installBrowserDownloads(): void {
 
   ipcMain.handle(DOWNLOAD_CHANNEL, async (event, action?: BrowserDownloadAction) => {
     if (event.sender.getType() !== 'window' || event.senderFrame !== event.sender.mainFrame || !isTrustedRendererURL(event.senderFrame.url)) {
-      throw new Error('Downloads must be managed from Jaz.')
+      throw new Error('Downloads must be managed from Design Insaeit Agent.')
     }
     if (!action) {
       return state()

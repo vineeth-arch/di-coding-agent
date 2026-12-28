@@ -78,7 +78,7 @@ func TestConnectUsesEachProviderContract(t *testing.T) {
 				if session.Delegation.Type != "client" {
 					t.Fatal("voice must delegate to Jaz, not launch a managed Responses agent")
 				}
-				if !strings.Contains(session.Instructions, "Current thread: check the directory") || !strings.Contains(session.Instructions, `"I'm Jaz."`) {
+				if !strings.Contains(session.Instructions, "Current thread: check the directory") || !strings.Contains(session.Instructions, `"I'm Design Insaeit Agent."`) {
 					t.Fatal("startup context and voice identity must be sent before the media session starts")
 				}
 				answer := "v=0\r\nanswer"

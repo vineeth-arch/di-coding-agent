@@ -12,7 +12,7 @@ const LOOPBACK_CALLBACK_HTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Jaz Sign-In</title>
+<title>Design Insaeit Agent Sign-In</title>
 <style>
   :root { color-scheme: light dark; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; background: Canvas; color: CanvasText; }
@@ -23,7 +23,7 @@ const LOOPBACK_CALLBACK_HTML = `<!doctype html>
 <body>
 <main>
   <h2 id="title">Completing sign-in…</h2>
-  <p id="detail">Returning to Jaz.</p>
+  <p id="detail">Returning to Design Insaeit Agent.</p>
 </main>
 <script>
 (async () => {
@@ -33,7 +33,7 @@ const LOOPBACK_CALLBACK_HTML = `<!doctype html>
   try { history.replaceState(null, '', '/auth/callback'); } catch {}
   if (!hash || hash.length <= 1) {
     title.textContent = 'Sign-in could not be completed';
-    detail.textContent = 'No authorization payload was returned. Try signing in again from Jaz.';
+    detail.textContent = 'No authorization payload was returned. Try signing in again from Design Insaeit Agent.';
     return;
   }
   try {
@@ -43,12 +43,12 @@ const LOOPBACK_CALLBACK_HTML = `<!doctype html>
       body: JSON.stringify({ hash }),
     });
     if (!res.ok) throw new Error('rejected');
-    title.textContent = 'Signed in to Jaz';
-    detail.textContent = 'You can close this tab and return to Jaz.';
+    title.textContent = 'Signed in to Design Insaeit Agent';
+    detail.textContent = 'You can close this tab and return to Design Insaeit Agent.';
     setTimeout(() => { try { window.close(); } catch {} }, 300);
   } catch {
     title.textContent = 'Sign-in expired';
-    detail.textContent = 'Return to Jaz and start sign-in again.';
+    detail.textContent = 'Return to Design Insaeit Agent and start sign-in again.';
   }
 })();
 </script>

@@ -404,7 +404,7 @@ test('untrusted frames cannot unlock or modify passwords', () => {
     { sender: f.target, senderFrame: f.target.mainFrame },
     { sender: f.target.hostWebContents, senderFrame: { url: 'file:///fixture/renderer/index.html' } },
   ]) {
-    expect(() => f.state({ kind: 'unlock' }, request)).toThrow('owning Jaz')
+    expect(() => f.state({ kind: 'unlock' }, request)).toThrow('owning Design Insaeit Agent')
   }
   expect(f.calls).toEqual([])
 })

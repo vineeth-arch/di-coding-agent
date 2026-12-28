@@ -94,7 +94,7 @@ function LauncherPage() {
     try {
       const result = await clientRuntime.captureScreenRect(rect)
       if (result.denied) {
-        setError('Allow Screen Recording for Jaz in System Settings, then reopen Jaz.')
+        setError('Allow Screen Recording for Design Insaeit Agent in System Settings, then reopen Design Insaeit Agent.')
         return
       }
       if (!result.ok || !result.data) {

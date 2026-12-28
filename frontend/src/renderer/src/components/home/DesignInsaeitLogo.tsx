@@ -23,7 +23,7 @@ export function DesignInsaeitLogo({
       </svg>
       {showAgenticOS ? (
         <span className={`mt-2 text-[clamp(11px,1.5vh,14px)] font-semibold tracking-[0.26em] uppercase ${subClass}`}>
-          Agentic OS
+          Agent
         </span>
       ) : null}
     </div>

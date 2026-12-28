@@ -428,7 +428,7 @@ function LocalMemorySettings() {
               <MaintenanceAction
                 title="Rebuild search index"
                 description="Rebuild search data for saved memory files."
-                explanation="Use this if you edited memory files outside Jaz or memory search returns stale results. Normal edits refresh automatically."
+                explanation="Use this if you edited memory files outside Design Insaeit Agent or memory search returns stale results. Normal edits refresh automatically."
               >
                 <Button
                   variant="secondary"

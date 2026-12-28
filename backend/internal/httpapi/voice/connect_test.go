@@ -170,7 +170,7 @@ func TestConnectBootstrapsSelectedBot(t *testing.T) {
 							t.Errorf("startup_context missing wrapper tags: %q", briefing)
 						}
 						for _, expected := range []string{
-							"You are " + want + ", on a live voice call in Jaz.",
+							"You are " + want + ", on a live voice call in Design Insaeit Agent.",
 							"## Call Boundary",
 							"## Bot Role",
 							"Selected chat agent: antigravity.",
@@ -200,7 +200,7 @@ func TestConnectBootstrapsSelectedBot(t *testing.T) {
 						}
 					}
 					if name == "ordinary" {
-						connect("Jaz")
+						connect("Design Insaeit Agent")
 						return
 					}
 					connect(name)

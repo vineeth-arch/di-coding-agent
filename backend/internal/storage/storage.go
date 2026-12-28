@@ -15,7 +15,7 @@ import (
 
 var ErrSessionNotFound = errors.New("session not found")
 
-var ErrPromptUnconfirmed = errors.New("Jaz restarted before the agent confirmed it had this task")
+var ErrPromptUnconfirmed = errors.New("Design Insaeit Agent restarted before the agent confirmed it had this task")
 
 // ErrThreadRunning reports a turn claim lost to a turn that already holds the
 // thread, such as one its agent began on its own.

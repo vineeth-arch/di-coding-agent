@@ -139,7 +139,7 @@ func (s *Service) Say(threadID, text string, done ...int64) error {
 	}
 	record, botSession, err := s.load(bot)
 	if err != nil || record.Kind != KindBot {
-		return errors.New("only a Jaz bot can send messages")
+		return errors.New("only a Design Insaeit Agent bot can send messages")
 	}
 	message := sessionevents.RoomMessageEvent{Speaker: "bot", BotID: bot, Name: botSession.Title, Text: text, Answers: answering(session)}
 	if len(done) > 0 {
@@ -284,7 +284,7 @@ func author(store PromptStore, threadID string) (string, string) {
 			return bot, session.Title
 		}
 	}
-	return threadID, "Jaz"
+	return threadID, "Design Insaeit Agent"
 }
 
 // recipient is the thread an answer to thread reaches: thread itself while it

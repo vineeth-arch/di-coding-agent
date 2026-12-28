@@ -56,7 +56,7 @@ try {
           fixture.current[permission] = 'granted'
         },
       },
-      computer: { status: async () => ({ available: false, reason: 'Computer tools couldn’t start. Update or reinstall Jaz, then try again.' }) },
+      computer: { status: async () => ({ available: false, reason: 'Computer tools couldn’t start. Update or reinstall Design Insaeit Agent, then try again.' }) },
     }
     await import('./fixture.js')
   }

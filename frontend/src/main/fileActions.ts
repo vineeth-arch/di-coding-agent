@@ -125,7 +125,7 @@ export function installFileActions(connection: Pick<ReturnType<typeof createConn
     const available = await canReveal(active).catch(() => false)
     checkConnection()
     if (action === 'canReveal') return available
-    if (action !== 'reveal' || !available || !path) throw new Error('Open folder requires Jaz desktop connected to its local server')
+    if (action !== 'reveal' || !available || !path) throw new Error('Open folder requires Design Insaeit Agent desktop connected to its local server')
     const params = new URLSearchParams({ path })
     const response = await read(active, `/v1/sessions/${encodeURIComponent(sessionId)}/file?${params}`)
     checkConnection()

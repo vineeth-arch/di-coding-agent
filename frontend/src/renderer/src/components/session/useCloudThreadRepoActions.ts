@@ -43,7 +43,7 @@ async function applyRepoAction(threadId: string, action: RepoAction): Promise<Re
       }
       if (result.connect_required && result.compare_url) {
         return {
-          message: 'Opened GitHub compare. Connect GitHub to create pull requests in Jaz.',
+          message: 'Opened GitHub compare. Connect GitHub to create pull requests in Design Insaeit Agent.',
           url: result.compare_url,
           connectRequired: true,
         }

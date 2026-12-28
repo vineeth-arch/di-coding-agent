@@ -54,7 +54,7 @@ function prepareAuthWindow(): Window | null {
   const authWindow = window.open('', '_blank')
   if (authWindow) {
     authWindow.opener = null
-    authWindow.document.title = 'Design Insaeit Agentic OS sign-in'
+    authWindow.document.title = 'Design Insaeit Agent sign-in'
   }
   return authWindow
 }
@@ -215,7 +215,7 @@ export function MCPSettings() {
     <section>
       <SettingsHeader
         title="MCP servers"
-        description="Servers you add here are available to Design Insaeit Agentic OS and capable agents. Manage connected apps in Connections."
+        description="Servers you add here are available to Design Insaeit Agent and capable agents. Manage connected apps in Connections."
       >
         <Button variant="primary" size="md" onClick={openAdd}>
           <Plus size={14} />
@@ -542,7 +542,7 @@ function MCPServerForm({
             </button>
             <Collapse open={advanced} className="space-y-4 pb-1">
               {!cloudActive ? (
-                <Field label="Bearer token variable" hint="Or read the token from this environment variable on the Design Insaeit Agentic OS server.">
+                <Field label="Bearer token variable" hint="Or read the token from this environment variable on the Design Insaeit Agent server.">
                   <Input
                     placeholder="MCP_TOKEN"
                     value={draft.bearer_token_env_var ?? ''}

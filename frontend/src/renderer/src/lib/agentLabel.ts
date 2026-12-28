@@ -2,7 +2,7 @@
 // backend identifier, not what we want to show. Everything else falls back to
 // title-casing the slug ("local_helper" → "Local Helper").
 const DISPLAY_NAMES: Record<string, string> = {
-  jaz: 'Jaz',
+  jaz: 'Design Insaeit Agent',
   codex: 'Codex',
   claude: 'Claude',
   gemini: 'Gemini',
@@ -67,7 +67,7 @@ export function agentAPIKeyCopy(
 ): { placeholder: string; description: string; connected: string } {
   return {
     placeholder: configured ? 'Already set up' : 'Paste an API key',
-    description: `Jaz passes this key straight to ${target}.`,
+    description: `Design Insaeit Agent passes this key straight to ${target}.`,
     connected: 'Connected with an API key',
   }
 }

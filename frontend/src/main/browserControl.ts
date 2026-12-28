@@ -7,7 +7,7 @@ export function installBrowserControl(): void {
   ipcMain.handle(BROWSER_COMMAND_CHANNEL, async (event, request: BrowserCommandRequest) => {
     const target = webContents.fromId(request.webContentsId)
     if (!target || target.isDestroyed() || target.getType() !== 'webview' || target.hostWebContents?.id !== event.sender.id) {
-      throw new Error('Browser target must belong to this Jaz window')
+      throw new Error('Browser target must belong to this Design Insaeit Agent window')
     }
     if (!BROWSER_COMMAND_METHODS.has(request.method)) {
       throw new Error(`Unsupported browser command: ${request.method}`)

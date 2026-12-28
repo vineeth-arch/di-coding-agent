@@ -153,7 +153,7 @@ export function createConnectionSession(deps: Dependencies) {
         device_id: createHash('sha256').update(rawKey).digest('hex'),
         public_key: rawKey.toString('base64url'),
         kind: 'desktop',
-        name: 'Jaz desktop',
+        name: 'Design Insaeit Agent desktop',
       }),
       signal: AbortSignal.timeout(5000),
     })

@@ -102,7 +102,7 @@ export function installBrowserProfileImport(importer = new BrowserProfileImporte
 
 function fromApp(event: IpcMainInvokeEvent, action: () => unknown): unknown {
   if (event.sender.getType() !== 'window' || event.senderFrame !== event.sender.mainFrame || !isTrustedRendererURL(event.senderFrame.url)) {
-    throw new Error('Browser imports must be started from Jaz.')
+    throw new Error('Browser imports must be started from Design Insaeit Agent.')
   }
   return action()
 }

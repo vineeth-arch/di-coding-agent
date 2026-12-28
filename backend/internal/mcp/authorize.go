@@ -47,7 +47,7 @@ func (m *Manager) authorize(ctx context.Context, server mcpconfig.Server, opts m
 	}
 	loopback := server.OAuth.UsesLoopback()
 	if loopback && !opts.LoopbackAllowed {
-		return mcpconfig.ServerStatus{Status: "error", Error: "Public OAuth sign-in requires a local Jaz backend on this device", CheckedAt: time.Now().UTC()}
+		return mcpconfig.ServerStatus{Status: "error", Error: "Public OAuth sign-in requires a local Design Insaeit Agent backend on this device", CheckedAt: time.Now().UTC()}
 	}
 	redirectURL := strings.TrimSpace(opts.RedirectURL)
 	if redirectURL == "" && !loopback {
@@ -312,7 +312,7 @@ func (m *Manager) CompleteAuthorization(ctx context.Context, response mcpconfig.
 	}
 	pending, ok := m.takeAuthorizationState(response.State)
 	if !ok {
-		return errors.New("authorization state expired or was not started by Jaz")
+		return errors.New("authorization state expired or was not started by Design Insaeit Agent")
 	}
 	return pending.accept(ctx, response)
 }
