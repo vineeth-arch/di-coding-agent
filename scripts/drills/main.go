@@ -54,6 +54,8 @@ func main() {
 		{"port-taken", portTaken},
 		{"shutdown-draining", shutdownDraining},
 		{"shutdown-starting", shutdownStarting},
+		{"soak-steady", soakSteady},
+		{"soak-crashes", soakCrashes},
 	}
 	for _, name := range names {
 		known := false
@@ -82,7 +84,7 @@ func main() {
 		os.Exit(130)
 	}()
 	for _, d := range drills {
-		if len(names) > 0 && !slices.Contains(names, d.name) {
+		if len(names) > 0 && !slices.Contains(names, d.name) || len(names) == 0 && strings.HasPrefix(d.name, "soak-") {
 			continue
 		}
 		e := &env{name: d.name, dir: filepath.Join(tmp, d.name), bin: filepath.Join(tmp, "jaz")}
@@ -152,7 +154,7 @@ func (e *env) cleanup() {
 		<-b.done
 	}
 	for _, kind := range []string{"agent", "child"} {
-		for _, pid := range e.pids(kind) {
+		for _, pid := range e.alive(kind) {
 			syscall.Kill(pid, syscall.SIGKILL)
 		}
 	}
@@ -347,9 +349,21 @@ func (e *env) prompts(marker string) int {
 	return n
 }
 
+// alive lists the processes of a kind that still run. macOS reuses process
+// ids, so an id counts only while its command line is the one started here.
 func (e *env) alive(kind string) (out []int) {
+	command := map[string]string{"agent": " agent " + e.dir + " ", "child": "/bin/sleep 120"}[kind]
+	running := map[int]bool{}
+	listed, _ := exec.Command("/bin/ps", "-axwwo", "pid=,command=").Output()
+	for line := range strings.Lines(string(listed)) {
+		line = strings.TrimSpace(line)
+		id, rest, _ := strings.Cut(line, " ")
+		if pid, err := strconv.Atoi(id); err == nil && strings.Contains(rest+" ", command) {
+			running[pid] = true
+		}
+	}
 	for _, pid := range e.pids(kind) {
-		if syscall.Kill(pid, 0) == nil {
+		if running[pid] {
 			out = append(out, pid)
 		}
 	}
@@ -511,13 +525,13 @@ func kill9(e *env) string {
 	e.wait("the resumed turn", 20*time.Second, func() bool { return e.prompts(recovery) > 0 })
 	messages := userMessages(next, id, first)
 	agents, children := 0, 0
-	for _, pid := range old {
-		if syscall.Kill(pid, 0) == nil {
+	for _, pid := range e.alive("agent") {
+		if slices.Contains(old, pid) {
 			agents++
 		}
 	}
-	for _, pid := range oldChildren {
-		if syscall.Kill(pid, 0) == nil {
+	for _, pid := range e.alive("child") {
+		if slices.Contains(oldChildren, pid) {
 			children++
 		}
 	}
@@ -744,6 +758,13 @@ func agent(dir, mode string) {
 				// The parent is the drill's own backend.
 				syscall.Kill(os.Getppid(), syscall.SIGKILL)
 				return
+			case mode == "soak" && !strings.Contains(text.String(), recovery):
+				say("working")
+				if strings.Contains(text.String(), "SOAK-SLOW") {
+					open = msg.ID
+				} else {
+					reply(msg.ID, map[string]any{"stopReason": "end_turn"})
+				}
 			case strings.Contains(text.String(), first):
 				open = msg.ID
 				// Output confirms the prompt, so a restart may resume the turn.
