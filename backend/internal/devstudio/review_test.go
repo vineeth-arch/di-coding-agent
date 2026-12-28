@@ -11,10 +11,14 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/storage"
 )
 
-type threadOps struct{ calls int }
+type threadOps struct {
+	calls int
+	agent string
+}
 
-func (o *threadOps) CreateLocalThread(context.Context, string, string, string, string) (string, error) {
+func (o *threadOps) CreateLocalThread(_ context.Context, _, agent, _, _ string) (string, error) {
 	o.calls++
+	o.agent = agent
 	return "test-thread", nil
 }
 func (*threadOps) QueueInternalTurn(context.Context, storage.TurnDelivery) error { return nil }
@@ -48,6 +52,25 @@ func fixture(t *testing.T) (*Service, ImprovementProposal) {
 		t.Fatal(err)
 	}
 	return s, p
+}
+
+func TestApprovedProposalRunsWithTheChosenAgent(t *testing.T) {
+	s, _ := fixture(t)
+	ops := &threadOps{}
+	late := &diops.Late{}
+	late.Bind(ops)
+	s.SetOps(late)
+	ctx := context.Background()
+	p, err := s.ProposeImprovement(ctx, ImproveRequest{Description: "update readme", Agent: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApproveProposal(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ops.agent != "claude" {
+		t.Fatalf("thread started with agent %q", ops.agent)
+	}
 }
 
 func TestExecutionReviewAndNonDestructiveDiscard(t *testing.T) {
