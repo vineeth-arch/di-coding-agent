@@ -394,9 +394,10 @@ function captureOutput(stream: NodeJS.ReadableStream, echo: NodeJS.WriteStream, 
 }
 
 function exitReason(code: number | null, signal: NodeJS.Signals | null): string {
-  const how = signal ? `was killed by ${signal}` : `exited with code ${code}`
+  // A killed process never printed why, so its last output would mislead.
+  if (signal) return `backend was killed by ${signal}`
   const tail = outputTail.trim().split('\n').slice(-5).join('\n')
-  return `backend ${how}${tail ? `: ${tail}` : ''}`
+  return `backend exited with code ${code}${tail ? `: ${tail}` : ''}`
 }
 
 // The process listening on the backend port (POSIX only; Windows keeps the old backend).

@@ -12,14 +12,13 @@ const result = await build({
 if (!result.success) throw new AggregateError(result.logs)
 const source = await result.outputs[0].text()
 
-test('the renderer can read, follow and open the logs of the backend', async () => {
+function load(invoke) {
   const listeners = new Map()
-  const invoked = []
   let api
   const electron = {
     contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'jaz') api = value } },
     ipcRenderer: {
-      invoke: async (channel) => invoked.push(channel),
+      invoke,
       send() {},
       sendSync: () => ({}),
       on: (channel, listener) => listeners.set(channel, listener),
@@ -33,6 +32,12 @@ test('the renderer can read, follow and open the logs of the backend', async () 
   new Function('require', 'module', 'exports', 'window', 'document', source)(
     (name) => (name === 'electron' ? electron : nodeRequire(name)), { exports: {} }, {}, windowStub, windowStub,
   )
+  return { api, listeners }
+}
+
+test('the renderer can read, follow and open the logs of the backend', async () => {
+  const invoked = []
+  const { api, listeners } = load(async (channel) => invoked.push(channel))
   await api.getBackendStatus()
   await api.openLogs()
   expect(invoked).toEqual(['jaz:get-backend-status', 'jaz:open-logs'])
@@ -42,4 +47,9 @@ test('the renderer can read, follow and open the logs of the backend', async () 
   stop()
   expect(seen).toEqual([{ state: 'ready' }])
   expect(listeners.has('jaz:backend-status')).toBe(false)
+})
+
+test('an error from the main process reaches people without Electron\'s wrapper', async () => {
+  const { api } = load(async (channel) => { throw new Error(`Error invoking remote method '${channel}': Error: Port 5399 is in use`) })
+  await expect(api.openLogs()).rejects.toThrow(/^Port 5399 is in use$/)
 })

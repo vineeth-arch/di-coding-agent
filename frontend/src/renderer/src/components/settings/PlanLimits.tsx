@@ -4,6 +4,18 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { fetchDIQuota } from '@/lib/api/dicoding'
 
+const AVAILABILITY: Record<string, string> = {
+  available: 'Up to date',
+  stale: 'Out of date',
+  unknown: 'Unknown',
+  error: "Couldn't read",
+}
+
+const PROVENANCE: Record<string, string> = {
+  local_counted: ' • counted on this computer',
+  cost_estimate: ' • cost estimate',
+}
+
 export function PlanLimits() {
   const qc = useQueryClient()
   const [forceRefresh, setForceRefresh] = useState(false)
@@ -43,7 +55,8 @@ export function PlanLimits() {
           <div className="flex items-center justify-between">
             <span className="font-semibold capitalize">{q.provider}</span>
             <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-ink-2">
-              {q.availability} • {q.provenance}
+              {AVAILABILITY[q.availability] ?? q.availability}
+              {PROVENANCE[q.provenance]}
             </span>
           </div>
           {q.account_identity && (

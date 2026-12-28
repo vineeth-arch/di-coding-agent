@@ -32,6 +32,7 @@ Bun.serve({ port: Number(port), hostname: '127.0.0.1', async fetch(req) {
   return Response.json({ ok: true, instance_id: c.instanceId ?? process.env.JAZ_INSTANCE_ID, version: c.version ?? 'v0.1.24',
     draining: c.draining === process.pid, auth_required: false, capabilities: { thread_marks: true }, pid: process.pid })
 } })
+process.stderr.write('WARN plugin sync failed\\n')
 appendFileSync(dir + '/spawns', process.pid + '\\n')
 `)
 
@@ -165,6 +166,13 @@ test('a crashed backend restarts after 0.5, 2 and 5 s, then reports why it gave 
   await crash()
   await until(() => statuses.find((s) => s.state === 'restarting' && s.attempt === 1))
 }, 40_000)
+
+test('a killed backend is not explained by unrelated output', async () => {
+  expect((await backend.startLocalBackend()).ok).toBe(true)
+  process.kill(spawns()[0], 'SIGKILL')
+  const status = await until(() => statuses.find((s) => s.state === 'restarting'))
+  expect(status.reason).toBe('backend was killed by SIGKILL')
+})
 
 test('an intentional stop never restarts', async () => {
   expect((await backend.startLocalBackend()).ok).toBe(true)

@@ -45,6 +45,12 @@ import {
   type QuickDictateState,
 } from '@shared/assistant'
 
+// Electron wraps errors as "Error invoking remote method '…': Error: <message>"; people only need the message.
+const invoke: typeof ipcRenderer.invoke = (channel, ...args) =>
+  ipcRenderer.invoke(channel, ...args).catch((error: Error) => {
+    throw new Error(error.message.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, ''))
+  })
+
 const cloudConfig = readNodeCloudConfig(process.env)
 const apiBaseUrl = process.env['JAZ_API_URL'] ?? (cloudConfig.localEnabled ? LOCAL_BACKEND_URL : cloudConfig.cloudUrl || LOCAL_BACKEND_URL)
 
@@ -71,7 +77,7 @@ const connectionSession: ConnectionSessionAPI = {
     return result
   },
   update: (request) => sessionRequest<SessionSnapshot>(request),
-  local: (document, revision) => ipcRenderer.invoke(LOCAL_SESSION_CHANNEL, document, revision),
+  local: (document, revision) => invoke(LOCAL_SESSION_CHANNEL, document, revision),
   subscribe: (handler) => {
     const listener = (_event: unknown, value: { document: number; snapshot: SessionSnapshot }) => {
       if (value.document === sessionDocument) {
@@ -87,32 +93,32 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
   installClaudeVoice()
 } else {
   contextBridge.exposeInMainWorld('jaz', {
-    holdToQuit: (enabled?: boolean): Promise<boolean> => ipcRenderer.invoke('jaz:hold-to-quit', enabled),
+    holdToQuit: (enabled?: boolean): Promise<boolean> => invoke('jaz:hold-to-quit', enabled),
     claudeVoice,
     connectionSession,
     browserPasswords,
     browserDownloads,
     browserPasskeyFallback: process.argv.includes(BROWSER_PASSKEY_FALLBACK_ARGUMENT),
     fileActions: {
-      canReveal: (backendUrl, sessionId) => ipcRenderer.invoke(FILE_ACTIONS_CHANNEL, 'canReveal', backendUrl, sessionId),
-      reveal: (backendUrl, sessionId, path) => ipcRenderer.invoke(FILE_ACTIONS_CHANNEL, 'reveal', backendUrl, sessionId, path),
+      canReveal: (backendUrl, sessionId) => invoke(FILE_ACTIONS_CHANNEL, 'canReveal', backendUrl, sessionId),
+      reveal: (backendUrl, sessionId, path) => invoke(FILE_ACTIONS_CHANNEL, 'reveal', backendUrl, sessionId, path),
     } satisfies FileActionsAPI,
     claudeConfigFiles: {
-      configDir: () => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'configDir'),
-      readText: (path) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'readText', path),
-      writeText: (path, content) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'writeText', path, content),
-      listDir: (path) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'listDir', path),
-      removeFile: (path) => ipcRenderer.invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'removeFile', path),
+      configDir: () => invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'configDir'),
+      readText: (path) => invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'readText', path),
+      writeText: (path, content) => invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'writeText', path, content),
+      listDir: (path) => invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'listDir', path),
+      removeFile: (path) => invoke(CLAUDE_CONFIG_FILES_CHANNEL, 'removeFile', path),
     } satisfies ClaudeConfigFilesAPI,
     desktopApps: {
-      list: () => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}list`),
-      get: (appId) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}get`, appId),
-      install: (input) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}install`, input),
-      uninstall: (appId) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}uninstall`, appId),
-      open: (appId) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}open`, appId),
-      reveal: (appId) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}reveal`, appId),
+      list: () => invoke(`${DESKTOP_APPS_CHANNEL}list`),
+      get: (appId) => invoke(`${DESKTOP_APPS_CHANNEL}get`, appId),
+      install: (input) => invoke(`${DESKTOP_APPS_CHANNEL}install`, input),
+      uninstall: (appId) => invoke(`${DESKTOP_APPS_CHANNEL}uninstall`, appId),
+      open: (appId) => invoke(`${DESKTOP_APPS_CHANNEL}open`, appId),
+      reveal: (appId) => invoke(`${DESKTOP_APPS_CHANNEL}reveal`, appId),
       setPermissions: (appId, bundleSha256, permissions, scopedFolders, allowDesktopFullAccess) =>
-        ipcRenderer.invoke(
+        invoke(
           `${DESKTOP_APPS_CHANNEL}setPermissions`,
           appId,
           bundleSha256,
@@ -121,27 +127,27 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
           allowDesktopFullAccess,
         ),
       syncBundle: (appId, bundleSha256, declaredCapabilities) =>
-        ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}syncBundle`, appId, bundleSha256, declaredCapabilities),
-      setAlwaysOnTop: (appId, enabled) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}setAlwaysOnTop`, appId, enabled),
-      showNotification: (appId, title, body) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}showNotification`, appId, title, body),
-      registerShortcut: (appId, accelerator) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}registerShortcut`, appId, accelerator),
-      setTray: (appId, enabled, title) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}setTray`, appId, enabled, title),
-      pickScopedFolder: (appId) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}pickScopedFolder`, appId),
-      fsList: (appId, folderPath, relPath) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}fsList`, appId, folderPath, relPath),
-      fsRead: (appId, folderPath, relPath) => ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}fsRead`, appId, folderPath, relPath),
+        invoke(`${DESKTOP_APPS_CHANNEL}syncBundle`, appId, bundleSha256, declaredCapabilities),
+      setAlwaysOnTop: (appId, enabled) => invoke(`${DESKTOP_APPS_CHANNEL}setAlwaysOnTop`, appId, enabled),
+      showNotification: (appId, title, body) => invoke(`${DESKTOP_APPS_CHANNEL}showNotification`, appId, title, body),
+      registerShortcut: (appId, accelerator) => invoke(`${DESKTOP_APPS_CHANNEL}registerShortcut`, appId, accelerator),
+      setTray: (appId, enabled, title) => invoke(`${DESKTOP_APPS_CHANNEL}setTray`, appId, enabled, title),
+      pickScopedFolder: (appId) => invoke(`${DESKTOP_APPS_CHANNEL}pickScopedFolder`, appId),
+      fsList: (appId, folderPath, relPath) => invoke(`${DESKTOP_APPS_CHANNEL}fsList`, appId, folderPath, relPath),
+      fsRead: (appId, folderPath, relPath) => invoke(`${DESKTOP_APPS_CHANNEL}fsRead`, appId, folderPath, relPath),
       fsWrite: (appId, folderPath, relPath, content) =>
-        ipcRenderer.invoke(`${DESKTOP_APPS_CHANNEL}fsWrite`, appId, folderPath, relPath, content),
+        invoke(`${DESKTOP_APPS_CHANNEL}fsWrite`, appId, folderPath, relPath, content),
     } satisfies DesktopAppsAPI,
     computer: {
-      status: () => ipcRenderer.invoke(COMPUTER_CHANNEL + 'status'),
-      begin: (id, session) => ipcRenderer.invoke(COMPUTER_CHANNEL + 'begin', id, session),
-      call: (id, action) => ipcRenderer.invoke(COMPUTER_CHANNEL + 'call', id, action),
-      end: (id) => ipcRenderer.invoke(COMPUTER_CHANNEL + 'end', id),
-      cancel: (id) => ipcRenderer.invoke(COMPUTER_CHANNEL + 'cancel', id),
+      status: () => invoke(COMPUTER_CHANNEL + 'status'),
+      begin: (id, session) => invoke(COMPUTER_CHANNEL + 'begin', id, session),
+      call: (id, action) => invoke(COMPUTER_CHANNEL + 'call', id, action),
+      end: (id) => invoke(COMPUTER_CHANNEL + 'end', id),
+      cancel: (id) => invoke(COMPUTER_CHANNEL + 'cancel', id),
     } satisfies ComputerAPI,
     systemPermissions: {
-      status: () => ipcRenderer.invoke(SYSTEM_PERMISSIONS_CHANNEL + 'status'),
-      allow: (permission) => ipcRenderer.invoke(SYSTEM_PERMISSIONS_CHANNEL + 'allow', permission),
+      status: () => invoke(SYSTEM_PERMISSIONS_CHANNEL + 'status'),
+      allow: (permission) => invoke(SYSTEM_PERMISSIONS_CHANNEL + 'allow', permission),
     } satisfies SystemPermissionsAPI,
     permissionGuide: {
       drag: () => ipcRenderer.send(PERMISSION_GUIDE_CHANNEL + 'drag'),
@@ -197,10 +203,10 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
       sendQuickDictateCommand: (command) => ipcRenderer.send(`${ASSISTANT_CHANNEL}pill-command`, command),
     } satisfies AssistantAPI,
     dictation: {
-      availability: () => ipcRenderer.invoke('jaz:dictation:availability'),
-      start: (id) => ipcRenderer.invoke('jaz:dictation:start', id),
-      stop: (id) => ipcRenderer.invoke('jaz:dictation:stop', id),
-      cancel: (id) => ipcRenderer.invoke('jaz:dictation:cancel', id),
+      availability: () => invoke('jaz:dictation:availability'),
+      start: (id) => invoke('jaz:dictation:start', id),
+      stop: (id) => invoke('jaz:dictation:stop', id),
+      cancel: (id) => invoke('jaz:dictation:cancel', id),
       onEvent: (handler) => {
         const listener = (_event: unknown, id: string, event: DictationEvent) => handler(id, event)
         ipcRenderer.on('jaz:dictation:event', listener)
@@ -208,13 +214,13 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
       },
     } satisfies DictationAPI,
     browserProfiles: {
-      list: () => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.list),
-      import: (profileId, selection) => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.import, profileId, selection),
-      bitwardenStatus: () => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.bitwardenStatus),
-      importBitwarden: (input) => ipcRenderer.invoke(BROWSER_PROFILE_CHANNELS.bitwardenImport, input),
+      list: () => invoke(BROWSER_PROFILE_CHANNELS.list),
+      import: (profileId, selection) => invoke(BROWSER_PROFILE_CHANNELS.import, profileId, selection),
+      bitwardenStatus: () => invoke(BROWSER_PROFILE_CHANNELS.bitwardenStatus),
+      importBitwarden: (input) => invoke(BROWSER_PROFILE_CHANNELS.bitwardenImport, input),
     } satisfies BrowserProfileAPI,
     browserCommand: (request: BrowserCommandRequest): Promise<unknown> =>
-      ipcRenderer.invoke(BROWSER_COMMAND_CHANNEL, request),
+      invoke(BROWSER_COMMAND_CHANNEL, request),
     encryptCredential: (value: string): string => {
       const result = ipcRenderer.sendSync('jaz:credential-encryption', 'encrypt', value) as { value?: string; error?: string }
       if (result.error || !result.value) {
@@ -239,15 +245,15 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
       ipcRenderer.send('jaz:set-native-theme', source),
     setWindowButtonsVisible: (visible: boolean) => ipcRenderer.send('jaz:set-window-buttons-visible', visible),
     startLocalBackend: (): Promise<{ ok: boolean; url?: string; key?: string; error?: string }> =>
-      ipcRenderer.invoke('jaz:start-local-backend'),
-    getBackendStatus: (): Promise<BackendStatus> => ipcRenderer.invoke('jaz:get-backend-status'),
+      invoke('jaz:start-local-backend'),
+    getBackendStatus: (): Promise<BackendStatus> => invoke('jaz:get-backend-status'),
     onBackendStatus: (handler: (status: BackendStatus) => void): (() => void) => {
       const listener = (_event: unknown, status: BackendStatus): void => handler(status)
       ipcRenderer.on('jaz:backend-status', listener)
       return () => ipcRenderer.removeListener('jaz:backend-status', listener)
     },
-    openLogs: (): Promise<void> => ipcRenderer.invoke('jaz:open-logs'),
-    beginOidcSignIn: (): Promise<{ redirectUri?: string } | void> => ipcRenderer.invoke('jaz:oidc-begin'),
+    openLogs: (): Promise<void> => invoke('jaz:open-logs'),
+    beginOidcSignIn: (): Promise<{ redirectUri?: string } | void> => invoke('jaz:oidc-begin'),
     onOidcCallback: (handler: (url: string) => void): (() => void) => {
       const listener = (_event: unknown, url: unknown): void => {
         if (typeof url === 'string') handler(url)
@@ -255,14 +261,14 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
       ipcRenderer.on('jaz:oidc-callback', listener)
       return () => ipcRenderer.removeListener('jaz:oidc-callback', listener)
     },
-    pickDirectory: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke('jaz:pick-directory', defaultPath),
+    pickDirectory: (defaultPath?: string): Promise<string | null> => invoke('jaz:pick-directory', defaultPath),
     configureNotifications: (config: NotificationConfig): Promise<boolean> =>
-      ipcRenderer.invoke('jaz:configure-notifications', config),
-    notchAccess: (): Promise<NotchAccess> => ipcRenderer.invoke('jaz:notifications:notch-access'),
-    shareFocusStatus: (): Promise<NotchAccess> => ipcRenderer.invoke('jaz:notifications:share-focus'),
-    getUpdateStatus: (): Promise<UpdateStatus> => ipcRenderer.invoke('jaz:get-update-status'),
+      invoke('jaz:configure-notifications', config),
+    notchAccess: (): Promise<NotchAccess> => invoke('jaz:notifications:notch-access'),
+    shareFocusStatus: (): Promise<NotchAccess> => invoke('jaz:notifications:share-focus'),
+    getUpdateStatus: (): Promise<UpdateStatus> => invoke('jaz:get-update-status'),
     installUpdate: (): Promise<{ ok: boolean; error?: string }> =>
-      ipcRenderer.invoke('jaz:install-update'),
+      invoke('jaz:install-update'),
     onUpdateStatus: (handler: (status: UpdateStatus) => void): (() => void) => {
       const listener = (_event: unknown, status: unknown): void => {
         if (
@@ -285,7 +291,7 @@ if (process.argv.includes(CLAUDE_VOICE_ARGUMENT)) {
       width: number
       height: number
     }): Promise<{ ok: boolean; data?: string; denied?: boolean }> =>
-      ipcRenderer.invoke('jaz:capture-screen-rect', rect),
+      invoke('jaz:capture-screen-rect', rect),
     hideLauncher: () => ipcRenderer.send('jaz:hide-launcher'),
     onLauncherShown: (handler: () => void): (() => void) => {
       const listener = (): void => handler()
