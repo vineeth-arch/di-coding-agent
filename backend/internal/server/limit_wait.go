@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,20 +14,43 @@ import (
 )
 
 const (
-	limitWaitCheckEvery = 30 * time.Second
+	limitWaitCheckEvery = 5 * time.Second
 	limitWaitMargin     = time.Minute
 	maxLimitReschedules = 3
 
-	// limitTurnPrefix marks the ID of a turn that continues after a reset.
+	// limitTurnPrefix marks the ID of a turn that continues by itself. A network
+	// retry adds networkMark, its number and, when it retries the continuation
+	// after a limit reset, limitedMark, so the counts are stored with the turn
+	// and a turn the person starts has none.
 	limitTurnPrefix = "limit-reset-"
+	networkMark     = "network-"
+	limitedMark     = "limited-"
 
 	limitPrompt = "The usage limit that stopped you has reset. Continue the task you were working on. First inspect what was already done and the existing results; do not repeat completed work, and never replay an uncertain operation."
 
+	networkPrompt = "The connection to the provider failed. Continue the task you were working on. First inspect what was already done and the existing results; do not repeat completed work, and never replay an uncertain operation."
+
+	offlineNotice      = "The provider could not be reached after 3 retries. When you are back online, send a message to try again."
 	noResetNotice      = "Usage limit reached. No reset time is known, so this chat will not continue by itself."
 	limitedAgainNotice = "Usage limit reached again after this chat continued once by itself. Send a message when you want it to go on."
 	stillLimitedNotice = "The usage limit is still reached, so this chat will not continue by itself."
-	notContinuedNotice = "Could not continue after the usage limit reset: "
+	notContinuedNotice = "Could not continue this chat by itself: "
 )
+
+var networkRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
+
+// networkRetry reads a turn ID: which network retry it is, and whether it
+// already used the one continuation after a limit reset.
+func networkRetry(turnID string) (number int, afterLimit bool) {
+	rest, continued := strings.CutPrefix(turnID, limitTurnPrefix)
+	rest, retry := strings.CutPrefix(rest, networkMark)
+	if !continued || !retry {
+		return 0, continued
+	}
+	digit, rest, _ := strings.Cut(rest, "-")
+	number, _ = strconv.Atoi(digit)
+	return number, strings.HasPrefix(rest, limitedMark)
+}
 
 // limitWaiter is an AutoFailover that can also continue a thread after its
 // limit resets.
@@ -41,8 +65,7 @@ type limitWaiter interface {
 // were settled when they ended, so they never continue.
 func (s *Server) recordLimitWait(ctx context.Context, before storage.Session, ended storage.Turn, errText string, failed bool) {
 	waiter, ok := s.AutoFailover.(limitWaiter)
-	if !ok || ended.StartedAt.IsZero() || ended.Output != nil || len(ended.Owes) > 0 ||
-		ended.PendingMessage != nil && ended.PendingMessage.Output != nil ||
+	if !ok || !unattended(ended) ||
 		failover.ClassifyFailure(errText, 0, "").Category != failover.FailureQuotaExhausted ||
 		// A turn that ended well waits for nothing, however near its limit is.
 		!failed && !failover.IsLimitMessage(errText) {
@@ -54,7 +77,7 @@ func (s *Server) recordLimitWait(ctx context.Context, before storage.Session, en
 	}
 	// One continuation for each turn the person started, so an unattended
 	// thread cannot use up limit after limit.
-	if strings.HasPrefix(ended.ID, limitTurnPrefix) {
+	if _, afterLimit := networkRetry(ended.ID); afterLimit {
 		s.postLimitNotice(session.ID, limitedAgainNotice)
 		return
 	}
@@ -69,13 +92,45 @@ func (s *Server) recordLimitWait(ctx context.Context, before storage.Session, en
 		return
 	}
 	wait.ResumeAt = at.UTC()
-	unlock := s.lockSession(session.ID)
+	s.saveWait(waits, wait, ended)
+}
+
+// recordNetworkWait notes when a turn whose provider could not be reached is
+// tried again, on the same agent and model.
+func (s *Server) recordNetworkWait(before storage.Session, ended storage.Turn, errText string) {
+	waiter, ok := s.AutoFailover.(limitWaiter)
+	if !ok || !unattended(ended) || failover.ClassifyFailure(errText, 0, "").Category != failover.FailureNetworkFailure {
+		return
+	}
+	session, err := s.Store.LoadSession(before.ID)
+	if err != nil || session.RuntimeRef == nil || !sameAgent(session, limitWaitFor(before, ended)) || !waiter.MayWait(session) {
+		return
+	}
+	done, _ := networkRetry(ended.ID)
+	if done >= len(networkRetryDelays) {
+		s.postLimitNotice(session.ID, offlineNotice)
+		return
+	}
+	waits := waiter.LimitWaits()
+	wait := limitWaitFor(session, ended)
+	wait.Retry, wait.ResumeAt = done+1, waits.Now().Add(networkRetryDelays[done]).UTC()
+	s.saveWait(waits, wait, ended)
+}
+
+// unattended reports a turn that nobody else was waiting on.
+func unattended(ended storage.Turn) bool {
+	return !ended.StartedAt.IsZero() && ended.Output == nil && len(ended.Owes) == 0 &&
+		(ended.PendingMessage == nil || ended.PendingMessage.Output == nil)
+}
+
+func (s *Server) saveWait(waits *failover.Service, wait failover.LimitWait, ended storage.Turn) {
+	unlock := s.lockSession(wait.SessionID)
 	defer unlock()
-	if session, err = s.Store.LoadSession(session.ID); err != nil || overtaken(session, ended) {
+	if session, err := s.Store.LoadSession(wait.SessionID); err != nil || overtaken(session, ended) {
 		return
 	}
 	if err := waits.SaveWait(wait); err != nil {
-		s.logger().Error("save limit wait", "session", session.ID, "error", err)
+		s.logger().Error("save wait", "session", wait.SessionID, "error", err)
 	}
 }
 
@@ -152,12 +207,21 @@ func (s *Server) checkLimitWait(ctx context.Context, waiter limitWaiter, wait fa
 		waits.TakeWait(wait)
 		return
 	}
-	if err != nil || waits.Now().Before(wait.ResumeAt.Add(limitWaitMargin)) {
+	if err != nil {
+		return
+	}
+	if wait.Retry > 0 {
+		if !waits.Now().Before(wait.ResumeAt) {
+			s.continueWait(waiter, wait)
+		}
+		return
+	}
+	if waits.Now().Before(wait.ResumeAt.Add(limitWaitMargin)) {
 		return
 	}
 	reached, reset := waits.QuotaReset(ctx, wait.Agent, wait.ModelProvider)
 	if !reached {
-		s.continueAfterReset(waiter, wait)
+		s.continueWait(waiter, wait)
 		return
 	}
 	if wait.Reschedules < maxLimitReschedules && failover.UsableReset(reset, waits.Now()) {
@@ -171,9 +235,9 @@ func (s *Server) checkLimitWait(ctx context.Context, waiter limitWaiter, wait fa
 	}
 }
 
-// continueAfterReset removes the wait and only then queues the turn, so a
+// continueWait removes the wait and only then queues the turn, so a
 // crash between the two loses the continuation and never runs it twice.
-func (s *Server) continueAfterReset(waiter limitWaiter, wait failover.LimitWait) {
+func (s *Server) continueWait(waiter limitWaiter, wait failover.LimitWait) {
 	queued := func() bool {
 		unlock := s.lockSession(wait.SessionID)
 		defer unlock()
@@ -191,10 +255,17 @@ func (s *Server) continueAfterReset(waiter limitWaiter, wait failover.LimitWait)
 			!waiter.LimitWaits().TakeWait(wait) {
 			return false
 		}
-		message := storage.NewInternalQueuedMessage(limitPrompt)
-		message.ID = limitTurnPrefix + uuid.NewString()
+		prompt, id := limitPrompt, limitTurnPrefix
+		if wait.Retry > 0 {
+			prompt, id = networkPrompt, id+networkMark+strconv.Itoa(wait.Retry)+"-"
+			if _, afterLimit := networkRetry(wait.TurnID); afterLimit {
+				id += limitedMark
+			}
+		}
+		message := storage.NewInternalQueuedMessage(prompt)
+		message.ID = id + uuid.NewString()
 		if err := s.Store.QueueTurn(storage.TurnDelivery{SessionID: session.ID, Message: message}); err != nil {
-			s.logger().Error("queue continuation after limit reset", "session", session.ID, "error", err)
+			s.logger().Error("queue continuation", "session", session.ID, "error", err)
 			return false
 		}
 		return true

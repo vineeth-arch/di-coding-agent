@@ -125,13 +125,16 @@ func (s *Server) finishTurnWithFailover(job acp.Job) (string, storage.Turn, erro
 		s.drainQueueSoon(delivery.SessionID)
 	}
 	trigger := s.failoverTrigger(session, job)
-	// A stop that makes way for a steered prompt leaves the next turn to it.
-	if trigger == "" && status != storage.StatusInterrupted && (job.State != acp.StateCancelled || session.PendingSteer == nil) {
-		s.drainQueueSoon(job.ID)
-	}
 	var turn storage.Turn
 	if session.Turn != nil {
 		turn = *session.Turn
+	}
+	if trigger == "" && job.State == acp.StateFailed {
+		s.recordNetworkWait(session, turn, job.Error)
+	}
+	// A stop that makes way for a steered prompt leaves the next turn to it.
+	if trigger == "" && status != storage.StatusInterrupted && (job.State != acp.StateCancelled || session.PendingSteer == nil) {
+		s.drainQueueSoon(job.ID)
 	}
 	return trigger, turn, nil
 }

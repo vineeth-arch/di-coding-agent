@@ -15,7 +15,7 @@ export function LimitWaitNotice({ sessionId }: { sessionId: string }) {
   const queryKey = ['limit-wait', sessionId]
   const { data } = useQuery({
     queryKey,
-    queryFn: () => get<{ resume_at?: string }>(path(sessionId)),
+    queryFn: () => get<{ resume_at?: string; reason?: 'network' }>(path(sessionId)),
     refetchInterval: 10_000,
     refetchOnMount: 'always',
   })
@@ -30,7 +30,8 @@ export function LimitWaitNotice({ sessionId }: { sessionId: string }) {
     <div role="status" className="mb-2 flex items-center gap-2 rounded-control bg-accent-soft px-3 py-1.5 text-[12px] tabular-nums text-accent-strong ring-1 ring-accent/25">
       <Clock3 size={13} aria-hidden className="shrink-0" />
       <span className="min-w-0 flex-1">
-        Usage limit reached. This chat continues at {when(new Date(data.resume_at))}.
+        {data.reason === 'network' ? 'Waiting for the network. This chat retries' : 'Usage limit reached. This chat continues'} at{' '}
+        {when(new Date(data.resume_at))}.
         {cancel.isError ? ' Cancel failed, try again.' : ''}
       </span>
       <button

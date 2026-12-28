@@ -96,7 +96,7 @@ func (m *Manager) openConn(ctx context.Context, name string, cfg AgentConfig, en
 	if err := m.checkPrivacy(name, cfg); err != nil {
 		return nil, nil, err
 	}
-	if err := m.checkSpend(name, cfg, env); err != nil {
+	if err := m.checkSpend(name, cfg, env, cwd); err != nil {
 		return nil, nil, err
 	}
 	if cfg.URL != "" {

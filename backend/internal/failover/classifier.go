@@ -73,7 +73,12 @@ func ClassifyFailure(errText string, statusCode int, airCategory string) Failure
 		}
 	}
 
-	if containsAny(lower, "connection refused", "dial tcp", "no such host", "network", "i/o timeout", "tls handshake") {
+	// A bare "network" also appears in file names and sandbox messages, so only
+	// the phrases that mean the provider was not reached count.
+	if containsAny(lower, "connection refused", "connectionrefused", "dial tcp", "no such host", "i/o timeout", "tls handshake",
+		"network error", "network failure", "network is unreachable", "enetunreach", "econnrefused", "enotfound", "getaddrinfo",
+		"unable to connect to api", "api error: connection error", "error sending request",
+	) {
 		return FailureClassification{
 			Category:         FailureNetworkFailure,
 			EligibleFallback: false,
