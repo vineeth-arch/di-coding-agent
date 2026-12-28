@@ -38,11 +38,15 @@ async function mount(patch = PATCH, comments = [], props = {}) {
   let save
   let remove
   ;({ save, remove } = review())
-  const draw = () => root.render(createElement(DiffView, { patch: state.patch ?? patch, ...props, review: { path: 'a.ts', comments: state.comments, save, remove } }))
+  const draw = () => state.closed || root.render(createElement(DiffView, { patch: state.patch ?? patch, ...props, review: { path: 'a.ts', comments: state.comments, save, remove } }))
   await act(async () => draw())
   const all = () => host.all()
   return {
     host,
+    unmount: () => {
+      state.closed = true
+      return act(async () => root.unmount())
+    },
     state,
     adds: () => all().filter((el) => el.hasAttribute('data-line')),
     find: (label) => all().find((el) => el.getAttribute('aria-label') === label),
@@ -104,6 +108,20 @@ test('a comment is written with the keyboard, saved with Cmd+Enter and dropped w
   expect(view.state.saved).toMatchObject([{ path: 'a.ts', side: 'new', start: 2, end: 2, lines: ['TWO'], body: 'rename this' }])
   expect(view.text()).toContain('rename this')
   expect(document.activeElement).toBe(line)
+})
+
+test('typed text is kept as a comment when another line is opened or the file is closed', async () => {
+  const view = await mount()
+  await click(view.find('Comment on new line 2'))
+  await type(view.find('Comment on new line 2 text'), 'first')
+  await click(view.find('Comment on new line 4'))
+  expect(view.state.saved).toMatchObject([{ start: 2, body: 'first' }])
+  expect(view.find('Comment on new line 4 text').value).toBe('')
+  await click(view.find('Comment on new line 1'))
+  expect(view.state.saved).toHaveLength(1)
+  await type(view.find('Comment on new line 1 text'), 'second')
+  await view.unmount()
+  expect(view.state.saved).toMatchObject([{ start: 2 }, { start: 1, body: 'second' }])
 })
 
 test('Shift+arrows then Enter, Shift-click and dragging each comment a range', async () => {

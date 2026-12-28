@@ -1,5 +1,5 @@
 import { Pencil, Trash2 } from 'lucide-react'
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { Button } from '@/components/ui/Button'
 import { placeComment, selectLines, type DiffComment, type LineRange } from '@/lib/diff/comments'
 import type { DiffHunk } from '@/lib/diff/parseUnifiedDiff'
@@ -33,9 +33,9 @@ export function useLineComments(review: DiffReview | undefined, hunks: DiffHunk[
   const body = useRef('')
   const anchor = useRef<number | null>(null)
   const dragging = useRef<Span | null>(null)
-  const latest = useRef({ review, hunks, truncated, span })
+  const latest = useRef({ review, hunks, truncated, span, draft })
   useLayoutEffect(() => {
-    latest.current = { review, hunks, truncated, span }
+    latest.current = { review, hunks, truncated, span, draft }
   })
 
   const buttons = () => Array.from(table.current?.querySelectorAll<HTMLButtonElement>('[data-line]') ?? [])
@@ -45,6 +45,15 @@ export function useLineComments(review: DiffReview | undefined, hunks: DiffHunk[
     if (all.length && !all.some((button) => button.tabIndex === 0)) all[0].tabIndex = 0
   }, [hunks, reviewing])
 
+  // Only Cancel discards typed text: leaving an open editor any other way saves it.
+  const [keep] = useState(() => () => {
+    const { draft, review } = latest.current
+    if (!draft || !review || !body.current.trim()) return
+    const { row: _, ...comment } = draft
+    review.save({ ...comment, body: body.current.trim() })
+  })
+  useEffect(() => keep, [keep])
+
   const [actions] = useState<RowActions>(() => {
     const open = (from: number, to: number) => {
       const { review, hunks, truncated } = latest.current
@@ -52,6 +61,7 @@ export function useLineComments(review: DiffReview | undefined, hunks: DiffHunk[
       setSpan(null)
       if (!picked || !review) return
       const { rows, ...range } = picked
+      keep()
       anchor.current = from
       body.current = ''
       setDraft({ ...range, id: crypto.randomUUID(), path: review.path, body: '', row: rows[1] })
