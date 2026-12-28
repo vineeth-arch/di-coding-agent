@@ -88,9 +88,9 @@ export function GitHubPanel() {
           {repoText.trim() && !validRepo(repoText) && <p className="text-[12px] text-ink-2">Enter the repository as owner/name.</p>}
           {ready && (
             <>
-              <Issues key={repo} repo={repo} />
-              <Pulls key={repo} repo={repo} />
-              <Runs key={repo} repo={repo} />
+              <Issues key={`issues-${repo}`} repo={repo} />
+              <Pulls key={`pulls-${repo}`} repo={repo} />
+              <Runs key={`runs-${repo}`} repo={repo} />
             </>
           )}
           <IssueToPR />
