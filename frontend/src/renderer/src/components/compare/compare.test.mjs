@@ -153,4 +153,19 @@ test('only a finished column can be kept, and nothing is archived before confirm
     ['/v1/di/compare/c/kept', { thread_id: 'a' }],
     ['/v1/threads/b/user-state', { archived: true }],
   ])
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const done = page('b', 'idle')
+  await act(async () => {
+    client.setQueryData(['di-compare', 'c'], (record) => ({ ...record, kept_thread_id: 'a' }))
+    client.setQueryData(['di-compare', 'thread', 'b'], done)
+    await settle()
+  })
+  // Archiving b failed, so keeping a can be finished.
+  expect(buttons('Keep this one')).toHaveLength(2)
+  await act(async () => {
+    client.setQueryData(['di-compare', 'thread', 'b'], { ...done, session: { ...done.session, archived: true } })
+    await settle()
+  })
+  expect(buttons('Keep this one')).toHaveLength(0)
 })

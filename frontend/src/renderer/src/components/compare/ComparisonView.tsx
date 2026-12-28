@@ -64,6 +64,11 @@ export function ComparisonView({ compareId, onOpen }: { compareId: string; onOpe
     state: columnState(choice, threads[index].data, isStarting(compareId, index)),
     changedFiles: changes[index].data?.files.length,
   }))
+  const archived = (index: number) => Boolean(threads[index].data?.session.archived)
+  // Once the others are archived there is nothing left for the kept one to do.
+  const canKeep = (index: number) => columns[index].state === 'done' && columns.length > 1 && !archived(index) &&
+    !(record.data.kept_thread_id === choices[index].thread_id &&
+      columns.every(({ choice }, other) => other === index || !live(choice) || archived(other)))
   const plan = confirming === undefined ? undefined : keepPlan(columns, confirming)
 
   const retry = async (index: number) => {
@@ -151,7 +156,7 @@ export function ComparisonView({ compareId, onOpen }: { compareId: string; onOpe
                 <div className="flex flex-wrap gap-1">
                   {state === 'needs_you' ? <Button size="sm" variant="primary" onClick={() => onOpen(choice.thread_id!)}>Answer in chat</Button> : null}
                   {live(choice) ? <Button size="sm" variant="soft" onClick={() => onOpen(choice.thread_id!)}>Open chat</Button> : null}
-                  {state === 'done' && columns.length > 1 ? <Button size="sm" variant="soft" onClick={() => setConfirming(index)}>Keep this one</Button> : null}
+                  {canKeep(index) ? <Button size="sm" variant="soft" onClick={() => setConfirming(index)}>Keep this one</Button> : null}
                   {!choice.thread_id && state !== 'starting' ? (
                     heldSubmission(compareId)
                       ? <Button size="sm" variant="soft" onClick={() => void retry(index)}>Retry</Button>
@@ -178,7 +183,7 @@ export function ComparisonView({ compareId, onOpen }: { compareId: string; onOpe
           <ul className="list-disc pl-5 text-ink">
             {plan?.lines.map((line) => <li key={line}>{line}</li>)}
           </ul>
-          <p>Archiving removes a chat’s worktree folder. Uncommitted changes are first committed to its jaz/ branch, without commit hooks.</p>
+          <p>An archived chat’s worktree folder is removed later, usually within two hours. Uncommitted changes are first committed to its jaz/ branch, without commit hooks.</p>
           <p>Files Git ignores, such as build output and local env files, are deleted with the folder.</p>
           <p>A folder with both, or one Git cannot tidy safely, stays on disk. A chat still working carries on until it finishes.</p>
         </div>
