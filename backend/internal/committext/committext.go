@@ -226,14 +226,20 @@ func secret(name string) bool {
 	base := path.Base(name)
 	ext := path.Ext(strings.TrimPrefix(base, "."))
 	switch ext {
-	case ".env", ".pem", ".key":
+	case ".env", ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk":
 		return true
 	case "", ".json", ".yml", ".yaml", ".toml", ".ini", ".xml", ".txt", ".csv":
 		if strings.HasSuffix(strings.TrimSuffix(base, ext), "credentials") {
 			return true
 		}
 	}
-	return base == ".netrc" || strings.HasPrefix(base, "id_rsa") || strings.HasPrefix(base, "id_ed25519")
+	switch base {
+	case ".netrc", ".npmrc", ".pypirc", ".pgpass":
+		return true
+	}
+	return slices.ContainsFunc([]string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"}, func(key string) bool {
+		return strings.HasPrefix(base, key)
+	})
 }
 
 // output runs git and reads at most a little more than a prompt can hold,

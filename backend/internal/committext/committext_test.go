@@ -91,7 +91,8 @@ func TestWriteDraftsFromTheDiffThroughTheThreadsOwnAgent(t *testing.T) {
 
 func TestWriteKeepsSecretsOutOfThePrompt(t *testing.T) {
 	dir := repo(t)
-	for _, name := range []string{".env", "web/.env.local", "cert.pem", "server.key", ".secrets", "id_rsa.pub", "aws/credentials", "client_credentials.json"} {
+	for _, name := range []string{".env", "web/.env.local", "cert.pem", "server.key", ".secrets", "id_rsa.pub", "aws/credentials", "client_credentials.json",
+		".npmrc", "web/.pypirc", ".pgpass", "sign.p12", "sign.pfx", "release.jks", "release.keystore", "putty.ppk", "id_ecdsa", "id_dsa"} {
 		write(t, dir, name, "hunter-two-"+name+"\n")
 	}
 	// An untracked link must show its target's name, not its content.
@@ -112,7 +113,7 @@ func TestWriteKeepsSecretsOutOfThePrompt(t *testing.T) {
 	if !strings.Contains(prompt, "[REDACTED]") || !strings.Contains(prompt, "keeps source") {
 		t.Fatalf("prompt:\n%s", prompt)
 	}
-	if !strings.Contains(draft.Note, "secrets: 8") {
+	if !strings.Contains(draft.Note, "secrets: 18") {
 		t.Fatalf("note = %q", draft.Note)
 	}
 }
