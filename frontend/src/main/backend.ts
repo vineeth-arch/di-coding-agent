@@ -213,13 +213,18 @@ function formatLogValue(value: LogValue): string {
 
 let loginEnv: Promise<NodeJS.ProcessEnv> | null = null
 
-// An interactive login shell can take seconds, so it is read without blocking and once per launch.
+// An interactive login shell can take seconds, so it is read without blocking, until it succeeds once.
 async function readLoginEnv(): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = {}
   if (process.platform !== 'darwin') return env
   const shell = process.env['SHELL']?.trim() || '/bin/zsh'
   try {
-    const run = promisify(execFile)(shell, ['-l', '-i', '-c', loginShellEnvCommand()], { encoding: 'utf8', timeout: 3_000 })
+    const run = promisify(execFile)(shell, ['-l', '-i', '-c', loginShellEnvCommand()], {
+      encoding: 'utf8',
+      timeout: 3_000,
+      // An interactive shell ignores SIGTERM.
+      killSignal: 'SIGKILL',
+    })
     run.child.stdin?.end()
     for (const entry of (await run).stdout.split(/\r?\n/)) {
       if (!entry.startsWith('__JAZ_ENV__')) continue
@@ -230,8 +235,10 @@ async function readLoginEnv(): Promise<NodeJS.ProcessEnv> {
       const value = entry.slice(index + 1).trim()
       if (value) env[key] = value
     }
-  } catch {
-    // Keep LaunchServices env.
+  } catch (err) {
+    // Keep LaunchServices env for this start; the next one reads the shell again.
+    loginEnv = null
+    backendLog('login shell not read', { reason: (err as { killed?: boolean }).killed ? 'timed out' : 'failed' })
   }
   return env
 }

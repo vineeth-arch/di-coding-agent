@@ -36,7 +36,10 @@ appendFileSync(dir + '/spawns', process.pid + '\\n')
 `)
 
 const shell = join(dir, 'shell.sh')
-writeFileSync(shell, `#!/bin/sh\necho run >> "${dir}/shellRuns"\nsleep 1\nprintf '\\n__JAZ_ENV__PATH=%s' "$PATH"\n`)
+// While the file shellHang exists, the shell ignores SIGTERM for 15 s, as an interactive one does.
+writeFileSync(shell, `#!/bin/sh
+if [ -e "${dir}/shellHang" ]; then trap '' TERM; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 1; done; fi
+echo run >> "${dir}/shellRuns"\nsleep 1\nprintf '\\n__JAZ_ENV__PATH=%s' "$PATH"\n`)
 chmodSync(shell, 0o755)
 process.env.SHELL = shell
 process.env.DICODING_HOME = join(dir, 'root')
@@ -109,7 +112,19 @@ afterEach(async () => {
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-// Must stay first: the login shell is read once per launch.
+// These two must stay first: the login shell is read until it succeeds once.
+test('a login shell that hangs delays the start by its time limit, and is read again later', async () => {
+  writeFileSync(join(dir, 'shellHang'), '')
+  const began = Date.now()
+  try {
+    expect((await backend.startLocalBackend()).ok).toBe(true)
+  } finally {
+    rmSync(join(dir, 'shellHang'))
+  }
+  expect(Date.now() - began).toBeLessThan(8_000)
+  expect(existsSync(join(dir, 'shellRuns'))).toBe(false)
+}, 30_000)
+
 test('reading the login shell does not freeze the app and happens once', async () => {
   let ticks = 0
   const interval = setInterval(() => ticks++, 50)
