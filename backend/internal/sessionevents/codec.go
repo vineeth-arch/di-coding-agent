@@ -3,7 +3,8 @@ package sessionevents
 import "encoding/json"
 
 // OutsideAgentTranscript are events Jaz records beside an agent; they never reach its native session.
-var OutsideAgentTranscript = []string{TypeQueueUpdated, TypeAgentSession, TypeVoiceMessage, TypeVoiceDiagnostic, TypeAgentSwitch, TypeAgentNotice, TypeBotActivity}
+// Subagent and background task reports can also outlive the agent that started them.
+var OutsideAgentTranscript = []string{TypeQueueUpdated, TypeAgentSession, TypeVoiceMessage, TypeVoiceDiagnostic, TypeAgentSwitch, TypeAgentNotice, TypeBotActivity, TypeProviderSubagent, TypeAgentTask}
 
 func NormalizeStoredPayload(e *Event) {
 	if e == nil {

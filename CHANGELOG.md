@@ -10,6 +10,7 @@ Before installing: v0.1.24 still stops the app after 5 seconds during an update.
 
 - The app restarts its backend after a crash or a freeze, and shows the real reason with Retry and Open logs if it cannot. Your page and typed text stay visible.
 - Unsent messages survive a reload and are never sent twice.
+- A chat could never start again if its old agent reported a subagent just after a model switch. It now continues, and its waiting messages are sent.
 - A turn that crashes the backend on every start stops after three tries.
 - Updates wait for the backend to close. The databases are backed up and checked before an upgrade, and a failed update brings back the old app with its matching data. `jaz backup list` and `jaz backup restore <id>` do the same by hand.
 - A chat stopped by a usage limit continues once after the limit resets.

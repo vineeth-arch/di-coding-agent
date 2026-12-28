@@ -112,6 +112,16 @@ func TestAgentSwitchStartsTheTranscriptOver(t *testing.T) {
 	if has() {
 		t.Fatal("the old agent's history still counts after the switch")
 	}
+	// The old agent's subagents and background tasks can report after the
+	// switch. Counting them left the thread unable to start ever again.
+	for _, late := range []string{sessionevents.TypeProviderSubagent, sessionevents.TypeAgentTask} {
+		if err := store.AppendSessionEvents(session.ID, sessionevents.Event{Type: late}); err != nil {
+			t.Fatal(err)
+		}
+		if has() {
+			t.Fatalf("a late %s of the old agent counts as the new agent's history", late)
+		}
+	}
 	if err := store.AppendSessionEvents(session.ID, sessionevents.Event{Type: sessionevents.TypeACPMessage, Content: "new agent reply"}); err != nil {
 		t.Fatal(err)
 	}
