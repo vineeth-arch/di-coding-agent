@@ -16,6 +16,8 @@ Before installing: v0.1.24 still stops the app after 5 seconds during an update.
 - A chat stopped by a usage limit continues once after the limit resets.
 - A chat stopped by a network failure tries again after 5 seconds, 30 seconds and 2 minutes on the same provider, then says it is offline.
 - A question an agent asks just as its turn ends no longer disappears.
+- First-time setup and agent settings can be saved while OpenRouter or the internet is unreachable.
+- Error messages show the cause only, without unrelated log lines or Electron's own wrapper text.
 
 ### Never spends without permission
 
