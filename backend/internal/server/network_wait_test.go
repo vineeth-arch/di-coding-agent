@@ -146,7 +146,7 @@ func TestNoNetworkRetryWhereTheThreadMayNotContinueAlone(t *testing.T) {
 		t.Fatalf("waiting: %+v", w)
 	}
 	f.start(false)
-	if err := f.store.StartSessionTurn(f.id, storage.Turn{ID: "run", Output: &storage.TurnOutput{}}); err != nil {
+	if err := f.store.StartSessionTurn(f.id, storage.Turn{ID: "run", Output: &storage.TurnOutput{ReplyTo: "bot"}}); err != nil {
 		t.Fatal(err)
 	}
 	f.finish(t, acp.StateFailed, networkError, "")

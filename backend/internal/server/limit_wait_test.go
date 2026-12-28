@@ -100,7 +100,7 @@ func newWaitFixture(t *testing.T) *waitFixture {
 // fail runs a turn that ends with errText and the failover that follows it.
 func (f *waitFixture) fail(t *testing.T, errText string) {
 	t.Helper()
-	if err := f.store.StartSessionTurn(f.id, storage.Turn{ID: f.store.NewSessionID()}); err != nil {
+	if err := f.store.StartSessionTurn(f.id, storage.Turn{ID: f.store.NewSessionID(), Output: &storage.TurnOutput{User: true}}); err != nil {
 		t.Fatal(err)
 	}
 	job := acp.Job{ID: f.id, ACPAgent: acp.AgentCodex, State: acp.StateFailed, Error: errText}
@@ -362,21 +362,29 @@ func TestTheResetTimeCanComeFromTheMessage(t *testing.T) {
 }
 
 func TestRoutineAndBotTurnsDoNotWait(t *testing.T) {
-	f := newWaitFixture(t)
-	if err := f.store.StartSessionTurn(f.id, storage.Turn{ID: "run", Output: &storage.TurnOutput{}}); err != nil {
-		t.Fatal(err)
-	}
-	session, err := f.store.LoadSession(f.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ended := *session.Turn
-	if err := f.store.FinishSessionTurn(f.id, storage.StatusError, limitError, time.Now().UTC(), nil); err != nil {
-		t.Fatal(err)
-	}
-	f.srv.runAutoFailover(f.id, ended, limitError, true)
-	if w, ok := f.waiting(); ok {
-		t.Fatalf("waiting: %+v", w)
+	for name, output := range map[string]storage.TurnOutput{
+		"routine":     {Run: "run"},
+		"bot":         {ReplyTo: "bot"},
+		"bot message": {Hops: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newWaitFixture(t)
+			if err := f.store.StartSessionTurn(f.id, storage.Turn{ID: "run", Output: &output}); err != nil {
+				t.Fatal(err)
+			}
+			session, err := f.store.LoadSession(f.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ended := *session.Turn
+			if err := f.store.FinishSessionTurn(f.id, storage.StatusError, limitError, time.Now().UTC(), nil); err != nil {
+				t.Fatal(err)
+			}
+			f.srv.runAutoFailover(f.id, ended, limitError, true)
+			if w, ok := f.waiting(); ok {
+				t.Fatalf("waiting: %+v", w)
+			}
+		})
 	}
 }
 

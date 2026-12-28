@@ -28,6 +28,12 @@ const (
 	recovery = "Continue from where you left off."
 )
 
+// failures are what real agents say, by the mode that makes ours say it.
+var failures = map[string]string{
+	"offline": "API Error: Connection closed mid-response. The response above may be incomplete.",
+	"limited": "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 0m1s.",
+}
+
 func main() {
 	if len(os.Args) == 4 && os.Args[1] == "agent" {
 		agent(os.Args[2], os.Args[3])
@@ -54,6 +60,12 @@ func main() {
 		{"port-taken", portTaken},
 		{"shutdown-draining", shutdownDraining},
 		{"shutdown-starting", shutdownStarting},
+		{"network-retry", func(e *env) string {
+			return continuesOnce(e, "offline", "The connection to the provider failed.", 30*time.Second)
+		}},
+		{"limit-reset", func(e *env) string {
+			return continuesOnce(e, "limited", "The usage limit that stopped you has reset.", 100*time.Second)
+		}},
 		{"soak-steady", soakSteady},
 		{"soak-crashes", soakCrashes},
 	}
@@ -437,6 +449,23 @@ func shutdownIdle(e *env) string {
 	return report(shutdown(e, 5*time.Second, (*env).up))
 }
 
+// continuesOnce starts an ordinary chat whose agent fails with the error of
+// mode, and wants the backend to continue it by itself, exactly once.
+func continuesOnce(e *env, mode, prompt string, within time.Duration) string {
+	e.configure(mode)
+	b := e.up()
+	b.api("POST", "/v1/threads", map[string]any{
+		"agent": "drill", "directory": e.path("work"), "title": "drill",
+		"initial_message": map[string]any{"text": first}, "client_message_id": "drill-one",
+	})
+	started := time.Now()
+	e.wait("the chat to continue by itself", within, func() bool { return e.prompts(prompt) > 0 })
+	took := time.Since(started)
+	time.Sleep(6 * time.Second)
+	n := e.prompts(prompt)
+	return report(fmt.Sprintf("continued after %.0fs, %d time(s)", took.Seconds(), n), n == 1 && e.prompts(first) == 1)
+}
+
 func shutdownBusy(e *env, mode string) string {
 	return report(shutdown(e, 15*time.Second, func(e *env) *backend {
 		e.configure(mode)
@@ -765,6 +794,8 @@ func agent(dir, mode string) {
 				} else {
 					reply(msg.ID, map[string]any{"stopReason": "end_turn"})
 				}
+			case failures[mode] != "" && strings.Contains(text.String(), first):
+				out.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": failures[mode]}})
 			case strings.Contains(text.String(), first):
 				open = msg.ID
 				// Output confirms the prompt, so a restart may resume the turn.

@@ -119,8 +119,14 @@ func (s *Server) recordNetworkWait(before storage.Session, ended storage.Turn, e
 
 // unattended reports a turn that nobody else was waiting on.
 func unattended(ended storage.Turn) bool {
-	return !ended.StartedAt.IsZero() && ended.Output == nil && len(ended.Owes) == 0 &&
-		(ended.PendingMessage == nil || ended.PendingMessage.Output == nil)
+	return !ended.StartedAt.IsZero() && len(ended.Owes) == 0 && answersNobodyElse(ended.Output) &&
+		(ended.PendingMessage == nil || answersNobodyElse(ended.PendingMessage.Output))
+}
+
+// answersNobodyElse reports an output that goes to no routine run or bot. A
+// turn the person starts has an output too.
+func answersNobodyElse(o *storage.TurnOutput) bool {
+	return o == nil || o.Run == "" && o.ReplyTo == "" && o.Hops == 0
 }
 
 func (s *Server) saveWait(waits *failover.Service, wait failover.LimitWait, ended storage.Turn) {
