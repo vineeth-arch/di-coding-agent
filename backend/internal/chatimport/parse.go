@@ -28,6 +28,7 @@ type chat struct {
 	messages []message
 	skipped  int
 	excluded bool // a subagent, or a chat this app started
+	known    bool // the Codex chat's own session_meta was read
 }
 
 // lines calls keep for each line of r. A line above maxLine is passed as nil.
@@ -215,6 +216,11 @@ func (c *chat) codex(rec record, add func(message)) {
 	_ = json.Unmarshal(rec.Payload, &p)
 	switch rec.Type {
 	case "session_meta":
+		// The first one is the chat's own; a fork copies its parent's after it.
+		if c.known {
+			return
+		}
+		c.known = true
 		c.folder = p.Cwd
 		var source string
 		subagent := len(p.Source) > 0 && json.Unmarshal(p.Source, &source) != nil

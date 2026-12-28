@@ -231,6 +231,22 @@ func TestListsNewestFirstWithoutSubagentsOrOwnChats(t *testing.T) {
 	}
 }
 
+// Codex copies the parent's records, its session_meta included, into a fork's file.
+func TestAForkedCodexChatKeepsItsOwnFolderAndKind(t *testing.T) {
+	f := setup(t)
+	parent := codexChat
+	write(t, filepath.Join(f.home, ".codex/sessions/fork.jsonl"), codexMeta(m{"cwd": "/work/fork"})+parent, f.mod)
+	write(t, filepath.Join(f.home, ".codex/sessions/forked-sub.jsonl"), codexMeta(m{"cwd": "/work/sub", "source": m{"subagent": m{}}})+parent, f.mod)
+	if chats := f.list(t, "/work/fork"); len(chats) != 1 || chats[0].Folder != "/work/fork" {
+		t.Fatalf("fork = %+v", chats)
+	}
+	for _, chat := range f.list(t, "") {
+		if strings.Contains(chat.ID, "forked-sub") || chat.Folder == "/work/sub" {
+			t.Fatalf("a subagent is listed: %+v", chat)
+		}
+	}
+}
+
 func TestPagesEveryChatOnce(t *testing.T) {
 	f := setup(t)
 	for i := range 60 {
