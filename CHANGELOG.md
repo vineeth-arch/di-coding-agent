@@ -2,7 +2,7 @@
 
 All notable changes to **Design Insaeit Agent** are documented in this file.
 
-## Unreleased
+## 0.1.25 — 2026-12-29
 
 Before installing: v0.1.24 still stops the app after 5 seconds during an update. Quit the app fully and install this DMG by hand, this one time.
 

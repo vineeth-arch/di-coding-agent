@@ -1,5 +1,12 @@
 # Agent Handoff — Design Insaeit Agent
 
+## 2026-12-29 — v0.1.25 built and checked
+
+- DMG `frontend/dist/Design Insaeit Agent-0.1.25-arm64.dmg`, SHA-256 `c58547d37455b2d23cf207db533fc93de19a024299de0f36011ec192bbebe023`, ad-hoc signed. Launch and signature checks passed. Built with Bun 1.4.0 (CI uses 1.4.4).
+- All 18 drills passed against the backend inside the packaged app.
+- 2-hour soak of the same backend code: 1421/1421 turns, 120/120 routine runs, memory 68 to 70 MB, 142 forced restarts with nothing lost or repeated. The planned 24-hour run did not finish (the Mac restarted after about 13 hours).
+- Left: the owner reviews and merges PR 2; publishing adapter copies needs their approval.
+
 ## 2026-12-28 — Reliability program, Wave 4: all lanes merged, final checks and packaging next
 
 Work lands on `integration/reliability-abc` (draft PR 2 to `main`). Do not merge to `main` before Wave 4; only the owner merges. No upstream sync until it ships.
