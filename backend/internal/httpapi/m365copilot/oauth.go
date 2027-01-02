@@ -33,5 +33,5 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteOAuthCallbackHTML(w, http.StatusBadRequest, "Connection failed", err.Error(), false)
 		return
 	}
-	httpapi.WriteOAuthCallbackHTML(w, http.StatusOK, "Connected", "You can close this tab and return to Jaz.", true)
+	httpapi.WriteOAuthCallbackHTML(w, http.StatusOK, "Connected", "You can close this tab and return to Design Insaeit Agent.", true)
 }

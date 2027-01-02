@@ -25,14 +25,31 @@ func (m *Manager) Stop(ctx context.Context, ref string) (Job, error) {
 }
 
 func (m *Manager) cancel(ctx context.Context, ref, origin string, target cancelTarget) (Job, error) {
+	// A turn stopped before its agent had it ends itself, and leaves no event:
+	// a thread with events but no provider session cannot be resumed.
+	stopped, stoppedStart := false, Job{State: StateCancelled, StopReason: StopReasonCancelled}
+	if origin == "user_stop" && target.done == nil {
+		if session, err := m.store.LoadSession(ref); err == nil && (target.id == "" || target.id == session.ActiveTurnID()) {
+			if stopped, err = m.stopStarting(session); err != nil {
+				return Job{}, err
+			}
+			stoppedStart.ID = session.ID
+		}
+	}
 	job, err := m.job(ref)
 	if err != nil {
+		if stopped {
+			return stoppedStart, nil
+		}
 		if target != (cancelTarget{}) {
 			return Job{}, nil
 		}
 		return m.cancelStored(ref, origin)
 	}
 	running, done, err := m.signalCancel(ctx, job, origin, target)
+	if err == nil && stopped && done == nil {
+		return stoppedStart, nil
+	}
 	if err != nil || !running && target != (cancelTarget{}) {
 		return Job{}, err
 	}

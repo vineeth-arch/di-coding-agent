@@ -16,13 +16,13 @@ export function PublicSharePage({ token }: { token: string }) {
   const found = share.data
   const title = found ? displayTitle(found.title) : ''
   useEffect(() => {
-    if (title) document.title = `${title} · Jaz`
+    if (title) document.title = `${title} · Design Insaeit Agent`
   }, [title])
 
   return (
     <div className="flex h-full flex-col bg-bg select-text">
       <header className="flex h-12 shrink-0 items-center gap-3 px-4">
-        <a href="/" aria-label="Jaz" title="Jaz" className="shrink-0 rounded-[7px]">
+        <a href="/" aria-label="Design Insaeit Agent" title="Design Insaeit Agent" className="shrink-0 rounded-[7px]">
           <img src="/favicon.png" alt="" className="size-6 rounded-[7px] ring-1 ring-border" />
         </a>
         {found ? (

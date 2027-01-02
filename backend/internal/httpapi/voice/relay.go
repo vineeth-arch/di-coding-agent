@@ -44,7 +44,7 @@ func NewRelayHandler(store relayStore, service *live.Service, relay *live.Deskto
 
 func (h *RelayHandler) Desktop(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.TrustedLocalRequest(r) {
-		httpapi.WriteError(w, http.StatusForbidden, errors.New("a local Jaz Desktop client is required"))
+		httpapi.WriteError(w, http.StatusForbidden, errors.New("a local Design Insaeit Agent desktop client is required"))
 		return
 	}
 	conn, err := httpapi.UpgradeWebSocket(w, r)

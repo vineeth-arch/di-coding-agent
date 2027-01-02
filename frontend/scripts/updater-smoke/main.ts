@@ -40,7 +40,7 @@ const timeout = setTimeout(() => {
   console.error('Restart UI check timed out')
   fixtureProcess.child?.kill('SIGKILL')
   app.exit(1)
-}, 30_000)
+}, 60_000)
 
 async function run() {
   await app.whenReady()
@@ -105,13 +105,13 @@ async function run() {
   }
   const update = `document.querySelector('#update button')`
   const shown = `getComputedStyle(${update}).opacity === '1'`
-  const ready = 'Restart to install Jaz 0.0.999'
-  const installingDOM = `${update}?.getAttribute('aria-busy') === 'true' && ${update}.getAttribute('aria-disabled') === 'true' && ${update}.getAttribute('aria-label') === 'Restarting Jaz…'`
+  const ready = 'Restart to install Design Insaeit Agent 0.0.999'
+  const installingDOM = `${update}?.getAttribute('aria-busy') === 'true' && ${update}.getAttribute('aria-disabled') === 'true' && ${update}.getAttribute('aria-label') === 'Restarting Design Insaeit Agent…'`
   const retryDOM = `${update}?.getAttribute('aria-label') === 'Restart failed' && ${update}.getAttribute('aria-disabled') === 'false'`
   autoUpdater.emit('update-available', { version: '0.0.999' })
   autoUpdater.emit('download-progress', { percent: 42.4 })
   await window.loadFile(rendererPath)
-  await waitFor(`${update}?.getAttribute('aria-label') === 'Downloading Jaz 0.0.999 · 42%' && ${update}.querySelector('g circle').getAttribute('stroke-dashoffset') === '58'`)
+  await waitFor(`${update}?.getAttribute('aria-label') === 'Downloading Design Insaeit Agent 0.0.999 · 42%' && ${update}.querySelector('g circle').getAttribute('stroke-dashoffset') === '58'`)
   await waitFor(shown)
   await composite()
   await capture('downloading.png')
@@ -177,7 +177,7 @@ async function run() {
   await waitFor(retryDOM)
 
   let healthCalls = 0
-  globalThis.fetch = async () => new Response(JSON.stringify({ ok: ++healthCalls > 1, auth_required: false }))
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: ++healthCalls > 1, auth_required: false, instance_id: fixtureProcess.instanceID }))
   useActualBackend()
   assert.equal((await startLocalBackend()).ok, true)
   await fixtureProcess.ready
@@ -201,7 +201,7 @@ async function run() {
   assert.equal(installs, 2)
   await capture('responsive.png')
   while (installs === 2) {
-    assert.ok(performance.now() - shutdownStart < 8_000)
+    assert.ok(performance.now() - shutdownStart < 25_000)
     await delay(10)
   }
   const preparationMs = performance.now() - shutdownStart
@@ -227,7 +227,7 @@ async function run() {
     observations,
     installs,
     preparations,
-    shutdown: 'Production terminateLocalBackend; synthetic owned child ignores SIGTERM and is killed after the unchanged 5-second grace period.',
+    shutdown: 'Production terminateLocalBackend; synthetic owned child ignores SIGTERM and is killed after the 20-second grace period.',
     otherFailures: 'Deferred preparation rejection, asynchronous installer error, missing install IPC handler; updater calls and health responses are fixture boundaries.',
   }, null, 2))
   window.destroy()

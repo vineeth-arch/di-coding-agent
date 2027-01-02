@@ -8,7 +8,9 @@ import (
 const (
 	// Give native agents time to persist rotated OAuth credentials before forcing exit.
 	terminateGrace = 5 * time.Second
-	stdioDrain     = 2 * time.Second
+	// How long Wait keeps reading output after the process has exited. Only a
+	// child that outlived the group kill can still hold those pipes open.
+	stdioDrain = time.Second
 )
 
 func New(cmd *exec.Cmd) *Supervisor {
@@ -17,7 +19,7 @@ func New(cmd *exec.Cmd) *Supervisor {
 	if cmd.Cancel != nil {
 		cmd.Cancel = process.Terminate
 	}
-	cmd.WaitDelay = terminateGrace + stdioDrain
+	cmd.WaitDelay = stdioDrain
 	return process
 }
 

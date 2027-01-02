@@ -25,8 +25,22 @@ type Config struct {
 }
 
 type Client struct {
-	cfg  Config
-	http *http.Client
+	cfg   Config
+	http  *http.Client
+	spend func(baseURL string) error
+}
+
+// SetSpendGate asks allow before every request to the endpoint, which bills per
+// use. Set it at wiring time, before the client serves.
+func (c *Client) SetSpendGate(allow func(baseURL string) error) { c.spend = allow }
+
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if c.spend != nil {
+		if err := c.spend(c.cfg.BaseURL); err != nil {
+			return nil, err
+		}
+	}
+	return c.http.Do(req)
 }
 
 func New(cfg Config) *Client {
@@ -71,7 +85,7 @@ func (c *Client) Transcribe(ctx context.Context, audio io.Reader, filename strin
 	req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	req.Header.Set("Content-Type", form.FormDataContentType())
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +123,7 @@ func (c *Client) Speak(ctx context.Context, text string) (io.ReadCloser, error) 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}

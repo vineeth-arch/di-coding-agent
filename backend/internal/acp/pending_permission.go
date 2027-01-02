@@ -84,6 +84,9 @@ func (m *Manager) awaitPermissionAnswer(ctx context.Context, job *jobState, perm
 		m.removeJobPermission(job, permission.ID)
 		permission.Status = "cancelled"
 		permission.Origin = "unknown"
+		if errors.Is(context.Cause(ctx), errNobodyAnswered) {
+			permission.Origin = "timeout"
+		}
 		m.publishPermission(job, permission, "permission_response")
 		return permissionAnswer{}
 	}

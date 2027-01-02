@@ -1,9 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { ChevronDown, FolderGit2, LoaderCircle, RefreshCw } from 'lucide-react'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { sessionRepoChangesQuery, sessionRepoFileDiffQuery, sessionRepoQuery, type ThreadChangedFile } from '@/lib/api/threadRepo'
 import { fileKey } from '@/lib/api/types'
 import { DiffView, FileCounts } from '@/components/session/DiffView'
+import { CommentCard, type DiffReview } from '@/components/session/DiffComments'
+import { removeDiffComments, useDiffComments } from '@/components/session/diffCommentStore'
+import { appendToDraft, readStoredDraft } from '@/components/session/useComposerDraft'
+import { Button } from '@/components/ui/Button'
+import { useToast } from '@/components/ui/toast'
+import { useIsCloudViewer } from '@/lib/cloudSession'
+import { commentsByFile, formatComments, placeComment, type DiffComment } from '@/lib/diff/comments'
+import { parseUnifiedDiff } from '@/lib/diff/parseUnifiedDiff'
 
 interface UnifiedChangedFile {
   key: string
@@ -29,6 +37,8 @@ interface UnifiedDiffSource {
   error?: { message: string; retryLabel: string; onRetry: () => void }
   emptyMessage?: string
   files: UnifiedChangedFile[]
+  // The files as the server listed them; unset until it has.
+  changed?: ThreadChangedFile[]
 }
 
 function useCodeDiffSource(sessionId: string, visible: boolean, cloud: boolean, selectedRepo?: string): UnifiedDiffSource {
@@ -72,6 +82,7 @@ function useCodeDiffSource(sessionId: string, visible: boolean, cloud: boolean, 
       : data && !files.length ? cloud ? `No changes against ${baseBranch || 'the base branch'} yet.`
         : data.base_kind === 'head' ? 'No uncommitted changes in this checkout.' : 'No changes against this base in this checkout.'
         : undefined,
+    changed: data?.files,
     files: files.map((file) => ({
       key: fileKey(file) + (file.source ? `:${file.source}` : ''),
       label: `${file.old_path ? `${file.old_path} → ` : ''}${file.path}`,
@@ -101,6 +112,9 @@ export const CodeDiffPanel = memo(function CodeDiffPanel({
 }) {
   const source = useCodeDiffSource(sessionId, visible, isCloud, repo)
   const { expanded, toggle } = useAutoExpandFirst(source.resetKey, source.files[0]?.key ?? '')
+  const viewer = useIsCloudViewer()
+  // A view-only member has no composer to add to.
+  const comments = useCommentsOnFiles(sessionId, source, visible, isCloud, !(isCloud && (viewer || !source.selector)))
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -144,11 +158,12 @@ export const CodeDiffPanel = memo(function CodeDiffPanel({
             <LoaderCircle size={13} className="animate-spin" aria-hidden />
             {source.loadingLabel}
           </div>
-        ) : source.emptyMessage ? (
-          <div className="px-3 py-4 text-[12px] text-ink-3">{source.emptyMessage}</div>
         ) : (
-          source.files.map((file) => {
+          <>
+          {source.emptyMessage ? <div className="px-3 py-4 text-[12px] text-ink-3">{source.emptyMessage}</div> : null}
+          {source.files.map((file) => {
             const open = Boolean(expanded[file.key])
+            const notes = comments.byFile.get(file.file)
             return (
               <section key={file.key} className="border-t border-border first:border-t-0">
                 <button
@@ -167,26 +182,110 @@ export const CodeDiffPanel = memo(function CodeDiffPanel({
                   <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink-2" title={file.path}>
                     {file.label}
                   </span>
+                  {notes ? <span className="shrink-0 text-[11px] text-primary">{plural(notes.length)}</span> : null}
                   {file.badge}
                   {file.meta}
                 </button>
                 {open ? (
                   file.binary ? (
                     <div className="border-t border-border">
+                      <LostComments comments={notes} review={comments.review} />
                       <DiffView patch="" path={file.path} binary />
                     </div>
                   ) : (
-                    <FileDiffBody sessionId={sessionId} file={file.file} visible={visible} base={source.base} repo={source.selector} cloud={isCloud} />
+                    <FileDiffBody sessionId={sessionId} file={file.file} visible={visible} base={source.base} repo={source.selector} cloud={isCloud} comments={notes} review={comments.review} />
                   )
                 ) : null}
               </section>
             )
-          })
+          })}
+          {comments.gone.length ? (
+            <section aria-label="Comments on files no longer changed" className="border-t border-border">
+              {comments.gone.map((comment) => (
+                <div key={comment.id}>
+                  <p className="truncate px-3 pt-2 font-mono text-[12px] text-ink-3" title={comment.path}>{comment.path}</p>
+                  <LostComments comments={[comment]} review={comments.review} />
+                </div>
+              ))}
+            </section>
+          ) : null}
+          </>
         )}
       </div>
+      {comments.count ? (
+        <div className="flex shrink-0 justify-end border-t border-border px-3 py-2">
+          <Button variant="primary" disabled={comments.loading} onClick={comments.send}>
+            Add {plural(comments.count)} to message
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 })
+
+const plural = (count: number) => `${count} ${count === 1 ? 'comment' : 'comments'}`
+
+type CommentActions = Pick<DiffReview, 'save' | 'remove'>
+
+function useCommentsOnFiles(sessionId: string, source: UnifiedDiffSource, visible: boolean, cloud: boolean, enabled: boolean) {
+  const toast = useToast()
+  const scope = `${sessionId}:${source.selector ?? ''}`
+  const { comments, save, remove } = useDiffComments(scope)
+  const shown = enabled ? source.changed : undefined
+  const { byFile, gone } = useMemo(
+    () => commentsByFile(shown ?? [], shown ? comments : []),
+    [shown, comments],
+  )
+  const review = useMemo(() => (enabled ? { save, remove } : undefined), [enabled, save, remove])
+  // Every commented file's diff, open or not, so a sent line number is current.
+  const commented = [...byFile.keys()]
+  const diffs = useQueries({
+    queries: commented.map((file) => ({
+      ...sessionRepoFileDiffQuery(sessionId, file, source.base, source.selector, cloud),
+      enabled: visible && !file.binary,
+    })),
+  })
+  const count = shown ? comments.length : 0
+
+  const send = () => {
+    const failed = diffs.findIndex((diff) => diff.isError)
+    if (failed >= 0) {
+      toast(`Couldn’t load the diff of ${commented[failed].path}`, 'danger')
+      return
+    }
+    const places = new Map(commented.flatMap((file, index) => {
+      const data = diffs[index].data
+      const hunks = data && data.available !== false && !data.binary && !file.binary ? parseUnifiedDiff(data.patch ?? '') : []
+      return byFile.get(file)!.map((comment) => [comment.id, { file, place: placeComment(hunks, comment, data?.truncated) }] as const)
+    }))
+    const message = formatComments(comments.map((comment) => {
+      const found = places.get(comment.id)
+      const file = found?.file
+      return {
+        comment,
+        path: (comment.side === 'old' ? file?.old_path || file?.path : file?.path) ?? comment.path,
+        start: found?.place?.start ?? comment.start,
+        end: found?.place?.end ?? comment.end,
+        outdated: !found?.place,
+      }
+    }))
+    const key = `jaz.sessionDraft.${sessionId}`
+    appendToDraft(key, message, 'local')
+    if (!readStoredDraft(key, 'local')?.text.endsWith(message)) {
+      toast('Couldn’t add the comments to the message', 'danger')
+      return
+    }
+    removeDiffComments(scope, comments.map((comment) => comment.id))
+    toast(`Added ${plural(comments.length)} to message`)
+  }
+
+  return { byFile, gone, review, count, loading: diffs.some((diff) => diff.isLoading), send }
+}
+
+function LostComments({ comments, review }: { comments?: DiffComment[]; review?: CommentActions }) {
+  if (!comments || !review) return null
+  return comments.map((comment) => <CommentCard key={comment.id} comment={comment} place={null} {...review} />)
+}
 
 function useAutoExpandFirst(resetKey: string, firstKey: string) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -218,20 +317,28 @@ function DiffBodyFrame({ pending, error, children }: { pending: boolean; error: 
   return <div className="border-t border-border">{children}</div>
 }
 
-function FileDiffBody({ sessionId, file, visible, base, repo, cloud }: {
+function FileDiffBody({ sessionId, file, visible, base, repo, cloud, comments, review }: {
   sessionId: string
   file: ThreadChangedFile
   visible: boolean
   base?: string
   repo?: string
   cloud: boolean
+  comments?: DiffComment[]
+  review?: CommentActions
 }) {
   const diff = useQuery({ ...sessionRepoFileDiffQuery(sessionId, file, base, repo, cloud), enabled: visible })
   const data = diff.data
+  const fileReview = useMemo(
+    () => (review ? { ...review, path: file.path, comments: comments ?? [] } : undefined),
+    [review, file.path, comments],
+  )
+  const patched = Boolean(data && data.available !== false && data.patch !== undefined && !data.binary)
   return (
     <DiffBodyFrame pending={diff.isPending} error={diff.error}>
+      {data && !patched ? <LostComments comments={comments} review={review} /> : null}
       {data && data.available !== false && data.patch !== undefined ? (
-        <DiffView patch={data.patch} path={data.path || file.path} binary={data.binary} truncated={data.truncated} />
+        <DiffView patch={data.patch} path={data.path || file.path} binary={data.binary} truncated={data.truncated} review={fileReview} />
       ) : data?.previews.length ? data.previews.map((entry, index) => (
         <div key={`${entry.source}:${entry.path}:${index}`} className={index > 0 ? 'border-t border-border' : ''}>
           {entry.patch ? <DiffView patch={entry.patch} path={entry.path || file.path} />

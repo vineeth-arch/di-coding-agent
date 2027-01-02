@@ -97,7 +97,7 @@ func validateProcessLifecycle(agent string, cfg AgentConfig, raw json.RawMessage
 		return fmt.Errorf("managed ACP agent %q requires session/resume or session/load support", agent)
 	}
 	if cfg.ManagedAdapter != "" && agentPolicyForAgent(agent).systemPromptAppendMeta && !initializeMetaFlag(raw, systemPromptAppendMeta) {
-		return fmt.Errorf("managed ACP agent %q does not advertise %s, so it would drop Jaz's system prompt", agent, systemPromptAppendMeta)
+		return fmt.Errorf("managed ACP agent %q does not advertise %s, so it would drop Design Insaeit Agent's system prompt", agent, systemPromptAppendMeta)
 	}
 	return nil
 }

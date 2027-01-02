@@ -51,7 +51,7 @@ export class VoiceConnection {
     if (provider === 'claude') {
       const provider = settings.providers.find((provider) => provider.id === 'claude')
       if (!provider?.available) {
-        throw new Error(provider?.reason ?? 'Sign in to Claude in the Jaz side browser.')
+        throw new Error(provider?.reason ?? 'Sign in to Claude in the Design Insaeit Agent side browser.')
       }
     }
     const event = (event: VoiceEvent) => {

@@ -3,7 +3,67 @@ package acp
 import (
 	"context"
 	"errors"
+
+	"github.com/gluonfield/jaz/backend/internal/goal"
+	"github.com/gluonfield/jaz/backend/internal/storage"
 )
+
+// ErrStopped ends a turn the user stopped before its agent had it.
+var ErrStopped = errors.New("stopped before the agent started")
+
+// Stoppable lets Stop end what is about to run a turn of thread id, until the
+// caller is done. claimTurn is where the turn itself takes over.
+func (m *Manager) Stoppable(ctx context.Context, id string) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.starting == nil {
+		m.starting = make(map[*context.CancelCauseFunc]string)
+	}
+	m.starting[&cancel] = id
+	return ctx, func() {
+		m.mu.Lock()
+		delete(m.starting, &cancel)
+		m.mu.Unlock()
+		cancel(nil)
+	}
+}
+
+// stopStarting stops the thread's turn that no agent has yet, if there is one.
+// Its goal goes first, or the ended turn would be followed by the goal's next.
+func (m *Manager) stopStarting(session storage.Session) (bool, error) {
+	m.mu.RLock()
+	var starts []context.CancelCauseFunc
+	for cancel, id := range m.starting {
+		if id == session.ID {
+			starts = append(starts, *cancel)
+		}
+	}
+	m.mu.RUnlock()
+	if len(starts) == 0 {
+		return false, nil
+	}
+	if err := m.cancelQuestions(session.ID, "user_stop"); err != nil {
+		return false, err
+	}
+	if goal.Active(session.Goal) {
+		if err := m.clearGoal(session.ID, nil); err != nil {
+			return false, err
+		}
+	}
+	for _, cancel := range starts {
+		cancel(ErrStopped)
+	}
+	return true, nil
+}
+
+// StoppedErr is err, or ErrStopped when a stop is what ended ctx.
+func StoppedErr(ctx context.Context, err error) error {
+	if err != nil && errors.Is(context.Cause(ctx), ErrStopped) {
+		return ErrStopped
+	}
+	return err
+}
 
 func (m *Manager) beginLaunch(ctx context.Context) (context.Context, func(), error) {
 	release, err := m.admit()

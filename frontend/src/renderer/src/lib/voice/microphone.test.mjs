@@ -27,7 +27,7 @@ test('OS denial explains how to grant access and a later attempt can succeed', a
     .mockResolvedValueOnce(stream)
   installMicrophone(getUserMedia)
   const error = await requestMicrophone().catch((error) => error)
-  expect(error.message).toBe(`Microphone access is blocked. Enable ${import.meta.env.DEV ? 'the terminal app running Jaz' : 'Jaz'} in System Settings → Privacy & Security → Microphone, then restart Jaz.`)
+  expect(error.message).toBe(`Microphone access is blocked. Enable ${import.meta.env.DEV ? 'the terminal app running Design Insaeit Agent' : 'Design Insaeit Agent'} in System Settings → Privacy & Security → Microphone, then restart Design Insaeit Agent.`)
   expect(error.cause).toBe(denied)
   expect(await requestMicrophone()).toBe(stream)
   expect(getUserMedia).toHaveBeenLastCalledWith({
@@ -40,7 +40,7 @@ test('web and other desktops receive relevant permission instructions', async ()
   installMicrophone(getUserMedia, false)
   await expect(requestMicrophone()).rejects.toThrow('browser’s site permissions and system settings')
   installMicrophone(getUserMedia, true, 'Win32')
-  await expect(requestMicrophone()).rejects.toThrow('Allow Jaz to use the microphone in your system privacy settings')
+  await expect(requestMicrophone()).rejects.toThrow('Allow Design Insaeit Agent to use the microphone in your system privacy settings')
 })
 
 test('device failures retain their original diagnostic', async () => {

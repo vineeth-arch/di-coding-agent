@@ -3,12 +3,13 @@ import type { Session } from '@/lib/api/types'
 
 export const SESSION_PAGE_SIZE = 50
 const PROJECT_SESSION_LIMIT = 5
+const UNTOUCHED_MS = 7 * 24 * 60 * 60 * 1000
 const UNGROUPED_BLOCK_KEY = 'ungrouped'
 export type SessionBlockKey = `project:${string}` | typeof UNGROUPED_BLOCK_KEY
 
 export type SidebarGroupBy = 'project' | 'date' | 'status' | 'mark' | 'none'
 export type SidebarSortBy = 'updated' | 'created'
-export type SidebarShowFilter = 'all' | 'active' | 'unread' | 'unfinished'
+export type SidebarShowFilter = 'all' | 'active' | 'unread' | 'done' | 'unfinished' | 'snoozed'
 
 export interface SidebarFilterOptions {
   projects?: Project[]
@@ -16,6 +17,10 @@ export interface SidebarFilterOptions {
   sortBy?: SidebarSortBy
   show?: SidebarShowFilter
   now?: Date
+  // Move finished chats into their own list.
+  tuck?: boolean
+  // The thread on screen, which never leaves the list.
+  openId?: string
 }
 
 export interface SessionListItem {
@@ -35,6 +40,7 @@ export type SessionSections = {
   recentItems: SessionListItem[]
   groups: SessionProjectGroup[]
   ungrouped: SessionListItem[]
+  finishedItems: SessionListItem[]
 }
 
 export type SessionDisplayBlock =
@@ -75,17 +81,37 @@ function sessionsByProject(items: SessionListItem[], projects: Project[], keepEm
   }
 }
 
-function sessionTime(session: Session, sortBy: SidebarSortBy = 'updated'): number {
+export type SnoozeChoice = 'later' | 'tomorrow' | 'week'
+
+// Calendar fields, not added hours, keep 9:00 at 9:00 across a clock change.
+export function snoozeUntil(choice: SnoozeChoice, now: Date): number {
+  if (choice === 'later') return now.getTime() + 3 * 60 * 60 * 1000
+  const days = choice === 'tomorrow' ? 1 : (8 - now.getDay()) % 7 || 7
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 9).getTime()
+}
+
+export const isSnoozed = (session: Pick<Session, 'snoozed_until_ms'>, now: Date) =>
+  (session.snoozed_until_ms ?? 0) > now.getTime()
+
+export function nextSnoozeEnd(sessions: Session[], now: Date): number | undefined {
+  const ends = sessions.filter((session) => isSnoozed(session, now)).map((session) => session.snoozed_until_ms!)
+  return ends.length ? Math.min(...ends) : undefined
+}
+
+// A snooze that ended counts as activity at the moment it ended.
+function sessionTime(session: Session, sortBy: SidebarSortBy, now: Date): number {
   const raw = sortBy === 'created'
     ? (session.created_at || session.updated_at || session.last_attention_at)
     : (session.last_attention_at || session.updated_at)
-  const ms = Date.parse(raw)
-  return Number.isNaN(ms) ? 0 : ms
+  const ms = Date.parse(raw) || 0
+  const woke = session.snoozed_until_ms ?? 0
+  return sortBy === 'updated' && woke <= now.getTime() ? Math.max(ms, woke) : ms
 }
 
 function matchesShowFilter(session: Session, show: SidebarShowFilter): boolean {
   if (show === 'unread') return Boolean(session.unread)
   if (show === 'active') return session.status === 'running' || Boolean(session.unread)
+  if (show === 'done') return session.user_mark === 'done'
   if (show === 'unfinished') return session.user_mark !== 'done'
   return true
 }
@@ -102,7 +128,7 @@ function sessionChildren(sessions: Session[]): Map<string, Session[]> {
   return children
 }
 
-function groupSessionsForDisplay(sessions: Session[], sortBy: SidebarSortBy): SessionListItem[] {
+function groupSessionsForDisplay(sessions: Session[], sortBy: SidebarSortBy, now: Date): SessionListItem[] {
   const ids = new Set(sessions.map((session) => session.id))
   const children = sessionChildren(sessions)
   const roots = sessions.filter((session) => !session.parent_id || session.parent_id === session.id || !ids.has(session.parent_id))
@@ -111,10 +137,10 @@ function groupSessionsForDisplay(sessions: Session[], sortBy: SidebarSortBy): Se
   const groupTime = (session: Session, visiting = new Set<string>()): number => {
     const cached = groupTimes.get(session.id)
     if (cached !== undefined) return cached
-    if (visiting.has(session.id)) return sessionTime(session, sortBy)
+    if (visiting.has(session.id)) return sessionTime(session, sortBy, now)
 
     visiting.add(session.id)
-    let latest = sessionTime(session, sortBy)
+    let latest = sessionTime(session, sortBy, now)
     for (const child of children.get(session.id) ?? []) {
       latest = Math.max(latest, groupTime(child, visiting))
     }
@@ -124,7 +150,7 @@ function groupSessionsForDisplay(sessions: Session[], sortBy: SidebarSortBy): Se
   }
 
   const compareGroups = (a: Session, b: Session): number =>
-    groupTime(b) - groupTime(a) || sessionTime(b, sortBy) - sessionTime(a, sortBy) || a.id.localeCompare(b.id)
+    groupTime(b) - groupTime(a) || sessionTime(b, sortBy, now) - sessionTime(a, sortBy, now) || a.id.localeCompare(b.id)
 
   const ordered: SessionListItem[] = []
   const emitted = new Set<string>()
@@ -142,17 +168,60 @@ function groupSessionsForDisplay(sessions: Session[], sortBy: SidebarSortBy): Se
   return ordered
 }
 
-function pinnedFamilyIDs(sessions: Session[]): Set<string> {
-  const pinned = new Set<string>()
-  const pending = sessions.filter((session) => session.pinned)
-  if (!pending.length) return pinned
+// The seeds and everything spawned under them.
+function withDescendants(sessions: Session[], seeds: Session[]): Set<string> {
+  const ids = new Set<string>()
+  const pending = [...seeds]
+  if (!pending.length) return ids
   const children = sessionChildren(sessions)
   for (const session of pending) {
-    if (pinned.has(session.id)) continue
-    pinned.add(session.id)
+    if (ids.has(session.id)) continue
+    ids.add(session.id)
     for (const child of children.get(session.id) ?? []) pending.push(child)
   }
-  return pinned
+  return ids
+}
+
+// The seeds and every thread they were spawned under.
+function withAncestors(sessions: Session[], seeds: Session[]): Set<string> {
+  const byID = new Map(sessions.map((session) => [session.id, session]))
+  const ids = new Set<string>()
+  for (let session of seeds) {
+    while (!ids.has(session.id)) {
+      ids.add(session.id)
+      session = byID.get(session.parent_id ?? '') ?? session
+    }
+  }
+  return ids
+}
+
+// Threads that are running, unread or open stay listed, as do their parents.
+// A turn waiting on a permission or question is still running.
+function snoozedAway(sessions: Session[], now: Date, openId?: string): Set<string> {
+  const busy = withAncestors(sessions, sessions.filter(
+    (session) => session.status === 'running' || session.unread || session.id === openId,
+  ))
+  return withDescendants(sessions, sessions.filter((session) => isSnoozed(session, now) && !busy.has(session.id)))
+}
+
+// A family is finished as a whole: every member idle, read, unpinned and not
+// open, and either its parent marked Done or every member Done or untouched.
+function finishedFamilies(sessions: Session[], now: Date, openId?: string): Set<string> {
+  const done = (session: Session) => session.user_mark === 'done'
+  const stale = (session: Session) => now.getTime() - sessionTime(session, 'updated', now) >= UNTOUCHED_MS
+  const safe = (session: Session) =>
+    session.status === 'idle' && !session.unread && !session.pinned && session.id !== openId
+  const ids = new Set(sessions.map((session) => session.id))
+  const byID = new Map(sessions.map((session) => [session.id, session]))
+  const finished = new Set<string>()
+  for (const root of sessions) {
+    if (root.parent_id && root.parent_id !== root.id && ids.has(root.parent_id)) continue
+    const family = [...withDescendants(sessions, [root])].map((id) => byID.get(id)!)
+    if (family.every(safe) && (done(root) || family.every((member) => done(member) || stale(member)))) {
+      for (const member of family) finished.add(member.id)
+    }
+  }
+  return finished
 }
 
 const DATE_BUCKETS = [
@@ -224,39 +293,47 @@ export function sidebarSessionSections(sessions: Session[], options: SidebarFilt
   const groupBy = options.groupBy ?? 'project'
   const now = options.now ?? new Date()
 
-  const visible = show === 'all' ? sessions : sessions.filter((session) => matchesShowFilter(session, show))
-  const pinned = pinnedFamilyIDs(visible)
-  const pinnedItems = groupSessionsForDisplay(visible.filter((session) => pinned.has(session.id)), sortBy)
-  const recentItems = groupSessionsForDisplay(visible.filter((session) => !pinned.has(session.id)), sortBy)
+  let visible: Session[]
+  if (show === 'snoozed') {
+    const snoozed = withDescendants(sessions, sessions.filter((session) => isSnoozed(session, now)))
+    visible = sessions.filter((session) => snoozed.has(session.id))
+  } else {
+    const away = snoozedAway(sessions, now, options.openId)
+    visible = sessions.filter((session) => !away.has(session.id) && (show === 'all' || matchesShowFilter(session, show)))
+  }
+  const finished = options.tuck && show === 'all' ? finishedFamilies(visible, now, options.openId) : new Set<string>()
+  const finishedItems = groupSessionsForDisplay(visible.filter((session) => finished.has(session.id)), sortBy, now)
+  visible = visible.filter((session) => !finished.has(session.id))
+  const pinned = withDescendants(visible, visible.filter((session) => session.pinned))
+  const pinnedItems = groupSessionsForDisplay(visible.filter((session) => pinned.has(session.id)), sortBy, now)
+  const recentItems = groupSessionsForDisplay(visible.filter((session) => !pinned.has(session.id)), sortBy, now)
+  const lists = { pinnedItems, recentItems, finishedItems }
 
   if (groupBy === 'none') {
-    return { pinnedItems, recentItems, groups: [], ungrouped: recentItems }
+    return { ...lists, groups: [], ungrouped: recentItems }
   }
   if (groupBy === 'date') {
     return {
-      pinnedItems,
-      recentItems,
-      groups: groupByBuckets(recentItems, DATE_BUCKETS, (item) => dateBucketKey(sessionTime(item.session, sortBy), now)),
+      ...lists,
+      groups: groupByBuckets(recentItems, DATE_BUCKETS, (item) => dateBucketKey(sessionTime(item.session, sortBy, now), now)),
       ungrouped: [],
     }
   }
   if (groupBy === 'status') {
     return {
-      pinnedItems,
-      recentItems,
+      ...lists,
       groups: groupByBuckets(recentItems, STATUS_BUCKETS, (item) => statusBucketKey(item.session)),
       ungrouped: [],
     }
   }
   if (groupBy === 'mark') {
     return {
-      pinnedItems,
-      recentItems,
+      ...lists,
       groups: groupByBuckets(recentItems, MARK_BUCKETS, (item) => `mark:${item.session.user_mark || 'none'}`),
       ungrouped: [],
     }
   }
-  return { pinnedItems, recentItems, ...sessionsByProject(recentItems, options.projects ?? [], show === 'all') }
+  return { ...lists, ...sessionsByProject(recentItems, options.projects ?? [], show === 'all') }
 }
 
 export function applySessionDragOrder(

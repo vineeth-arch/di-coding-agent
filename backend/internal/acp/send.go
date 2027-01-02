@@ -130,7 +130,12 @@ func (m *Manager) Compact(ctx context.Context, req CompactRequest) (Job, error) 
 	})
 }
 
-func (m *Manager) send(ctx context.Context, req SendRequest, opts sendOptions) (Job, error) {
+func (m *Manager) send(ctx context.Context, req SendRequest, opts sendOptions) (_ Job, err error) {
+	ctx, sent := m.Stoppable(ctx, req.Session)
+	defer func() {
+		sent()
+		err = StoppedErr(ctx, err)
+	}()
 	for retriedSession := false; ; {
 		if err := ctx.Err(); err != nil {
 			return Job{}, err
@@ -302,7 +307,7 @@ func (m *Manager) sendOnce(ctx context.Context, req SendRequest, opts sendOption
 	if opts.transcript == sendTranscriptUserMessage {
 		messages = append(messages, userMessageRecord(req, contexts))
 	}
-	done, err := m.claimTurn(job, turn, req.Completion, opts.claimed, messages)
+	done, err := m.claimTurn(ctx, job, turn, req.Completion, opts.claimed, messages)
 	if err != nil {
 		return Job{}, fmt.Errorf("%s: %w", job.Slug, err)
 	}
@@ -324,9 +329,13 @@ func (m *Manager) sendOnce(ctx context.Context, req SendRequest, opts sendOption
 // claimTurn starts a send's turn, with the user's messages, unless another
 // turn holds the thread. It stores the turn under the job's lock, so the agent
 // cannot begin a run of its own in between (see startAgentRun).
-func (m *Manager) claimTurn(job *jobState, turn storage.Turn, completion CompletionMode, claimed bool, messages []storage.Message) (chan struct{}, error) {
+func (m *Manager) claimTurn(ctx context.Context, job *jobState, turn storage.Turn, completion CompletionMode, claimed bool, messages []storage.Message) (chan struct{}, error) {
 	job.mu.Lock()
 	defer job.mu.Unlock()
+	// Under the lock a stop reads the turn: it finds the turn, or ended ctx.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if job.retired {
 		return nil, retryTurnSession(job.ID)
 	}

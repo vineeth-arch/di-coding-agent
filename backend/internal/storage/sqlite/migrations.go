@@ -13,6 +13,9 @@ import (
 //go:embed migrations/*.sql
 var sqliteMigrations embed.FS
 
+// migrationFS is a variable so tests can add migrations.
+var migrationFS, _ = fs.Sub(sqliteMigrations, "migrations")
+
 func (s *Store) migrate() error {
 	if err := runMigrations(s.db); err != nil {
 		return err
@@ -22,14 +25,10 @@ func (s *Store) migrate() error {
 }
 
 func runMigrations(db *sql.DB) error {
-	migrations, err := fs.Sub(sqliteMigrations, "migrations")
-	if err != nil {
-		return fmt.Errorf("load sqlite migrations: %w", err)
-	}
 	provider, err := goose.NewProvider(
 		goose.DialectSQLite3,
 		db,
-		migrations,
+		migrationFS,
 		goose.WithDisableGlobalRegistry(true),
 	)
 	if err != nil {

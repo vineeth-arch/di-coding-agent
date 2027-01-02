@@ -42,7 +42,7 @@ export function Comments({ item }: { item: CanvasItem }) {
     <Menu label="Comments" stay face={<><MessageSquare size={16} />{comments.length ? <span className="canvas-toolbar-count">{comments.length}</span> : null}</>}>
       <div className="canvas-comments">
         {comments.map((comment, index) => (
-          <p key={index} className={comment.by}><b>{comment.by === 'agent' ? 'Jaz' : 'You'}</b>{comment.text}</p>
+          <p key={index} className={comment.by}><b>{comment.by === 'agent' ? 'Design Insaeit Agent' : 'You'}</b>{comment.text}</p>
         ))}
         <input
           value={draft}

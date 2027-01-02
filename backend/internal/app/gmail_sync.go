@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/log"
 	"github.com/gluonfield/jaz/backend/internal/integrationingest"
+	"github.com/gluonfield/jaz/backend/internal/safego"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 	"go.uber.org/fx"
 )
@@ -22,7 +23,7 @@ func StartGmailSync(lc fx.Lifecycle, syncer integrationingest.GmailSyncer, logge
 			ctx, stop := context.WithCancel(context.Background())
 			cancel = stop
 			done = make(chan struct{})
-			go func() {
+			safego.Go(logger, "gmail sync", func() {
 				defer close(done)
 				ticker := time.NewTicker(syncer.PollInterval())
 				defer ticker.Stop()
@@ -36,7 +37,7 @@ func StartGmailSync(lc fx.Lifecycle, syncer integrationingest.GmailSyncer, logge
 					case <-ticker.C:
 					}
 				}
-			}()
+			}, nil)
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {

@@ -257,7 +257,7 @@ export function installBrowserPasswords(
     const target = webContents.fromId(id)
     if (event.sender.getType() !== 'window' || event.senderFrame !== event.sender.mainFrame || !isTrustedRendererURL(event.senderFrame.url) ||
       !target || !isPreview(target) || target.hostWebContents !== event.sender) {
-      throw new Error('Passwords must be managed from the owning Jaz browser window.')
+      throw new Error('Passwords must be managed from the owning Design Insaeit Agent browser window.')
     }
     watch(target)
     return target

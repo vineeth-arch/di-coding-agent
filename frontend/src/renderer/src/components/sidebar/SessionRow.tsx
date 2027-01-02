@@ -7,6 +7,7 @@ import { ActiveRowHighlight } from '@/components/sidebar/SidebarScroll'
 import { Button } from '@/components/ui/Button'
 import { HoverCard } from '@/components/ui/HoverCard'
 import { Input } from '@/components/ui/Input'
+import { discardThreadDrafts } from '@/components/session/stash'
 import { KeyboardShortcut } from '@/components/ui/KeyboardShortcut'
 import { Modal } from '@/components/ui/Modal'
 import { ContextMenu, MenuRow } from '@/components/ui/Popover'
@@ -25,6 +26,8 @@ import { useContextMenuTrigger } from '@/lib/hooks/useContextMenuTrigger'
 import { progressTitle, useThreadProgress } from '@/lib/threadProgress'
 import { invalidateSessionLists } from '@/lib/query/invalidate'
 import { RuntimeBadge } from './RuntimeBadge'
+import { isSnoozed } from './sidebarSessionModel'
+import { SnoozeMenuRows, snoozeTimeLabel } from './sidebarSnooze'
 import { canMark, MarkBadge, markLabel, SESSION_MARKS, type SessionMark, useSessionMark, useSetSessionMark } from './sessionMarks'
 import { endThreadDrag, startThreadDrag, useMoveThread } from './threadDrop'
 
@@ -117,6 +120,7 @@ export function SessionRow({
   shortcut,
   showRuntimeBadge = true,
   reserveIconSpace,
+  showReturn = false,
 }: {
   session: Session
   child?: boolean
@@ -124,6 +128,8 @@ export function SessionRow({
   shortcut?: number
   showRuntimeBadge?: boolean
   reserveIconSpace: boolean
+  // Say when a snoozed thread comes back.
+  showReturn?: boolean
 }) {
   const isViewer = useIsCloudViewer()
   const readOnlyCloud = session.backend === 'cloud' && isViewer
@@ -166,15 +172,10 @@ export function SessionRow({
               {isActive ? <ActiveRowHighlight layoutId="sidebar-session" /> : null}
               {!session.pinned && (reserveIconSpace || icon) ? (
                 <span className="relative grid size-[18px] shrink-0 place-items-center">
-                  <span className={markable && !mark ? 'group-hover:invisible' : ''}>{icon}</span>
-                  {!markable || mark ? null : (
-                    <span className="invisible absolute inset-0 grid place-items-center group-hover:visible">
-                      <MarkSlot session={session} mark={null} />
-                    </span>
-                  )}
+                  <span>{icon}</span>
                 </span>
               ) : null}
-              {mark && markable ? <MarkSlot session={session} mark={mark} /> : null}
+              {markable ? <MarkSlot session={session} mark={mark} /> : null}
               {inlineEditing ? (
                 <RenameField session={session} onDone={() => setRename(null)} />
               ) : (
@@ -182,6 +183,12 @@ export function SessionRow({
                   <span className="min-w-0 flex-1 truncate-fade">
                     {title}
                   </span>
+                  {showReturn && isSnoozed(session, new Date()) ? (
+                    <span className="shrink-0 text-[11px] text-ink-3">
+                      <span className="sr-only">Returns </span>
+                      {snoozeTimeLabel(session.snoozed_until_ms!)}
+                    </span>
+                  ) : null}
                   {shortcut ? (
                     <KeyboardShortcut value={shortcut} />
                   ) : runsInCloud || state ? (
@@ -237,18 +244,28 @@ function MarkSlot({ session, mark }: { session: Session; mark: SessionMark | nul
     <>
       <button
         type="button"
-        title={mark ? `${label} (click to change)` : 'Set status'}
-        aria-label={mark ? `Status: ${label}` : 'Set status'}
+        title={mark ? `${label} (click to change)` : 'Mark as done (Shift+click for more statuses)'}
+        aria-label={mark ? `Status: ${label}` : 'Not done — click to mark as done'}
         onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          if (!mark && !e.shiftKey) {
+            setMark(session.id, 'done')
+            return
+          }
+          const r = e.currentTarget.getBoundingClientRect()
+          setPoint({ x: r.left, y: r.bottom + 4 })
+        }}
+        onContextMenu={(e) => {
           e.preventDefault()
           e.stopPropagation()
           const r = e.currentTarget.getBoundingClientRect()
           setPoint({ x: r.left, y: r.bottom + 4 })
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-full text-ink-3/60 transition-transform duration-150 hover:scale-110 hover:text-ink-2 active:scale-95"
+        className="grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-full text-ink-3/45 transition-transform duration-150 hover:scale-110 hover:text-ink-2 active:scale-95"
       >
-        {mark ? <MarkBadge mark={mark} /> : <Circle size={14} strokeWidth={1.75} />}
+        {mark ? <MarkBadge mark={mark} /> : <Circle size={13} strokeWidth={1.75} />}
       </button>
       {point ? (
         // The menu portals out of the DOM but React still bubbles its clicks to the row's Link.
@@ -400,11 +417,35 @@ function usePinToggle(session: Session) {
   return { pinned, toggle: () => mutation.mutate() }
 }
 
+// Archiving cascades to child threads, and so does restoring from the same root.
 function useArchive(session: Session) {
   const queryClient = useQueryClient()
+  const toast = useToast()
+  const refresh = () => invalidateSessionLists(queryClient, { archived: true })
+  // The row is gone by the time Undo is pressed, so it cannot rely on row state.
+  const undo = () =>
+    void setSessionArchived(session.id, false)
+      .then(refresh)
+      .catch((error: unknown) => {
+        toast(error instanceof Error ? error.message : 'Could not restore the thread', 'danger')
+      })
   const mutation = useMutation({
     mutationFn: () => setSessionArchived(session.id, true),
-    onSettled: () => invalidateSessionLists(queryClient, { archived: true }),
+    onSuccess: () => {
+      const notice = (
+        <span className="flex items-center gap-3">
+          Archived {sessionLabel(session)}
+          <Button size="sm" variant="soft" onClick={undo}>
+            Undo
+          </Button>
+        </span>
+      )
+      toast(notice)
+    },
+    onError: (error) => {
+      toast(error instanceof Error ? error.message : 'Could not archive the thread', 'danger')
+    },
+    onSettled: refresh,
   })
   return () => mutation.mutate()
 }
@@ -478,6 +519,7 @@ function RowActionsMenu({
   const remove = useMutation({
     mutationFn: () => deleteSession(session.id),
     onSuccess: () => {
+      discardThreadDrafts(session.id)
       invalidateSessionLists(queryClient)
       toast('Deleted chat')
       if (pathname === `/sessions/${session.id}`) {
@@ -516,6 +558,14 @@ function RowActionsMenu({
           Archive
         </span>
       </MenuRow>
+      {isCloud ? null : (
+        <SnoozeMenuRows
+          session={session}
+          title={sessionLabel(session)}
+          stays={session.status === 'running' || Boolean(session.unread) || pathname === `/sessions/${session.id}`}
+          onClose={onClose}
+        />
+      )}
       {canMark(session) ? (
         <div className="my-1 border-t border-border/60 pt-1">
           <p className="px-2.5 py-1 text-[11px] font-medium text-ink-3">Mark as</p>

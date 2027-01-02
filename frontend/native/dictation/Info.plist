@@ -5,8 +5,8 @@
     <key>CFBundleIdentifier</key>
     <string>dev.wins.jaz.dictation</string>
     <key>CFBundleName</key>
-    <string>Jaz Dictation</string>
+    <string>Design Insaeit Agent Dictation</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Jaz uses the microphone to turn your speech into draft text on this Mac.</string>
+    <string>Design Insaeit Agent uses the microphone to turn your speech into draft text on this Mac.</string>
   </dict>
 </plist>

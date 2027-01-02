@@ -49,7 +49,7 @@ export function attachWindowOpenHandler(
     registerPreviewPopupOpener(window.webContents, contents)
     const updateTitle = () => {
       const current = window.webContents.getURL() || url
-      window.setTitle(current === 'about:blank' ? 'Jaz browser' : new URL(current).origin)
+      window.setTitle(current === 'about:blank' ? 'Design Insaeit Agent browser' : new URL(current).origin)
     }
     window.on('page-title-updated', event => event.preventDefault())
     window.webContents.on('did-navigate', updateTitle)

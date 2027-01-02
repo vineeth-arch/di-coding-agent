@@ -5,6 +5,7 @@ import type { ACPPermission, SessionEvent } from '@/lib/api/types'
 import { useOverflowing } from '@/lib/hooks/useOverflowing'
 import { MessageMarkdown } from './MessageMarkdown'
 import { QuestionPermissionCard } from '@/components/session/QuestionPermissionCard'
+import { ToolPermissionCard } from '@/components/session/ToolPermissionCard'
 import { VaultApprovalCard, VaultRequestCard } from '@/components/session/VaultCards'
 import { hasPermissionSurface, isPlanApprovalPermission, normalized } from './TranscriptUtils'
 
@@ -61,6 +62,7 @@ export function PermissionCard({
     return <VaultRequestCard event={event} resolution={resolution} />
   }
   if (isPlanApprovalPermission(permission)) return null
+  if (permission.tool_kind) return <ToolPermissionCard event={event} resolution={resolution} />
   if (!hasPermissionSurface(permission)) return null
   if (permission.questions?.length) {
     return <QuestionPermissionCard event={event} resolution={resolution} />

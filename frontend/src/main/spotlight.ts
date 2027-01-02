@@ -176,7 +176,7 @@ export function setupLauncher(attach: (window: BrowserWindow) => void): void {
   if (process.platform !== 'darwin') return
   ipcMain.handle('jaz:capture-screen-rect', (event, rect) => {
     trustedWindow(event)
-    if (event.sender !== launcher?.webContents) throw new Error('Requires the Jaz launcher')
+    if (event.sender !== launcher?.webContents) throw new Error('Requires the Design Insaeit Agent launcher')
     return isRect(rect) ? captureScreenRect(rect) : { ok: false }
   })
   ipcMain.on('jaz:hide-launcher', trustedWindowListener((event) => {

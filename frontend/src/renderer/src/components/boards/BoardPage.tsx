@@ -70,7 +70,7 @@ export function BoardPage({ board }: { board: JazApp }) {
   }, [view.data])
 
   useEffect(() => {
-    if (isBoardWindow) document.title = `${board.title} — Jaz`
+    if (isBoardWindow) document.title = `${board.title} — Design Insaeit Agent`
   }, [isBoardWindow, board.title])
 
   const layoutMutation = useMutation({

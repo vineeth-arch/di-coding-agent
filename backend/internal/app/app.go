@@ -189,7 +189,9 @@ func NewWorkspace(cfg Config, layout runtimefiles.Layout) (Workspace, error) {
 	return Workspace(workspace), os.MkdirAll(workspace, 0o755)
 }
 
-func NewMemory(cfg Config, layout runtimefiles.Layout) (*jazmem.Memory, error) {
+// NewMemory takes the store so that the data folder is locked, restored and
+// backed up before anything opens jazmem.sqlite.
+func NewMemory(cfg Config, layout runtimefiles.Layout, _ *sqlitestore.Store) (*jazmem.Memory, error) {
 	memoryRoot := strings.TrimSpace(cfg.Memory.Root)
 	dbPath := strings.TrimSpace(cfg.Memory.DBPath)
 	if memoryRoot == "" {

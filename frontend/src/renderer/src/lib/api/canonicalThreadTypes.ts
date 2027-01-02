@@ -57,6 +57,7 @@ export type ACPPermission = {
     [key: string]: Array<string>
   }
   content?: string
+  detail?: string
   id: string
   locations?: Array<ACPPermissionLocation>
   options?: Array<ACPPermissionOption>
@@ -67,6 +68,7 @@ export type ACPPermission = {
   status?: string
   title?: string
   tool_call_id?: string
+  tool_kind?: string
   turn_started_at?: string
   vault_approval?: VaultApprovalSpec
   vault_request?: VaultRequestSpec
@@ -358,6 +360,7 @@ export type CreateThread = {
   source_id?: string
   source_type?: string
   space_id?: string | null
+  supervised?: boolean
   title?: string
   worktree?: boolean
 }
@@ -767,10 +770,12 @@ export type Session = {
   runtime: string
   runtime_ref?: RuntimeRef
   slug: string
+  snoozed_until_ms?: number
   source_id?: string
   source_type?: string
   space_id?: string
   status: ThreadState
+  supervised?: boolean
   title?: string
   unread?: boolean
   updated_at: string
@@ -928,10 +933,12 @@ export type Thread = {
   reasoning_effort?: string
   run_id?: string
   runtime_ref?: RuntimeRef
+  snoozed_until_ms?: number
   source_id?: string
   source_type?: string
   space_id?: string | null
   status: string
+  supervised?: boolean
   title?: string
   unread?: boolean
   updated_at: string
@@ -968,6 +975,7 @@ export type ThreadUserState = {
   archived?: boolean
   last_read_seq?: Sequence
   pinned?: boolean
+  snoozed_until_ms?: number
   unread?: boolean
   user_mark?: "" | "done" | "in_progress" | "review" | "on_hold" | "blocked"
 }

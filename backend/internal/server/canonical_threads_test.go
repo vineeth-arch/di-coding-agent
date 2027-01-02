@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -177,9 +178,10 @@ func TestCanonicalOpeningTurnIsAtomicAndReplayable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	started := filepath.Join(t.TempDir(), "started")
 	manager := acp.NewManager(store, acp.Config{
 		Root: root, Workspace: filepath.Join(root, "workspaces", "default"),
-		Agents: map[string]acp.AgentConfig{acp.AgentClaude: {Command: "/bin/sh", Args: []string{"-c", "cat >/dev/null"}, Model: "opus"}},
+		Agents: map[string]acp.AgentConfig{acp.AgentClaude: {Command: "/bin/sh", Args: []string{"-c", `: >"$STARTED"; cat >/dev/null`}, Model: "opus", Env: map[string]string{"STARTED": started}}},
 	}, nil)
 	defer manager.Close()
 	projectService := projects.New(runtimefiles.New(t.TempDir()), store, sessionevents.New())
@@ -258,6 +260,16 @@ func TestCanonicalOpeningTurnIsAtomicAndReplayable(t *testing.T) {
 	changed := strings.Replace(body, "Open this conversation", "Other opening", 1)
 	if response := canonicalRequest(handler, "POST", "/v1/threads", changed); response.Code != 409 {
 		t.Fatalf("changed request = %d %s", response.Code, response.Body)
+	}
+	// The turn starts in the background; ending before its agent runs would
+	// delete the folders it is still writing.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the opening turn never started its agent")
+		}
 	}
 }
 

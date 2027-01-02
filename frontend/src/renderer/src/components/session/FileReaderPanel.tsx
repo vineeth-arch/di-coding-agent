@@ -159,7 +159,7 @@ export const FileReaderPanel = memo(function FileReaderPanel({
             </div>
           ) : !runId && unsupportedFileReader(file.error, health.data) ? (
             <p className="px-3 py-4 text-[12px] text-danger">
-              This backend does not expose server-side file reading. Restart or update the Jaz server, then try again.
+              This backend does not expose server-side file reading. Restart or update the Design Insaeit Agent server, then try again.
             </p>
           ) : (
             <div className="flex items-center gap-2 px-3 py-4 text-[12px]">

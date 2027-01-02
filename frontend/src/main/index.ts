@@ -9,12 +9,14 @@ import {
   dialog,
   ipcMain,
   nativeTheme,
+  powerMonitor,
   screen,
   session,
   shell,
 } from 'electron'
 import appIcon from '../assets/jaz-icon-1024.png?asset'
-import { startLocalBackend, stopLocalBackend } from './backend'
+import { onBackendKeyChange, startLocalBackend, terminateLocalBackend } from './backend'
+import { registerBackendIpc } from './backendIpc'
 import { attachBrowserNavigationCommands, attachBrowserNavigationShortcuts } from '@main/browserNavigation'
 import { attachBrowserCloseShortcut } from '@main/browserCloseShortcut'
 import { attachWindowOpenHandler } from '@main/browserPopups'
@@ -47,6 +49,7 @@ import { configureLocalBackendTransport, registerLocalBackendTransport } from '@
 import { installDesktopApps, type DesktopAppsController } from '@main/desktopApps'
 import { SHIM_LAUNCH_ARG, appLaunchArg } from '@main/desktopAppLaunchers'
 import { createAssistant } from '@main/assistant'
+import { installHoldToQuit } from '@main/holdToQuit'
 import { extractAssistantDeepLinkArg, parseAssistantDeepLink } from '@shared/assistant'
 import { LOCAL_BACKEND_URL } from '@shared/localBackend'
 
@@ -94,7 +97,7 @@ const assistant = createAssistant(
   },
 )
 const initialAssistantAction = extractAssistantDeepLinkArg(process.argv)
-if (initialAssistantAction) assistant.dispatch(initialAssistantAction)
+if (initialAssistantAction) void assistant.openLink(initialAssistantAction)
 const cloudConfig = readNodeCloudConfig(process.env)
 const connectionSession = createConnectionSession({
   rendererPath,
@@ -106,12 +109,13 @@ const connectionSession = createConnectionSession({
     }),
   stopConsumers: () => notifications.stop(),
 })
+onBackendKeyChange((key) => connectionSession.refreshLocal(key))
 
 app.on('open-url', (event, url) => {
   event.preventDefault()
   const assistantAction = parseAssistantDeepLink(url)
   if (assistantAction) {
-    assistant.dispatch(assistantAction)
+    void assistant.openLink(assistantAction)
     return
   }
   oidcGate.consume(url, mainWindow)
@@ -120,7 +124,7 @@ app.on('open-url', (event, url) => {
 app.on('second-instance', (_event, argv) => {
   const assistantAction = extractAssistantDeepLinkArg(argv)
   if (assistantAction) {
-    assistant.dispatch(assistantAction)
+    void assistant.openLink(assistantAction)
     return
   }
   const appId = appLaunchArg(argv)
@@ -142,6 +146,7 @@ app.on('second-instance', (_event, argv) => {
 
 function installApplicationMenu(): void {
   if (process.platform !== 'darwin') return
+  const pressQuit = installHoldToQuit()
   const template: MenuItemConstructorOptions[] = [
     {
       label: APP_NAME,
@@ -159,7 +164,12 @@ function installApplicationMenu(): void {
         { role: 'hideOthers' },
         { role: 'unhide' },
         { type: 'separator' },
-        { role: 'quit', label: `Quit ${APP_NAME}` },
+        // Not the quit role: the shortcut has to be held. Quit from the Dock, logout and the updater bypass this item.
+        {
+          label: `Quit ${APP_NAME}`,
+          accelerator: 'Command+Q',
+          click: (_item, _window, event) => pressQuit(event.triggeredByAccelerator === true),
+        },
       ],
     },
     {
@@ -423,6 +433,7 @@ if (singleInstanceLock) {
     return shareFocus()
   })
   updates.registerIpc()
+  registerBackendIpc()
 
   ipcMain.on('jaz:open-board-window', trustedWindowListener((_event, boardId) => {
     if (typeof boardId === 'string' && boardId !== '') openBoardWindow(boardId)
@@ -474,11 +485,25 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
+// Holding a quit cancels a logout, restart or shutdown, so then the backend is only told to stop.
+let systemEnding = false
+void app.whenReady().then(() => powerMonitor.on('shutdown', () => { systemEnding = true }))
+
+let quit: 'idle' | 'stopping' | 'ready' = 'idle'
+app.on('before-quit', (event) => {
+  if (quit === 'ready') return
+  // Hold the quit until the backend has had its drain time and really exited.
+  if (!systemEnding) event.preventDefault()
+  if (quit === 'stopping') return
+  quit = 'stopping'
   oidcGate.clear()
   notifications.stop()
   assistant.teardown()
   desktopApps?.teardown()
-  teardownLauncher()
-  stopLocalBackend('before_quit')
+  // A second instance quits before 'ready', when globalShortcut throws.
+  if (app.isReady()) teardownLauncher()
+  void terminateLocalBackend({ timeoutMs: 20_000, forceTimeoutMs: 1_000 }, 'before_quit').finally(() => {
+    quit = 'ready'
+    if (!systemEnding) app.quit()
+  })
 })

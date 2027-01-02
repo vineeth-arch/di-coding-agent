@@ -6,7 +6,7 @@ import { useSystemPermissions } from '@/lib/systemPermissions'
 const ROWS: Record<SystemPermission, { detail: string; icon: LucideIcon; action: string }> = {
   accessibility: { detail: 'So agents can click and type in your apps for you', icon: MousePointerClick, action: 'Open Settings' },
   screenRecording: { detail: 'So agents can see the app they work in. Reopen Design Insaeit Agent if asked.', icon: ScreenShare, action: 'Open Settings' },
-  microphone: { detail: 'So you can talk to Design Insaeit Agentic OS and dictate', icon: Mic, action: 'Allow' },
+  microphone: { detail: 'So you can talk to Design Insaeit Agent and dictate', icon: Mic, action: 'Allow' },
   notifications: { detail: 'So you know when a thread is done', icon: Bell, action: 'Send test' },
 }
 

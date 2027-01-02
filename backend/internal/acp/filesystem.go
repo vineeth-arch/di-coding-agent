@@ -50,6 +50,10 @@ func (m *Manager) writeTextFile(raw json.RawMessage) (json.RawMessage, *jsonrpc.
 	if job == nil {
 		return nil, jsonrpc.InvalidParams("unknown acp session", nil)
 	}
+	// This request carries no question the user could answer.
+	if session, err := m.store.LoadSession(job.ID); err != nil || session.Supervised {
+		return nil, jsonrpc.InvalidParams("a supervised thread cannot write files without asking", nil)
+	}
 	path, err := pathsafe.Resolve(job.Cwd, req.Path)
 	if err != nil {
 		return nil, jsonrpc.InvalidParams(err.Error(), nil)

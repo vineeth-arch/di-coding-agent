@@ -33,7 +33,7 @@ func resolveCopilotAuth(env map[string]string) resolvedAgentAuth {
 	if native.Authenticated {
 		status.markAuthenticated("copilot_auth_status", "")
 	} else {
-		status.Reason = "Sign in with copilot login --device-code on the Jaz server"
+		status.Reason = "Sign in with copilot login --device-code on the Design Insaeit Agent server"
 	}
 	return status
 }

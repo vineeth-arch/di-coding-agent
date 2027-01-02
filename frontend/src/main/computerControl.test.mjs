@@ -33,8 +33,8 @@ if (process.env.JAZ_COMPUTER_IPC_TEST_CHILD === '1') {
 
   test('computer IPC denies webviews, foreign documents and subframes', async () => {
     for (const request of [event('webview'), event('window', 'https://untrusted.example/renderer/index.html'), { ...event(), senderFrame: { url: 'file:///renderer/index.html' } }]) {
-      expect(() => invoke('status', request)).toThrow('trusted Jaz window')
-      expect(() => invoke('begin', request, 'request', 'thread')).toThrow('trusted Jaz window')
+      expect(() => invoke('status', request)).toThrow('trusted Design Insaeit Agent window')
+      expect(() => invoke('begin', request, 'request', 'thread')).toThrow('trusted Design Insaeit Agent window')
     }
   })
 

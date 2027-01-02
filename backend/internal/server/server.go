@@ -45,6 +45,7 @@ import (
 )
 
 type ACPManager interface {
+	Stoppable(ctx context.Context, id string) (context.Context, func())
 	CreateSession(context.Context, acp.SpawnRequest) (storage.Session, error)
 	Spawn(context.Context, acp.SpawnRequest) (acp.SpawnResult, error)
 	CheckSpawn(acp.SpawnRequest) error
@@ -168,6 +169,10 @@ type Server struct {
 	Terminal     *terminal.Manager
 	terminalOnce sync.Once
 
+	InstanceID string
+	Version    string
+	draining   atomic.Bool
+
 	acpAuthLoginJobs     sync.Map
 	acpAuthProbes        acpAuthProbeCache
 	antigravityAuth      atomic.Pointer[acpAuthTurn]
@@ -204,6 +209,10 @@ type PublicRoute struct {
 }
 
 type PublicRoutes []PublicRoute
+
+// BeginDrain marks the server as shutting down in /health, so a launcher starts
+// a new backend instead of adopting this one.
+func (s *Server) BeginDrain() { s.draining.Store(true) }
 
 func (s *Server) logger() *log.Logger {
 	if s.Log != nil {

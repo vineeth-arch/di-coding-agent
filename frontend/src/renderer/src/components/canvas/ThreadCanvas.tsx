@@ -471,7 +471,7 @@ function Board({ sessionId, cloudRunId, pageId, pageName, inset, bindSelection, 
       ) : news.length ? (
         <div className="canvas-overlay canvas-banner">
           <span className="canvas-banner-dot" />
-          <span>Jaz changed {news.length === 1 ? 'an item' : `${news.length} items`}</span>
+          <span>Design Insaeit Agent changed {news.length === 1 ? 'an item' : `${news.length} items`}</span>
           <button type="button" onClick={() => show(news)}>Show</button>
         </div>
       ) : error ? (

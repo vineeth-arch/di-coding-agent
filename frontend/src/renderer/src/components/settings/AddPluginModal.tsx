@@ -55,8 +55,8 @@ export function AddPluginModal({
       title={isMarketplace ? 'Add Git marketplace' : 'Add plugin from Git'}
       description={
         isMarketplace
-          ? 'Register a Git repository with a marketplace catalog so its plugins appear in Jaz.'
-          : 'Install a plugin repository directly into Jaz.'
+          ? 'Register a Git repository with a marketplace catalog so its plugins appear in Design Insaeit Agent.'
+          : 'Install a plugin repository directly into Design Insaeit Agent.'
       }
     >
       <form className="flex flex-col gap-3.5" onSubmit={submit}>
@@ -116,7 +116,7 @@ export function AddPluginModal({
         </label>
 
         <p className="text-[12px] leading-5 text-ink-3">
-          Private repositories use Git credentials configured on the Jaz backend. Install only from sources you trust.
+          Private repositories use Git credentials configured on the Design Insaeit Agent backend. Install only from sources you trust.
         </p>
 
         <div className="flex justify-end gap-2 pt-1">

@@ -3,18 +3,20 @@ import { useLayoutEffect, useState } from 'react'
 import { BrowserWorkspace } from '@/components/browser/BrowserWorkspace'
 import { BackendTransition } from '@/components/connection/BackendTransition'
 import { Horizon, HorizonStatus, bootEntrance } from '@/components/launch/Horizon'
-import { LaunchScreen, ReconnectingBanner } from '@/components/launch/LaunchScreen'
+import { LaunchScreen } from '@/components/launch/LaunchScreen'
 import { OnboardingGate } from '@/components/onboarding/OnboardingGate'
 import { SpendAlertWatcher } from '@/components/studio/SpendAlertWatcher'
 import { SidePanelStateProvider } from '@/components/session/SidePanelState'
+import { BackendBanner } from '@/components/status/BackendBanner'
 import { apiRequestRevision } from '@/lib/api/client'
 import { AssistantTriggers } from '@/lib/assistant/AssistantTriggers'
 import { clientRuntime } from '@/lib/clientRuntime'
 import { useCloudAccount } from '@/lib/cloudAccount'
-import { useBackendChange, useConnection } from '@/lib/connection'
+import { retryBackend, useBackendChange, useConnection } from '@/lib/connection'
 import { devPreview } from '@/lib/devPreview'
 import { useLocalEvents } from '@/lib/hooks/useLocalEvents'
 import { useBotEvents } from '@/lib/hooks/useBotEvents'
+import { setOutboxScope } from '@/lib/outbox'
 import { mountWorkspaceRoutes, workspaceRouteScope, type WorkspaceRouteScope } from '@/lib/workspaceNavigation'
 
 // The app renders while connected — and stays mounted through transient
@@ -24,6 +26,11 @@ export function App({ router }: { router: RegisteredRouter }) {
   const connection = useConnection()
   const { status } = connection
   const workspace = workspaceRouteScope(connection, useCloudAccount())
+  // Not the cloud account: it may not load offline, which would hide unsent messages.
+  const outboxScope = workspace && JSON.stringify([connection.url, connection.user?.id])
+  useLayoutEffect(() => {
+    if (outboxScope) setOutboxScope(outboxScope)
+  }, [outboxScope])
   const main = clientRuntime.windowKind === 'main'
   useBotEvents()
   useLocalEvents()
@@ -48,15 +55,15 @@ export function App({ router }: { router: RegisteredRouter }) {
                   <OnboardingGate>
                     {workspace
                       ? <WorkspaceRouter key={JSON.stringify([workspace.owner, apiRequestRevision()])} router={router} scope={workspace} />
-                      : <HorizonStatus>Opening Design Insaeit Agentic OS…</HorizonStatus>}
+                      : <HorizonStatus>Opening Design Insaeit Agent…</HorizonStatus>}
                   </OnboardingGate>
                 ) : <RouterProvider router={router} />}
-                <ReconnectingBanner show={status === 'reconnecting'} />
                 {main && <SpendAlertWatcher />}
               </>
             ) : (
               <LaunchScreen />
             )}
+            <BackendBanner connection={connection} onRetry={() => void retryBackend()} onOpenLogs={clientRuntime.openLogs} />
           </SidePanelStateProvider>
         </BrowserWorkspace>
       </Horizon>
@@ -70,5 +77,5 @@ function WorkspaceRouter({ router, scope: { owner, storageKey } }: { router: Reg
     () => mountWorkspaceRoutes(router, { owner, storageKey }, localStorage, () => setReady(true)),
     [router, owner, storageKey],
   )
-  return ready ? <RouterProvider router={router} /> : <HorizonStatus>Opening Design Insaeit Agentic OS…</HorizonStatus>
+  return ready ? <RouterProvider router={router} /> : <HorizonStatus>Opening Design Insaeit Agent…</HorizonStatus>
 }

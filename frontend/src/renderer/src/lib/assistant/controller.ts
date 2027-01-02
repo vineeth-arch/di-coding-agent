@@ -58,7 +58,7 @@ function pillState(
 ): QuickDictatePublishState {
   return {
     phase,
-    botName: bot?.name ?? 'Jaz',
+    botName: bot?.name ?? 'Design Insaeit Agent',
     botId: bot?.id,
     avatar: bot?.avatar,
     text: extras.text ?? '',
@@ -176,7 +176,7 @@ export function createAssistantController(deps: AssistantControllerDeps) {
       return
     }
     if (deps.isCloud()) {
-      deps.toast('Live voice is unavailable in Cloud workspaces. Switch Hey Jaz to Quick Dictate in Settings → Voice.', 'danger')
+      deps.toast('Live voice is unavailable in Cloud workspaces. Switch “Hey Design Insaeit” to quick dictate in Settings → Voice.', 'danger')
       return
     }
     const available = await deps.isVoiceAvailable().catch(() => false)
@@ -212,7 +212,7 @@ export function createAssistantController(deps: AssistantControllerDeps) {
       lastBotId = bot.id
       const dictation = deps.getDictation()
       if (!dictation) {
-        showError(bot, 'Native dictation is unavailable here. Use Shortcuts Dictate Text with jaz://assistant?text=...', runGen)
+        showError(bot, 'Native dictation is unavailable here. Use Shortcuts Dictate Text with dicoding://assistant?text=...', runGen)
         return
       }
       const availability = await dictation.availability().catch(() => ({

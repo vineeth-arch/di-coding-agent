@@ -27,7 +27,7 @@ const SPINNING_ARC = 28
 type Look = { label: string; detail?: string; glyph: string; tone: keyof typeof TONES; arc?: number; onClick?: () => void }
 
 function look(status: VisibleStatus, install: (ready: ReadyStatus) => void, dismiss: () => void): Look {
-  const name = 'version' in status && status.version ? `Jaz ${status.version}` : 'the update'
+  const name = 'version' in status && status.version ? `Design Insaeit Agent ${status.version}` : 'the update'
   switch (status.state) {
     case 'checking':
       return { label: 'Checking for updates', glyph: DOWN, tone: 'progress' }
@@ -42,7 +42,7 @@ function look(status: VisibleStatus, install: (ready: ReadyStatus) => void, dism
         ? { label: 'Restart failed', detail: `${status.error}\nClick to try again`, glyph: ALERT, tone: 'failed', arc: 100, onClick: () => install(status) }
         : { label: `Restart to install ${name}`, glyph: RESTART, tone: 'ready', arc: 100, onClick: () => install(status) }
     case 'installing':
-      return { label: 'Restarting Jaz…', glyph: RESTART, tone: 'ready' }
+      return { label: 'Restarting Design Insaeit Agent…', glyph: RESTART, tone: 'ready' }
     case 'up-to-date':
       return {
         label: status.version ? `Up to date (v${status.version})` : 'Up to date',
@@ -86,7 +86,7 @@ export function UpdateIndicator() {
     setStatus({ state: 'installing', version: ready.version })
     try {
       const result = await clientRuntime.installUpdate()
-      if (!result.ok) setStatus({ ...ready, error: result.error ?? 'Could not restart Jaz.' })
+      if (!result.ok) setStatus({ ...ready, error: result.error ?? 'Could not restart Design Insaeit Agent.' })
     } catch (err) {
       setStatus({ ...ready, error: err instanceof Error ? err.message : String(err) })
     }

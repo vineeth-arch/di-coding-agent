@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/storage"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
@@ -248,5 +249,41 @@ func TestForkMetaShape(t *testing.T) {
 	fork := ForkMeta("msg-1")["jetbrains"].(map[string]any)["air"].(map[string]any)["fork"].(map[string]any)
 	if fork["version"] != 1 || fork["messageId"] != "msg-1" {
 		t.Fatalf("fork = %v", fork)
+	}
+}
+
+func TestCheckpointGivesUpOnAHungGitAndRecovers(t *testing.T) {
+	store, session := checkpointStoreAndThread(t)
+	cwd := t.TempDir()
+	writeFile(t, filepath.Join(cwd, "a.txt"), "one")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	timeout, path := checkpointGitTimeout, os.Getenv("PATH")
+	t.Cleanup(func() { checkpointGitTimeout = timeout })
+	checkpointGitTimeout = time.Second
+	// "add" takes the index lock and then hangs, leaving a child holding the
+	// output pipes, as a stuck filter or network filesystem would.
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \" $* \" in *' add '*) : > \"$GIT_DIR/index.lock\"; sleep 20 ;; esac\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+	start := time.Now()
+	if err := TakeCheckpoint(context.Background(), store, session.ID, cwd, "m1"); err == nil {
+		t.Fatal("hung git reported success")
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("blocked for %s", took)
+	}
+	cps, err := store.ListThreadCheckpoints(session.ID)
+	if err != nil || len(cps) != 1 || cps[0].CommitSHA != "" {
+		t.Fatalf("checkpoints = %+v, %v", cps, err)
+	}
+	t.Setenv("PATH", path)
+	if err := TakeCheckpoint(context.Background(), store, session.ID, cwd, "m2"); err != nil {
+		t.Fatalf("later checkpoints stay broken: %v", err)
 	}
 }

@@ -68,6 +68,7 @@ type Querier interface {
 	SetPinned(ctx context.Context, arg SetPinnedParams) error
 	SetQueuedMessages(ctx context.Context, arg SetQueuedMessagesParams) error
 	SetRunningTurn(ctx context.Context, arg SetRunningTurnParams) error
+	SetSnoozedUntil(ctx context.Context, arg SetSnoozedUntilParams) error
 	SetThreadError(ctx context.Context, arg SetThreadErrorParams) error
 	SetThreadSpace(ctx context.Context, arg SetThreadSpaceParams) error
 	SetThreadUnread(ctx context.Context, arg SetThreadUnreadParams) error
@@ -78,6 +79,7 @@ type Querier interface {
 	SetUserMark(ctx context.Context, arg SetUserMarkParams) error
 	StageThreadModel(ctx context.Context, arg StageThreadModelParams) (int64, error)
 	StartSessionTurn(ctx context.Context, arg StartSessionTurnParams) (int64, error)
+	SuperviseThread(ctx context.Context, id string) error
 	SwitchSessionAgent(ctx context.Context, arg SwitchSessionAgentParams) (int64, error)
 	TouchSessionAttention(ctx context.Context, arg TouchSessionAttentionParams) error
 	TouchThread(ctx context.Context, arg TouchThreadParams) error

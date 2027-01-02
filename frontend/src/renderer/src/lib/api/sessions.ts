@@ -527,6 +527,11 @@ export function setSessionMark(id: string, mark: NonNullable<Session['user_mark'
   return updateThreadUserState(id, { user_mark: mark })
 }
 
+/** Hides the thread until then, in Unix milliseconds; 0 brings it back. */
+export function setSessionSnooze(id: string, until: number) {
+  return updateThreadUserState(id, { snoozed_until_ms: until })
+}
+
 async function patchThread(id: string, changes: ThreadPatch) {
   return threadSession(await patch<Session | Thread>(threadPath(id), changes))
 }

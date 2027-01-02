@@ -73,10 +73,16 @@ func ClassifyFailure(errText string, statusCode int, airCategory string) Failure
 		}
 	}
 
-	if containsAny(lower, "connection refused", "dial tcp", "no such host", "network", "i/o timeout", "tls handshake") {
+	// A bare "network" also appears in file names and sandbox messages, so only
+	// the phrases that mean the provider was not reached count.
+	if containsAny(lower, "connection refused", "connectionrefused", "dial tcp", "no such host", "failed to lookup address", "i/o timeout", "tls handshake",
+		"network error", "network failure", "network is unreachable", "enetunreach", "econnrefused", "econnreset", "enotfound", "getaddrinfo",
+		"unable to connect to api", "api error: connection error", "error sending request",
+		"connection closed mid-response", "connection lost mid-response", "went to sleep mid-response",
+	) {
 		return FailureClassification{
 			Category:         FailureNetworkFailure,
-			EligibleFallback: true,
+			EligibleFallback: false,
 			RetrySameAllowed: true,
 			Reason:           "Network failure communicating with provider.",
 		}
@@ -95,7 +101,7 @@ func ClassifyFailure(errText string, statusCode int, airCategory string) Failure
 // too low", "spend limit reached") and Codex (usage_limit_reached,
 // "You've hit your usage limit", *_credits_depleted).
 func isQuotaText(lower string) bool {
-	return containsAny(lower, "insufficient_quota", "quota exhausted", "quota_exhausted",
+	return containsAny(lower, "insufficient_quota", "quota exhausted", "quota_exhausted", "quota reached",
 		"usage limit reached", "usage_limit_reached", "usage_limit_exceeded", "weekly limit", "session limit",
 		"100% used", "allowance exhausted", "0% remaining", "out of credits", "out of extra usage",
 		"credits_depleted", "credit balance is too low", "spend limit reached",

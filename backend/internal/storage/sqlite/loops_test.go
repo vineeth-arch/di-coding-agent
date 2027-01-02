@@ -48,11 +48,11 @@ func TestSlotsMissedWhileAsleepFollowEachRoutinesWhenMissed(t *testing.T) {
 		t.Fatalf("started %d, %v; want only the catch-up", started, err)
 	}
 	catchUp := <-executor.started
-	if catchUp.Loop.ID != created[loops.MissedCatchUp].ID || catchUp.Run.Reason != "Catching up: Jaz was not running for 3 scheduled runs, Mon 8 Jun 09:00 UTC to Mon 8 Jun 11:00 UTC. The last successful run finished Mon 8 Jun 08:05 UTC; cover everything since then in this run." {
+	if catchUp.Loop.ID != created[loops.MissedCatchUp].ID || catchUp.Run.Reason != "Catching up: Design Insaeit Agent was not running for 3 scheduled runs, Mon 8 Jun 09:00 UTC to Mon 8 Jun 11:00 UTC. The last successful run finished Mon 8 Jun 08:05 UTC; cover everything since then in this run." {
 		t.Fatalf("catch-up run = %+v", catchUp.Run)
 	}
 	skipped := runsOf(t, store, created[loops.MissedSkip].ID)
-	if len(skipped) != 1 || skipped[0].Status != loops.RunStatusSkipped || skipped[0].Error != "Skipped: Jaz was not running for 3 scheduled runs, Mon 8 Jun 09:00 UTC to Mon 8 Jun 11:00 UTC." {
+	if len(skipped) != 1 || skipped[0].Status != loops.RunStatusSkipped || skipped[0].Error != "Skipped: Design Insaeit Agent was not running for 3 scheduled runs, Mon 8 Jun 09:00 UTC to Mon 8 Jun 11:00 UTC." {
 		t.Fatalf("skipped runs = %+v", skipped)
 	}
 	for _, loop := range created {
@@ -74,7 +74,7 @@ func TestSlotsMissedWhileAsleepFollowEachRoutinesWhenMissed(t *testing.T) {
 		run := (<-executor.started).Run
 		want := ""
 		if run.LoopID == created[loops.MissedCatchUp].ID {
-			want = "Catching up: Jaz was not running at Mon 8 Jun 12:00 UTC. The last successful run finished Mon 8 Jun 11:50 UTC; cover everything since then in this run."
+			want = "Catching up: Design Insaeit Agent was not running at Mon 8 Jun 12:00 UTC. The last successful run finished Mon 8 Jun 11:50 UTC; cover everything since then in this run."
 		} else if !run.ScheduledFor.Equal(base.Add(4*time.Hour + 30*time.Minute)) {
 			t.Fatalf("the skipping routine ran for %s, want the on-time 13:00 slot", run.ScheduledFor)
 		}

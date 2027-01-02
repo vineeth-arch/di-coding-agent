@@ -26,7 +26,7 @@ export function OpenInMainCue({ point }: { point: { x: number; y: number } | nul
           transition={reduce ? { duration: 0.1 } : { type: 'spring', stiffness: 420, damping: 30 }}
         >
           <ExternalLink size={11} className="shrink-0 opacity-80" />
-          Opening in main Jaz app
+          Opening in main Design Insaeit Agent app
         </motion.div>
       ) : null}
     </AnimatePresence>,

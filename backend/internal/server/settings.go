@@ -1,15 +1,12 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
-	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	agentsettings "github.com/gluonfield/jaz/backend/internal/settings"
 	"github.com/gluonfield/jaz/backend/internal/storage"
@@ -62,9 +59,9 @@ func (s *Server) handleAgentSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		normalized, err := s.normalizeAgentDefaultsWithWarm(r.Context(), input.AgentDefaults, s.selectableACPAgentCatalog())
+		normalized, err := agentsettings.NormalizeAgentDefaults(input.AgentDefaults, s.selectableACPAgentCatalog(), acp.ModelCapabilities{Catalog: s.ModelCatalog})
 		if err != nil {
-			writeError(w, agentSettingsValidationStatus(err), err)
+			writeError(w, http.StatusBadRequest, err)
 			return
 		}
 		if status, err := s.applyRuntimeKeyUpdates(r, input.ProviderKeys, input.ACPKeys); err != nil {
@@ -87,26 +84,6 @@ func (s *Server) handleAgentSettings(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
 	}
-}
-
-func (s *Server) normalizeAgentDefaultsWithWarm(ctx context.Context, input agentsettings.AgentDefaults, catalog acp.AgentCatalog) (agentsettings.AgentDefaults, error) {
-	capabilities := acp.ModelCapabilities{Catalog: s.ModelCatalog}
-	normalized, err := agentsettings.NormalizeAgentDefaults(input, catalog, capabilities)
-	if errors.Is(err, modelcatalog.ErrCatalogUnavailable) && s.ModelCatalog != nil {
-		if warmer, ok := s.ModelCatalog.(interface{ Warm(context.Context) error }); ok {
-			if warmErr := warmer.Warm(ctx); warmErr == nil {
-				return agentsettings.NormalizeAgentDefaults(input, catalog, capabilities)
-			}
-		}
-	}
-	return normalized, err
-}
-
-func agentSettingsValidationStatus(err error) int {
-	if errors.Is(err, modelcatalog.ErrCatalogUnavailable) {
-		return http.StatusServiceUnavailable
-	}
-	return http.StatusBadRequest
 }
 
 func (s *Server) loadAgentSettings(store storage.SettingsStorage) (agentsettings.AgentDefaults, error) {

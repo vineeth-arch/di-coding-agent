@@ -22,7 +22,7 @@ func (m *Manager) openCodeTestEnv(t *testing.T, cfg AgentConfig) (map[string]str
 func TestOpenCodeFailedLaunchRemovesOnlyItsOwnInstructions(t *testing.T) {
 	root := t.TempDir()
 	manager := NewManager(nil, Config{Root: root}, nil)
-	cfg := AgentConfig{Command: filepath.Join(root, "missing-agent")}
+	cfg := AgentConfig{Command: filepath.Join(root, "missing-agent"), ModelProvider: "openrouter"}
 	env, err := manager.processEnvPrepared(AgentOpenCode, cfg)
 	if err != nil {
 		t.Fatal(err)

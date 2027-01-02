@@ -7,7 +7,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/charmbracelet/log"
 	"github.com/gluonfield/jaz/backend/internal/acp"
 )
 
@@ -44,6 +46,8 @@ type Status struct {
 
 type Manager struct {
 	root       string
+	mirror     string
+	stall      time.Duration
 	manifest   manifest
 	transport  *http.Transport
 	installing chan struct{}
@@ -54,6 +58,8 @@ type Manager struct {
 func New(root string) *Manager {
 	return &Manager{
 		root:       root,
+		mirror:     mirrorURL,
+		stall:      30 * time.Second,
 		manifest:   parsePinnedManifest(),
 		transport:  http.DefaultTransport.(*http.Transport).Clone(),
 		installing: make(chan struct{}, 1),
@@ -89,6 +95,11 @@ func (m *Manager) ResolveAdapter(ctx context.Context, name string) (acp.AdapterL
 	}
 	m.setStatus(name, activeStatus(spec, StageDownloading))
 	if err := m.installArchive(ctx, spec); err != nil {
+		if previous, ok := m.previous(spec); ok && ctx.Err() == nil {
+			log.Warn("keeping the previous managed adapter", "adapter", name, "version", previous.Version, "error", err)
+			m.setStatus(name, readyStatus(previous))
+			return previous.launch(), nil
+		}
 		m.setStatus(name, failedStatus(spec, err))
 		return acp.AdapterLaunch{}, err
 	}

@@ -447,7 +447,7 @@ func (s *Service) enrichInstalledAuth(ctx context.Context, plugin Plugin, loopba
 		}
 		if client := s.connections.Catalog().OAuthClientByID(plugin.ID); client.UsesLoopback() && !loopbackAllowed {
 			auth.Status = "local_sign_in_required"
-			auth.Reason = fmt.Sprintf("Sign in to %s from the device running the local Jaz backend.", plugin.DisplayName)
+			auth.Reason = fmt.Sprintf("Sign in to %s from the device running the local Design Insaeit Agent backend.", plugin.DisplayName)
 		}
 	}
 	plugin.Auth = auth
@@ -483,7 +483,7 @@ func pluginFromNative(native integrations.Plugin, state storage.PluginStateRecor
 		DisplayName:      native.Name,
 		Description:      native.Description,
 		Category:         native.Category,
-		Author:           "Jaz",
+		Author:           "Design Insaeit Agent",
 		SuggestedPrompts: native.Examples,
 		Icon: PluginIcon{
 			Kind:       string(native.Icon.Kind),

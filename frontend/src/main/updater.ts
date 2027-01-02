@@ -27,7 +27,7 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
   function confirmIfHealthy(): void {
     if (confirmed || !windowLoaded || !backendHealthy) return
     confirmed = true
-    void autoUpdater.confirmHealthy().catch((err: unknown) => console.error('Jaz update cleanup failed', err))
+    void autoUpdater.confirmHealthy().catch((err: unknown) => console.error('Design Insaeit Agent update cleanup failed', err))
   }
 
   function currentVersion(): string | undefined {
@@ -60,7 +60,7 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
     manualCheck = manual
     if (manual) setStatus({ state: 'checking' })
     void autoUpdater.checkForUpdates().catch((err: unknown) => {
-      console.error('Jaz update check failed', err)
+      console.error('Design Insaeit Agent update check failed', err)
       const wasManual = manualCheck
       manualCheck = false
       if (wasManual || status.state === 'checking') {
@@ -79,7 +79,7 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
 
   async function installDownloaded(installing: UpdateStatus): Promise<void> {
     try {
-      await terminateLocalBackend({ timeoutMs: 5_000, forceTimeoutMs: 1_000 }, 'install_update')
+      await terminateLocalBackend({ timeoutMs: 20_000, forceTimeoutMs: 1_000 }, 'install_update')
       if (status !== installing) return
       autoUpdater.quitAndInstall()
     } catch (err) {
@@ -147,7 +147,7 @@ export function createUpdateController(getMainWindow: () => BrowserWindow | null
         downloadStatus(wasManual ? { state: 'up-to-date', version: app.getVersion() } : { state: 'idle' })
       })
       autoUpdater.on('error', (err) => {
-        console.error('Jaz updater error', err)
+        console.error('Design Insaeit Agent updater error', err)
         if (status.state !== 'idle') {
           fail(err instanceof Error ? err.message : String(err))
         }

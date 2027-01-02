@@ -36,7 +36,7 @@ export function startDictationProcess(
     timeout = setTimeout(() => fail(message), ms)
   }
   deadline(120_000, 'Dictation could not start. Check microphone access and try again.')
-  child.on('error', () => fail('Dictation could not start. Rebuild or update Jaz.'))
+  child.on('error', () => fail('Dictation could not start. Rebuild or update Design Insaeit Agent.'))
   child.stdin.on('error', () => fail('Dictation disconnected. Please try again.'))
   child.on('close', () => {
     if (!finished) {

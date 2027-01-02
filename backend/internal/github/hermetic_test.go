@@ -11,7 +11,7 @@ import (
 // fake gh. State lives under $GH_CONFIG_DIR because the service passes gh an allowlisted env.
 const fakeGH = `#!/bin/sh
 { for a in "$@"; do printf '%s\n' "$a"; done; echo ---; } >> "$GH_CONFIG_DIR/gh.log"
-set > "$GH_CONFIG_DIR/env.txt"
+/usr/bin/env > "$GH_CONFIG_DIR/env.txt"
 case "$1 $2" in
 "issue list") echo '[{"number":7,"title":"Fix login","state":"OPEN","url":"https://github.com/o/r/issues/7","author":{"login":"a"},"labels":[{"name":"bug"}],"assignees":[],"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z"}]' ;;
 "issue view") echo '{"number":7,"title":"Fix: Login (SSO) bug!!","state":"OPEN","url":"https://github.com/o/r/issues/7","body":"details ghp_abcdefghijklmnop1234","author":{"login":"a"},"labels":[],"assignees":[]}' ;;

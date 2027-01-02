@@ -17,13 +17,12 @@ import (
 )
 
 func (m *Manager) installArchive(ctx context.Context, spec adapterSpec) error {
-	body, err := m.download(ctx, spec)
-	if err != nil {
-		return err
+	if spec.SHA256 == "" {
+		return fmt.Errorf("no pinned checksum for the %s adapter: refusing to download it", spec.Adapter)
 	}
-	m.setInstallStage(spec.Adapter, StageVerifying)
-	if err := verifySHA256(body, spec.SHA256); err != nil {
-		return fmt.Errorf("verify %s adapter archive: %w", spec.Adapter, err)
+	body, err := m.fetchArchive(ctx, spec)
+	if err != nil {
+		return fmt.Errorf("fetch %s adapter archive: %w", spec.Adapter, err)
 	}
 	m.setInstallStage(spec.Adapter, StageInstalling)
 	parent := filepath.Dir(spec.Root)
@@ -57,7 +56,7 @@ func verifySHA256(body []byte, wantHex string) error {
 	}
 	got := sha256.Sum256(body)
 	if !bytes.Equal(got[:], want) {
-		return fmt.Errorf("sha256 mismatch")
+		return errChecksumMismatch
 	}
 	return nil
 }

@@ -1,7 +1,7 @@
 {
   "name": "di-coding-desktop",
   "productName": "Design Insaeit Agent",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "private": true,
   "description": "Design Insaeit Agent",
   "author": "Augustinas Malinauskas",
@@ -18,7 +18,7 @@
     "preview": "electron-vite preview",
     "preview:web": "vite preview --config vite.web.config.ts",
     "dev:web": "vite --config vite.web.config.ts",
-    "test": "bun test",
+    "test": "bun test --isolate --timeout 30000",
     "test:computer:native": "electron scripts/test-computer-native.mjs",
     "test:onboarding:packaged": "bun run build:bundle && bun scripts/test-onboarding-packaged.ts",
     "test:dictation": "bun scripts/test-dictation.ts",
@@ -80,8 +80,10 @@
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
+    "remark-parse": "^11.0.0",
     "sax": "1.6.1",
     "three": "^0.186.1",
+    "unified": "^11.0.5",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },

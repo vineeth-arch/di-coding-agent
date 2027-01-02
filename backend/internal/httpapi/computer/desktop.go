@@ -26,7 +26,7 @@ func (h DesktopHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !config.Enabled {
-		http.Error(w, "enable Computer use in Jaz settings", http.StatusForbidden)
+		http.Error(w, "enable Computer use in Design Insaeit Agent settings", http.StatusForbidden)
 		return
 	}
 	session, err := h.Store.LoadSession(r.PathValue("session"))

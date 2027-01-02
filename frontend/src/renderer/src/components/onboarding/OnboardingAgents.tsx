@@ -105,7 +105,7 @@ function AgentRow({
   const companionAppBlocked = Boolean(probe.app_installed && !probe.available && !probe.auth_command_available)
   let detail = ''
   if (companionAppBlocked) {
-    detail = `${probe.app_name || authProviderLabel(probe.agent)} is installed on ${agentHost}, but ${label} is not available to Jaz.`
+    detail = `${probe.app_name || authProviderLabel(probe.agent)} is installed on ${agentHost}, but ${label} is not available to Design Insaeit Agent.`
   } else if (!downloading && !ready && !actionable) {
     detail = installation?.message || probe.reason || ''
   }

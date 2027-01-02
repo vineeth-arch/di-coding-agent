@@ -1,6 +1,7 @@
 import type { BrowserNavigationDirection } from '../../../shared/browserNavigation'
 import type { NotchAccess, NotificationConfig } from '../../../shared/notifications'
 import type { UpdateStatus } from '../../../shared/update'
+import type { BackendStatus } from '@shared/backendStatus'
 import type { VoiceOverlayAPI } from '@shared/voice'
 import type { AssistantAPI } from '@shared/assistant'
 import type { OpenRouteState, WindowKind } from '@shared/windowKind'
@@ -35,6 +36,9 @@ export interface ClientRuntime {
   setNativeTheme?: (source: 'light' | 'dark' | 'system') => void
   setWindowButtonsVisible?: (visible: boolean) => void
   startLocalBackend?: () => Promise<{ ok: boolean; url?: string; key?: string; error?: string }>
+  getBackendStatus?: () => Promise<BackendStatus>
+  onBackendStatus?: (handler: (status: BackendStatus) => void) => () => void
+  openLogs?: () => Promise<void>
   beginOidcSignIn?: () => Promise<{ redirectUri?: string } | void>
   onOidcCallback?: (handler: (url: string) => void) => () => void
   pickDirectory?: (defaultPath?: string) => Promise<string | null>
@@ -106,6 +110,9 @@ function createRuntime(): ClientRuntime {
       setNativeTheme: electron.setNativeTheme,
       setWindowButtonsVisible: electron.setWindowButtonsVisible,
       startLocalBackend: electron.startLocalBackend,
+      getBackendStatus: electron.getBackendStatus,
+      onBackendStatus: electron.onBackendStatus,
+      openLogs: electron.openLogs,
       beginOidcSignIn: electron.beginOidcSignIn,
       onOidcCallback: electron.onOidcCallback,
       encryptCredential: electron.encryptCredential,

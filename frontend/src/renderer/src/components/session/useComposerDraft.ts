@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { notifyComposerDraft, subscribeComposerDraft } from '@/components/session/composerDraftChanges'
 import { pruneTokens, type InlineToken } from './composerTokens'
+import { hasSecret } from './secrets'
 
 export type ComposerDraftStorage = 'session' | 'local'
 
@@ -36,10 +37,35 @@ function draftStore(kind: ComposerDraftStorage): Storage {
   return kind === 'local' ? localStorage : sessionStorage
 }
 
-function readStoredDraft(key: string | undefined, kind: ComposerDraftStorage): ComposerDraft | null {
+// Drafts that must not or could not be written: they live until the app closes.
+// Where storage works it keeps a marker without the text, so removing that
+// entry drops the draft too.
+const held = new Map<string, { draft: ComposerDraft; marked: boolean }>()
+const MARKER = JSON.stringify({ text: '', tokens: [] })
+
+const INDEX_KEY = 'jaz.composer.drafts'
+const MAX_DRAFTS = 200
+const MAX_DRAFT_CHARS = 500_000
+
+/** Records a saved draft as the newest and drops the oldest past the limits. */
+function bound(key: string, size: number): void {
+  const index = (JSON.parse(localStorage.getItem(INDEX_KEY) ?? '[]') as [string, number][]).filter(([other]) => other !== key)
+  if (size) index.push([key, size])
+  let total = index.reduce((sum, [, chars]) => sum + chars, 0)
+  while (index.length > 1 && (index.length > MAX_DRAFTS || total > MAX_DRAFT_CHARS)) {
+    const [oldest, chars] = index.shift()!
+    localStorage.removeItem(oldest)
+    total -= chars
+  }
+  localStorage.setItem(INDEX_KEY, JSON.stringify(index))
+}
+
+export function readStoredDraft(key: string | undefined, kind: ComposerDraftStorage): ComposerDraft | null {
   if (!key) return null
+  const kept = held.get(`${kind}:${key}`)
   try {
     const raw = draftStore(kind).getItem(key)
+    if (kept && (raw !== null || !kept.marked)) return kept.draft
     if (!raw) return null
     const parsed = JSON.parse(raw) as unknown
     if (!parsed || typeof parsed !== 'object') return null
@@ -53,7 +79,7 @@ function readStoredDraft(key: string | undefined, kind: ComposerDraftStorage): C
       : []
     return { text, tokens: tokenMap(tokens) }
   } catch {
-    return null
+    return kept?.draft ?? null
   }
 }
 
@@ -61,22 +87,33 @@ function storedDraftFrom(draft: ComposerDraft): StoredComposerDraft {
   return { text: draft.text, tokens: [...draft.tokens.values()] }
 }
 
-function writeStoredDraft(
+export function writeStoredDraft(
   key: string | undefined,
   kind: ComposerDraftStorage,
   draft: ComposerDraft,
 ): void {
   if (!key) return
+  const id = `${kind}:${key}`
+  const empty = !draft.text && draft.tokens.size === 0
+  const secret = !empty && hasSecret(draft.text)
+  held.delete(id)
+  if (secret) held.set(id, { draft, marked: false })
   try {
-    if (!draft.text && draft.tokens.size === 0) {
-      draftStore(kind).removeItem(key)
-    } else {
-      draftStore(kind).setItem(key, JSON.stringify(storedDraftFrom(draft)))
-    }
-    notifyComposerDraft(kind, key, { field: 'text', value: draft })
+    const raw = secret ? MARKER : JSON.stringify(storedDraftFrom(draft))
+    if (empty) draftStore(kind).removeItem(key)
+    else draftStore(kind).setItem(key, raw)
+    if (secret) held.set(id, { draft, marked: true })
+    if (kind === 'local') bound(key, empty ? 0 : raw.length)
   } catch {
     // Draft persistence must never block typing.
+    if (!empty && !secret) held.set(id, { draft, marked: false })
   }
+  notifyComposerDraft(kind, key, { field: 'text', value: draft })
+}
+
+/** Forgets a draft, for a sent message or a deleted thread. */
+export function discardDraft(key: string, kind: ComposerDraftStorage): void {
+  writeStoredDraft(key, kind, emptyDraft())
 }
 
 function normalizedDraft(draft: ComposerDraft): ComposerDraft {
@@ -91,6 +128,13 @@ function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
     if (!other || other.trigger !== token.trigger || other.expansion !== token.expansion) return false
   }
   return true
+}
+
+/** Adds text on its own line at the end of a composer's draft, open or not. */
+export function appendToDraft(key: string, text: string, kind: ComposerDraftStorage = 'session'): void {
+  const draft = readStoredDraft(key, kind) ?? emptyDraft()
+  const start = draft.text.trimEnd()
+  writeStoredDraft(key, kind, { ...draft, text: start ? `${start}\n\n${text}` : text })
 }
 
 export function useComposerDraft({

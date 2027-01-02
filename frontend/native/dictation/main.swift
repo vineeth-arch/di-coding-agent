@@ -37,7 +37,7 @@ final class Dictation {
         if file == nil {
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard allowed else {
-                throw DictationError("Allow microphone access for Jaz in System Settings → Privacy & Security → Microphone.")
+                throw DictationError("Allow microphone access for Design Insaeit Agent in System Settings → Privacy & Security → Microphone.")
             }
         }
         let transcriber = SpeechTranscriber(locale: supported, preset: .progressiveTranscription)

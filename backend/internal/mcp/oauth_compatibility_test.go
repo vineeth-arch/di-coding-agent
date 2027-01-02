@@ -317,7 +317,7 @@ func TestOAuthCallbackAndRefreshCompatibility(t *testing.T) {
 			mu.Unlock()
 			options := mcpconfig.AuthorizeOptions{RedirectURL: localCallback}
 			if test.public {
-				if remote := manager.Authorize(ctx, server, options); !strings.Contains(remote.Error, "requires a local Jaz backend") {
+				if remote := manager.Authorize(ctx, server, options); !strings.Contains(remote.Error, "requires a local Design Insaeit Agent backend") {
 					t.Fatalf("public sign-in from a remote request = %+v", remote)
 				}
 				options.LoopbackAllowed = true

@@ -254,7 +254,7 @@ func (s *Service) blocked(items []Loop) []Loop {
 		if items[i].Status == StatusActive && items[i].Schedule.Kind == ScheduleCron {
 			items[i].Blocked = s.unsettled
 			if items[i].Blocked == "" && s.heldAway(items[i]) {
-				items[i].Blocked = "Waiting until you write to Jaz again. You have been away for 3 days."
+				items[i].Blocked = "Waiting until you write to Design Insaeit Agent again. You have been away for 3 days."
 			}
 			if items[i].Blocked == "" {
 				items[i].Blocked = s.projectHold(items[i])
@@ -643,7 +643,7 @@ func (s *Service) resumeLocked(held map[string]bool) ([]dispatch, error) {
 			pending = append(pending, run)
 			continue
 		}
-		loop, next, err := s.finishLocked(id, RunStatusError, "Jaz stopped before this run finished.", false)
+		loop, next, err := s.finishLocked(id, RunStatusError, "Design Insaeit Agent stopped before this run finished.", false)
 		if err != nil {
 			return starts, err
 		}
@@ -947,7 +947,7 @@ func StartScheduler(ctx context.Context, service *Service, tick time.Duration, s
 	}
 }
 
-const unsettledReason = "Jaz could not check the runs it left open when it last stopped, so scheduled runs wait "
+const unsettledReason = "Design Insaeit Agent could not check the runs it left open when it last stopped, so scheduled runs wait "
 
 func (s *Service) settle(ctx context.Context, settle func(context.Context) error) error {
 	for attempt := 0; ; attempt++ {

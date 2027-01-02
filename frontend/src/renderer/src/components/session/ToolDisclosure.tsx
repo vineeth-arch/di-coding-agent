@@ -5,8 +5,10 @@ import { EditDiffBlock, hasInlineDiff } from './EditDiffBlock'
 import { ShellCommandBlock, hasInlineShellCommand } from './ShellCommandBlock'
 import { SystemEventRow } from './SystemEventRow'
 import { HumanToolPreview } from './ToolCallContent'
+import { isAlwaysShownCall } from './toolVisibility'
 import { ToolActivityReveal } from './ToolActivityReveal'
 import { ToolRawDetails } from './ToolRawDetails'
+import { useHiddenSteps } from './HiddenSteps'
 import {
   compactionOf,
   hasExpandableToolDetail,
@@ -90,14 +92,16 @@ export const ToolDisclosure = memo(function ToolDisclosure({
 }) {
   const inlineDiffs = useInlineDiffs()
   const inlineShell = useInlineShellCommands()
+  const { shown, line } = useHiddenSteps(calls, (call) => Boolean(compactionOf(call)) || isAlwaysShownCall(call), findActive)
   return (
     <div className="flex w-full max-w-[var(--prose-max)] flex-col gap-0.5">
-      {calls.map((call, index) => {
+      {line}
+      {shown.map((call, index) => {
         const key = `${call.id}-${index}`
         if (compactionOf(call)) return <SystemEventRow key={key} compaction={call.compaction} />
         if (inlineDiffs && hasInlineDiff(call)) return <EditDiffBlock key={key} call={call} />
         if (inlineShell && hasInlineShellCommand(call)) {
-          return <ShellCommandBlock key={key} call={call} active={active && index === calls.length - 1} reveal={reveal} />
+          return <ShellCommandBlock key={key} call={call} active={active && call === calls.at(-1)} reveal={reveal} />
         }
         return <ToolRow key={key} call={call} verbose={verbose} findActive={findActive} reveal={reveal} />
       })}

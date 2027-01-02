@@ -116,7 +116,7 @@ func TestTelegramProviderConfigUsesRuntimeEnvCredentials(t *testing.T) {
 func TestNewMemoryDefaultsToRuntimeRoot(t *testing.T) {
 	layout := runtimefiles.New(t.TempDir())
 
-	memory, err := NewMemory(Config{}, layout)
+	memory, err := NewMemory(Config{}, layout, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestNewMemoryRespectsExplicitMemoryConfig(t *testing.T) {
 	memoryRoot := filepath.Join(t.TempDir(), "memory")
 	dbPath := filepath.Join(t.TempDir(), "index.sqlite")
 
-	memory, err := NewMemory(Config{Memory: MemoryConfig{Root: memoryRoot, DBPath: dbPath}}, layout)
+	memory, err := NewMemory(Config{Memory: MemoryConfig{Root: memoryRoot, DBPath: dbPath}}, layout, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

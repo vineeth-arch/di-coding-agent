@@ -12,7 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var ErrDesktopDisconnected = errors.New("open Jaz Desktop and keep it connected to use Claude voice")
+var ErrDesktopDisconnected = errors.New("open the Design Insaeit Agent desktop app and keep it connected to use Claude voice")
 
 type DesktopRelay struct {
 	mu   sync.Mutex
@@ -43,7 +43,7 @@ func (r *DesktopRelay) Connect(ctx context.Context, ws *websocket.Conn) {
 	r.mu.Lock()
 	if r.host != nil {
 		r.mu.Unlock()
-		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "Another Jaz Desktop already provides Claude voice. Disconnect it before taking over."), time.Now().Add(5*time.Second))
+		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "Another Design Insaeit Agent desktop app already provides Claude voice. Disconnect it before taking over."), time.Now().Add(5*time.Second))
 		_ = ws.Close()
 		return
 	}

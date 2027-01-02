@@ -71,9 +71,9 @@ func (s *Server) handleOnboarding(w http.ResponseWriter, r *http.Request) {
 		}
 		var normalized *agentsettings.AgentDefaults
 		if input.Settings != nil {
-			next, err := s.normalizeAgentDefaultsWithWarm(r.Context(), *input.Settings, s.acpAgentCatalog())
+			next, err := agentsettings.NormalizeAgentDefaults(*input.Settings, s.acpAgentCatalog(), acp.ModelCapabilities{Catalog: s.ModelCatalog})
 			if err != nil {
-				writeError(w, agentSettingsValidationStatus(err), err)
+				writeError(w, http.StatusBadRequest, err)
 				return
 			}
 			normalized = &next
@@ -220,7 +220,7 @@ func normalizeOnboardingMemorySettings(defaults agentsettings.AgentDefaults, set
 		return settings, nil
 	}
 	if settings.Agent == acp.AgentJaz {
-		return agentsettings.MemorySettings{}, fmt.Errorf("built-in Jaz cannot be used as the memory agent yet")
+		return agentsettings.MemorySettings{}, fmt.Errorf("the built-in agent cannot be used as the memory agent yet")
 	}
 	if err := validateMemoryAgent(defaults, settings.Agent); err != nil {
 		return agentsettings.MemorySettings{}, err

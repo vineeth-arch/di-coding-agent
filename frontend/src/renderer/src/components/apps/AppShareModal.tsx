@@ -67,7 +67,7 @@ export function AppShareModal({ app, onClose }: { app: JazApp; onClose: () => vo
             <Building2 size={16} className="shrink-0 text-ink-2" aria-hidden />
             <div className="min-w-0 flex-1">
               <div className="font-medium text-ink">Workspace</div>
-              <div className="text-[12px] text-ink-3">People signed in to Jaz</div>
+              <div className="text-[12px] text-ink-3">People signed in to Design Insaeit Agent</div>
             </div>
             <Select
               aria-label="Who in the workspace can open it"

@@ -24,6 +24,10 @@ import (
 
 func TestRejectedPlanDoesNotBlockNextSendAfterRestart(t *testing.T) {
 	root := t.TempDir()
+	// The app creates the workspace at startup.
+	if err := os.MkdirAll(filepath.Join(root, "workspace"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	start := func() (*Server, func()) {
 		store, err := sqlitestore.New(root)
 		if err != nil {

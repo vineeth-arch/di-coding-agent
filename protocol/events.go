@@ -390,8 +390,8 @@ type ACPToolCall struct {
 	// Compaction is set when the tool call is Claude Code's context compaction
 	// (jetbrains.air.contextCompaction); the UI renders it as a boundary row.
 	Compaction *ACPCompaction `json:"compaction,omitempty"`
-	StartedAt time.Time         `json:"started_at,omitzero"`
-	UpdatedAt time.Time         `json:"updated_at,omitzero"`
+	StartedAt  time.Time      `json:"started_at,omitzero"`
+	UpdatedAt  time.Time      `json:"updated_at,omitzero"`
 }
 
 type ACPCompaction struct {
@@ -442,14 +442,18 @@ func (r ACPToolRuntime) IsZero() bool {
 }
 
 type ACPPermission struct {
-	Origin           string                  `json:"origin,omitempty"`
-	AfterMessageSeq  *int64                  `json:"after_message_seq,omitempty"`
-	TurnStartedAt    time.Time               `json:"turn_started_at,omitzero"`
-	ID               string                  `json:"id"`
-	SessionID        string                  `json:"session_id,omitempty"`
-	Title            string                  `json:"title,omitempty"`
-	ToolCallID       string                  `json:"tool_call_id,omitempty"`
-	Content          string                  `json:"content,omitempty"`
+	Origin          string    `json:"origin,omitempty"`
+	AfterMessageSeq *int64    `json:"after_message_seq,omitempty"`
+	TurnStartedAt   time.Time `json:"turn_started_at,omitzero"`
+	ID              string    `json:"id"`
+	SessionID       string    `json:"session_id,omitempty"`
+	Title           string    `json:"title,omitempty"`
+	ToolCallID      string    `json:"tool_call_id,omitempty"`
+	Content         string    `json:"content,omitempty"`
+	// ToolKind is set when a supervised thread asks to run a tool, and Detail is
+	// then the exact command or change; Content stays the plan of a plan approval.
+	ToolKind         string                  `json:"tool_kind,omitempty"`
+	Detail           string                  `json:"detail,omitempty"`
 	Options          []ACPPermissionOption   `json:"options,omitempty"`
 	Locations        []ACPPermissionLocation `json:"locations,omitempty"`
 	Questions        []ACPQuestion           `json:"questions,omitempty"`

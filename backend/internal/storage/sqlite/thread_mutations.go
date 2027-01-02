@@ -85,6 +85,12 @@ func (s *Store) PatchThreadUserState(id string, patch storage.ThreadUserStatePat
 			return storage.ThreadUserState{}, err
 		}
 	}
+	if patch.SnoozedUntil != nil {
+		current.SnoozedUntil = max(0, *patch.SnoozedUntil)
+		if err := q.SetSnoozedUntil(ctx, threaddb.SetSnoozedUntilParams{ID: id, SnoozedUntilMs: current.SnoozedUntil}); err != nil {
+			return storage.ThreadUserState{}, err
+		}
+	}
 	if patch.Archived != nil {
 		current.Archived = *patch.Archived
 		if err := setArchived(ctx, q, id, current.Archived); err != nil {
@@ -126,7 +132,7 @@ func (s *Store) PatchThreadUserState(id string, patch storage.ThreadUserStatePat
 	current.Unread = unread
 	s.mirrorSession(current)
 	return storage.ThreadUserState{
-		ThreadID: id, UserID: storage.LocalWorkspaceID, Pinned: current.Pinned, Mark: current.UserMark,
+		ThreadID: id, UserID: storage.LocalWorkspaceID, Pinned: current.Pinned, Mark: current.UserMark, SnoozedUntil: current.SnoozedUntil,
 		Archived: current.Archived, Unread: unread, LastReadSeq: lastReadSeq,
 	}, nil
 }

@@ -74,7 +74,7 @@ func (m *Manager) ForkThread(ctx context.Context, threadID, messageID string) (s
 	forked, err := m.store.CreateSession(storage.CreateSession{
 		Title: session.Title, TitleLocked: session.TitleLocked, Runtime: storage.RuntimeACP, RuntimeRef: &newRef,
 		ModelProvider: session.ModelProvider, Model: session.Model, ReasoningEffort: session.ReasoningEffort,
-		WorkspaceID: session.WorkspaceID, SpaceID: session.SpaceID,
+		WorkspaceID: session.WorkspaceID, SpaceID: session.SpaceID, Supervised: session.Supervised,
 	})
 	if err != nil {
 		return "", err

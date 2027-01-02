@@ -125,6 +125,7 @@ function LimitsForm() {
   return (
     <form onSubmit={submit} className="space-y-2 rounded-xl border border-border bg-panel p-4">
       <h3 className="text-[13px] font-semibold">Spend limits (₹, 0 means no limit)</h3>
+      <p className="text-[12px] text-ink-2">You get a warning at the limit. Work is not stopped.</p>
       {limits.isPending && <p className="text-sm text-ink-2">Loading limits…</p>}
       {limits.error && <p role="alert" className="text-sm text-danger">{errorMessage(limits.error)}</p>}
       {limits.data?.warnings?.map((w) => <p key={w} className="text-[12px] text-ink-2">{w}</p>)}

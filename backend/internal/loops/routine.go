@@ -28,7 +28,7 @@ func runPrompt(loop Loop, run Run, now time.Time, thread string) string {
 	b.WriteString(loop.Prompt)
 	switch thread {
 	case ThreadMain:
-		b.WriteString("\n\nDeliver this routine's outcome with send_message or an app presentation tool unless the routine says to stay quiet. When a tool confirms that Jaz presented its result, that view is already the answer; do not repeat it in a text message.")
+		b.WriteString("\n\nDeliver this routine's outcome with send_message or an app presentation tool unless the routine says to stay quiet. When a tool confirms that Design Insaeit Agent presented its result, that view is already the answer; do not repeat it in a text message.")
 	case ThreadChild:
 		b.WriteString("\n\nYou run this routine for the bot that owns it, in the bot's home, which is your working directory. Send what the user should hear from this run with send_message; it reaches the bot, which tells the user. Send nothing when nothing came of it.")
 	}
@@ -93,9 +93,9 @@ func missedSlots(schedule Schedule, first, now time.Time) (missed, error) {
 
 func missedText(loop Loop, missed missed) string {
 	if missed.count == 1 {
-		return "Jaz was not running at " + localTime(loop, missed.first)
+		return "Design Insaeit Agent was not running at " + localTime(loop, missed.first)
 	}
-	return fmt.Sprintf("Jaz was not running for %d scheduled runs, %s to %s", missed.count, localTime(loop, missed.first), localTime(loop, missed.last))
+	return fmt.Sprintf("Design Insaeit Agent was not running for %d scheduled runs, %s to %s", missed.count, localTime(loop, missed.first), localTime(loop, missed.last))
 }
 
 // catchUpReason tells the run that covers missed slots what it covers and

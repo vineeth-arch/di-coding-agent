@@ -104,7 +104,7 @@ export function alertLabel(alert: Pick<Alert, 'state'>): string {
 
 // Who the alert is from: the bot or group, or Jaz for a plain thread.
 export function alertSender(alert: Pick<Alert, 'name'>): string {
-  return alert.name || 'Jaz'
+  return alert.name || 'Design Insaeit Agent'
 }
 
 // The island's state, sent from the main process to its window. `notch` is the

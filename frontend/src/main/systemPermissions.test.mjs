@@ -49,10 +49,10 @@ if (process.env.JAZ_SYSTEM_PERMISSIONS_TEST_CHILD === '1') {
   }
   const invoke = (name, ...args) => handlers.get('jaz:system-permissions:' + name)(...args)
 
-  test('system permission IPC answers only trusted Jaz windows and known permissions', () => {
+  test('system permission IPC answers only trusted Design Insaeit Agent windows and known permissions', () => {
     for (const request of [event('webview'), event('window', 'https://untrusted.example/renderer/index.html'), { ...event(), senderFrame: { url: 'file:///renderer/index.html' } }]) {
-      expect(() => invoke('status', request)).toThrow('trusted Jaz window')
-      expect(() => invoke('allow', request, 'microphone')).toThrow('trusted Jaz window')
+      expect(() => invoke('status', request)).toThrow('trusted Design Insaeit Agent window')
+      expect(() => invoke('allow', request, 'microphone')).toThrow('trusted Design Insaeit Agent window')
     }
     expect(() => invoke('allow', event(), 'camera')).toThrow('Invalid system permission')
     expect(opened).toEqual([])

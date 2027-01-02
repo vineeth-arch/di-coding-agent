@@ -127,7 +127,7 @@ export class ClaudeVoiceSignaling implements VoiceSignaling {
         this.tool = undefined
         const input = JSON.parse(tool.json || '{}') as { request?: string }
         if (tool.name !== 'jaz_agent' || typeof input.request !== 'string' || !input.request.trim()) {
-          void this.api.result(this.id, tool.id, 'This tool requires a nonempty request for the selected Jaz agent.', true).catch((error: Error) => this.fail(error.message))
+          void this.api.result(this.id, tool.id, 'This tool requires a nonempty request for the selected agent.', true).catch((error: Error) => this.fail(error.message))
           return
         }
         if (!this.tools.has(tool.id)) {

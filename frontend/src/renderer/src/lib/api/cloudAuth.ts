@@ -238,7 +238,7 @@ export function validateOidcCallback(
   now: () => number = Date.now,
 ): ValidatedOidcCallback {
   if (!pending) {
-    return { ok: false, error: 'No active sign-in request found. Start sign-in from Jaz.' }
+    return { ok: false, error: 'No active sign-in request found. Start sign-in from Design Insaeit Agent.' }
   }
   const elapsed = now() - pending.startedAt
   if (elapsed < -60_000 || elapsed > PENDING_OIDC_TTL_MS) {

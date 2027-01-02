@@ -31,6 +31,7 @@ type processStderrTail struct {
 	waitErr error
 	exited  chan struct{}
 	done    chan struct{}
+	pid     int
 }
 
 func newProcessStderrTail() *processStderrTail {
@@ -93,6 +94,9 @@ func (m *Manager) openConn(ctx context.Context, name string, cfg AgentConfig, en
 		return nil, nil, err
 	}
 	if err := m.checkPrivacy(name, cfg); err != nil {
+		return nil, nil, err
+	}
+	if err := m.checkSpend(name, cfg, env, cwd, auth); err != nil {
 		return nil, nil, err
 	}
 	if cfg.URL != "" {
@@ -190,6 +194,10 @@ func (m *Manager) openConn(ctx context.Context, name string, cfg AgentConfig, en
 		stderr.close(cmd.Wait())
 		return nil, stderr, fmt.Errorf("prepare acp agent %q process: %w", name, err)
 	}
+	stderr.pid = cmd.Process.Pid
+	if m.cfg.Root != "" {
+		subprocess.Watch(m.processRecords(), stderr.pid, stderr.done)
+	}
 	conn := stdio.New(stdout, stdin)
 	go func() {
 		waitErr := cmd.Wait()
@@ -206,7 +214,7 @@ func validateAgentLaunch(name string, cfg AgentConfig) error {
 	if cfg.URL != "" {
 		switch CanonicalAgentName(name) {
 		case AgentCodex, AgentMuse, AgentCopilot:
-			return fmt.Errorf("configured acp agent %q cannot use a URL: its model and Jaz system prompt require the local agent launch", name)
+			return fmt.Errorf("configured acp agent %q cannot use a URL: its model and Design Insaeit Agent system prompt require the local agent launch", name)
 		}
 	}
 	return nil

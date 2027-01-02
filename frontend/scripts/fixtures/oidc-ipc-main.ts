@@ -99,8 +99,8 @@ async function run() {
       document.body.append(frame)
     })`)
     const frame = owner.webContents.mainFrame.frames[0]
-    await assert.rejects(frame.executeJavaScript(begin), /trusted Jaz window/)
-    await assert.rejects(frame.executeJavaScript(readSession), /trusted Jaz window/)
+    await assert.rejects(frame.executeJavaScript(begin), /trusted Design Insaeit Agent window/)
+    await assert.rejects(frame.executeJavaScript(readSession), /trusted Design Insaeit Agent window/)
 
     assert.equal((await read(owner.webContents))?.document, beforeFrame?.document)
 
@@ -117,12 +117,12 @@ async function run() {
       document.body.append(view)
     })()`)
     const guest = await attached
-    await assert.rejects(invoke(guest), /trusted Jaz window/)
-    await assert.rejects(read(guest), /trusted Jaz window/)
+    await assert.rejects(invoke(guest), /trusted Design Insaeit Agent window/)
+    await assert.rejects(read(guest), /trusted Design Insaeit Agent window/)
 
     await owner.loadURL(origin.replace('127.0.0.1', 'localhost') + '/external')
-    await assert.rejects(invoke(owner.webContents), /trusted Jaz window/)
-    await assert.rejects(read(owner.webContents), /trusted Jaz window/)
+    await assert.rejects(invoke(owner.webContents), /trusted Design Insaeit Agent window/)
+    await assert.rejects(read(owner.webContents), /trusted Design Insaeit Agent window/)
     assert.ok([owner, secondary, unattached].every((window) => !window.isVisible() && !window.isFocused()))
   } finally {
     gate.clear()

@@ -36,7 +36,7 @@ func Plugin() integrations.Plugin {
 		},
 		Auth: []integrations.AuthOption{{
 			Kind:        integrations.AuthKindSession,
-			Description: "Scan a WhatsApp QR code to link this Jaz instance as a companion device.",
+			Description: "Scan a WhatsApp QR code to link Design Insaeit Agent as a companion device.",
 		}},
 		Capabilities: []integrations.Capability{
 			integrations.CapabilitySync,
@@ -46,7 +46,7 @@ func Plugin() integrations.Plugin {
 		Tools:        chatTools(),
 		Skills:       chatSkills(),
 		ConnectionNotes: []string{
-			"Jaz stores raw WhatsApp contacts and messages under the configured Jaz ingest root.",
+			"Design Insaeit Agent stores raw WhatsApp contacts and messages under its configured ingest root.",
 			"Message sends are direct actions from the selected connected account.",
 			"Initial history depends on what WhatsApp Web makes available during companion-device sync.",
 		},

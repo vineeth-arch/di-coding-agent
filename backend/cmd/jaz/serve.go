@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -46,10 +48,12 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/runtimeauth"
 	"github.com/gluonfield/jaz/backend/internal/runtimefiles"
+	"github.com/gluonfield/jaz/backend/internal/safego"
 	"github.com/gluonfield/jaz/backend/internal/server"
 	"github.com/gluonfield/jaz/backend/internal/serverconfig"
 	"github.com/gluonfield/jaz/backend/internal/sessionevents"
 	"github.com/gluonfield/jaz/backend/internal/sessionlock"
+	"github.com/gluonfield/jaz/backend/internal/sessionrecovery"
 	"github.com/gluonfield/jaz/backend/internal/storage"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 	"github.com/gluonfield/jaz/backend/internal/swarm"
@@ -63,6 +67,12 @@ import (
 )
 
 func runServe(args []string) error {
+	// Caught from here on: /health answers before startup has finished, and a
+	// signal in that window must still shut down cleanly. Startup runs to its
+	// end first, as fx skips every stop hook when its start context is cancelled.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
 	fxApp := fx.New(serveOptions(args)...)
 	if err := fxApp.Err(); err != nil {
 		return conciseError(err)
@@ -72,11 +82,19 @@ func runServe(args []string) error {
 	if err := fxApp.Start(ctx); err != nil {
 		return conciseError(err)
 	}
-	shutdown := <-fxApp.Wait()
+	var shutdown fx.ShutdownSignal
+	select {
+	case shutdown.Signal = <-signals:
+	case shutdown = <-fxApp.Wait():
+	}
 	fmt.Fprintf(os.Stderr, "jaz server stopping signal=%v exit_code=%d\n", shutdown.Signal, shutdown.ExitCode)
 	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return conciseError(fxApp.Stop(ctx))
+	err := conciseError(fxApp.Stop(ctx))
+	if err == nil && shutdown.ExitCode != 0 {
+		return errors.New("jaz server stopped after a failure")
+	}
+	return err
 }
 
 func serveOptions(args []string) []fx.Option {
@@ -298,6 +316,10 @@ func conciseError(err error) error {
 	if err == nil {
 		return nil
 	}
+	// A network error keeps its wrappers: its own text names the address.
+	if opErr, ok := errors.AsType[*net.OpError](err); ok {
+		return opErr
+	}
 	for unwrapped := errors.Unwrap(err); unwrapped != nil; unwrapped = errors.Unwrap(err) {
 		err = unwrapped
 	}
@@ -358,6 +380,7 @@ func startServer(
 	recordObservers *integrationingest.Observers,
 	ingestWriter integrationingest.MaterializingWriter,
 	di *app.DIModuleServices,
+	shutdowner fx.Shutdowner,
 ) error {
 	authKey := string(runtimeAuthKey)
 	var autoFailover server.AutoFailover
@@ -386,6 +409,8 @@ func startServer(
 		Providers:             providerSource,
 		AgentCatalog:          catalog,
 		AuthKey:               authKey,
+		InstanceID:            os.Getenv("JAZ_INSTANCE_ID"),
+		Version:               version,
 		ServerConfig:          serverConfig,
 		Instructions:          inst,
 		Prompts:               prompts,
@@ -480,6 +505,9 @@ func startServer(
 	manager.TurnEnding = botService.TurnEnding
 	manager.TurnFinished = func(ctx context.Context, job acp.Job) {
 		handler.HandleACPTurnFinished(ctx, job)
+		if err := sessionrecovery.Forget(store, job.ID); err != nil {
+			logger.Error("clear chat resume count", "session", job.ID, "error", err)
+		}
 		botService.TurnEnded(job.ID)
 	}
 	manager.ThreadStarted = handler.TitleThread
@@ -520,11 +548,7 @@ func startServer(
 			if err != nil {
 				return err
 			}
-			go func() {
-				if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
-					fmt.Fprintln(os.Stderr, "serve:", err)
-				}
-			}()
+			go serveHTTP(srv, listener, shutdowner)
 			handler.WarmSlowACPAuth()
 			if err := botService.Declare(ctx, cfg.Bots); err != nil {
 				_ = listener.Close()
@@ -547,10 +571,12 @@ func startServer(
 				Wanted:     func() bool { return loopService.Watching(loops.TriggerSlack) },
 				APIBaseURL: slackconnector.APIBaseURL,
 			}
-			go slackSync.Run(loopCtx, time.Minute, func(err error) {
-				logger.WithPrefix("slack-sync").Warn("slack sync failed", "error", err)
-			})
-			go func() {
+			safego.Go(logger, "slack sync", func() {
+				slackSync.Run(loopCtx, time.Minute, func(err error) {
+					logger.WithPrefix("slack-sync").Warn("slack sync failed", "error", err)
+				})
+			}, nil)
+			safego.Go(logger, "loop scheduler", func() {
 				// Ownerless loops get their bots before the scheduler can run them.
 				if err := botService.AdoptLoops(loopCtx); err != nil {
 					logger.WithPrefix("bots").Error("adopting loops failed", "error", err)
@@ -563,7 +589,7 @@ func startServer(
 				if err := loops.StartScheduler(loopCtx, loopService, 30*time.Second, handler.ResumeLoopRuns); err != nil && loopCtx.Err() == nil {
 					logger.WithPrefix("loops").Error("scheduler stopped", "error", err)
 				}
-			}()
+			}, nil)
 			go func() {
 				defer close(worktreesStopped)
 				select {
@@ -575,15 +601,22 @@ func startServer(
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
+			// One budget, inside fx's 15s, for everything that waits on an agent.
+			bounded, cancel := context.WithTimeout(ctx, 13*time.Second)
+			defer cancel()
 			if stopLoops != nil {
 				stopLoops()
-				<-idleStopped
-				<-worktreesStopped
+				jobs, cancelJobs := context.WithTimeout(bounded, 6*time.Second)
+				acp.Await(jobs, logger, "stopping idle agents", idleStopped)
+				acp.Await(jobs, logger, "worktree maintenance", worktreesStopped)
+				cancelJobs()
 			}
-			manager.Close()
+			manager.CloseContext(bounded)
 			return stopHTTPServer(ctx, srv)
 		},
 	})
+	// First: a leftover agent must not work beside the one that resumes its turn.
+	manager.SweepLeftoverAgents()
 	// Before turns resume or routes serve: close approvals a dead process left open.
 	if swept, err := manager.SweepOrphanPermissions(); err != nil {
 		logger.Error("orphaned permission sweep failed", "error", err)
@@ -597,7 +630,20 @@ func startServer(
 		return errors.Join(handler.ResumeQueuedTurns(), botService.WatchAll())
 	})
 	app.StartSwarm(lc, swarmService, handler.NotifyQueuedThread)
+	// Appended last so that it stops first.
+	lc.Append(fx.Hook{OnStop: func(context.Context) error {
+		handler.BeginDrain()
+		manager.Drain()
+		return nil
+	}})
 	return nil
+}
+
+func serveHTTP(srv *http.Server, listener net.Listener, shutdowner fx.Shutdowner) {
+	if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
+		fmt.Fprintln(os.Stderr, "serve:", err)
+		_ = shutdowner.Shutdown(fx.ExitCode(1))
+	}
 }
 
 func stopHTTPServer(ctx context.Context, srv *http.Server) error {

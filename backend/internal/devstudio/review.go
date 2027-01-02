@@ -83,7 +83,7 @@ func (s *Service) CollectProposal(ctx context.Context, id string) (ImprovementPr
 		return p, err
 	}
 	if !p.RunFinished || (p.Status != StatusRunning && p.Status != StatusFailed && p.Status != StatusReady) {
-		return p, errors.New("collect requires a finished Jaz execution")
+		return p, errors.New("collect requires a finished Design Insaeit Agent execution")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()

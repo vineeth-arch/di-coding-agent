@@ -235,9 +235,20 @@ func TestThreadABotStartsForAnotherBotReportsBackToThatBotAcrossARestart(t *test
 	if err := jaz.bots.Message(asker.ID, helper.ID, "Build a parser until released"); err != nil {
 		t.Fatal(err)
 	}
-	waitForBlockingTool(t, jaz.ctx, jaz.manager, <-worker)
+	thread := <-worker
+	waitForBlockingTool(t, jaz.ctx, jaz.manager, thread)
 
 	jaz.manager.Close()
+	// The next start opens the store anew, which is what picks up a thread
+	// whose agent was still starting.
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := sqlitestore.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
 	jaz = startJaz(t, jaz.ctx, store, root, map[string]string{
 		"JAZ_FAKE_ACP_RESUME": "1", "JAZ_FAKE_ACP_HOLD_TEXT": "[result for the bot that asked]",
 	})

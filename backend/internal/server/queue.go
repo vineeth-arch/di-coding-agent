@@ -168,6 +168,11 @@ func (s *Server) drainQueuedPrompt(ctx context.Context, sessionID string) {
 }
 
 func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, prompt *storage.QueuedMessage) {
+	if s.ACP != nil {
+		var started func()
+		ctx, started = s.ACP.Stoppable(ctx, session.ID)
+		defer started()
+	}
 	if prompt == nil {
 		s.startGoalContinuation(ctx, session)
 		return
@@ -175,6 +180,10 @@ func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, pr
 	s.publishMessagesChanged(session.ID)
 	if prompt.IsAction() {
 		async, err := s.startQueuedAction(ctx, session, *prompt)
+		if err = acp.StoppedErr(ctx, err); errors.Is(err, acp.ErrStopped) {
+			s.finishStoppedStart(ctx, session.ID)
+			return
+		}
 		if err != nil {
 			s.logger().Error("queued action failed", "session", session.ID, "action", prompt.Action, "error", err)
 			if queuedActionSpecs[prompt.Action].DropOnFailure {
@@ -189,13 +198,23 @@ func (s *Server) runClaimedTurn(ctx context.Context, session storage.Session, pr
 		}
 		return
 	}
-	if err := s.startQueuedPrompt(ctx, session, *prompt); err != nil {
+	if err := acp.StoppedErr(ctx, s.startQueuedPrompt(ctx, session, *prompt)); err != nil {
 		// Shutdown leaves the turn claimed, for the next start to resume.
 		if errors.Is(err, acp.ErrClosed) {
 			return
 		}
+		if errors.Is(err, acp.ErrStopped) {
+			s.finishStoppedStart(ctx, session.ID)
+			return
+		}
 		s.logger().Error("queued prompt start failed", "session", session.ID, "error", err)
-		if prompt.Kind == storage.QueuedMessageKindSwarmWake || prompt.Output.LoopRun() != "" {
+		// A continuation that cannot start is dropped, not retried later: the
+		// person did not ask for it.
+		afterReset := strings.HasPrefix(prompt.ID, limitTurnPrefix)
+		if afterReset {
+			s.postLimitNotice(session.ID, notContinuedNotice+err.Error())
+		}
+		if afterReset || prompt.Kind == storage.QueuedMessageKindSwarmWake || prompt.Output.LoopRun() != "" {
 			s.failClaimedTurn(session.ID, *prompt, err)
 			return
 		}
@@ -232,13 +251,23 @@ func (s *Server) failClaimedTurn(sessionID string, prompt storage.QueuedMessage,
 
 func (s *Server) startGoalContinuation(ctx context.Context, session storage.Session) {
 	s.publishSessionChanged(session.ID)
-	if err := s.ensureManagedWorktree(ctx, session); err != nil {
-		s.failGoalContinuation(session.ID, err)
-		return
+	err := s.ensureManagedWorktree(ctx, session)
+	if err == nil {
+		_, err = s.ACP.ContinueGoal(ctx, session.ID)
 	}
-	if _, err := s.ACP.ContinueGoal(ctx, session.ID); err != nil {
+	switch err = acp.StoppedErr(ctx, err); {
+	case err == nil, errors.Is(err, acp.ErrClosed):
+	case errors.Is(err, acp.ErrStopped):
+		s.finishStoppedStart(ctx, session.ID)
+	default:
 		s.failGoalContinuation(session.ID, err)
 	}
+}
+
+// finishStoppedStart ends a claimed turn the user stopped before its agent had
+// it, as a stopped running turn ends.
+func (s *Server) finishStoppedStart(ctx context.Context, sessionID string) {
+	s.HandleACPTurnFinished(ctx, acp.Job{ID: sessionID, State: acp.StateCancelled, StopReason: acp.StopReasonCancelled})
 }
 
 func (s *Server) failGoalContinuation(sessionID string, err error) {
@@ -251,6 +280,9 @@ func (s *Server) failGoalContinuation(sessionID string, err error) {
 // queued prompt, or a goal continuation when the queue is empty but an active
 // goal remains. A nil prompt with ok=true means goal continuation.
 func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.QueuedMessage, bool, error) {
+	if s.draining.Load() {
+		return storage.Session{}, nil, false, nil
+	}
 	unlock := s.lockSession(sessionID)
 	defer unlock()
 	// Cancelling calls turn completion before returning to the replacement prompt.
@@ -297,6 +329,7 @@ func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.Queu
 				if err := s.Store.SaveSession(session); err != nil {
 					return storage.Session{}, nil, false, err
 				}
+				s.dropLimitWait(session.ID)
 				return session, nil, true, nil
 			}
 			if len(prompts) == 0 && len(session.QueuedMessages) > 0 {
@@ -333,6 +366,7 @@ func (s *Server) claimNextTurn(sessionID string) (storage.Session, *storage.Queu
 		if session.Turn == nil || session.Turn.PendingMessage == nil {
 			return session, nil, false, nil
 		}
+		s.dropLimitWait(session.ID)
 		claimed := session.Turn.PendingMessage
 		if !claimed.IsInternal() && !claimed.IsAction() {
 			s.TitleThread(session, claimed.Text)

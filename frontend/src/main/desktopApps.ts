@@ -214,7 +214,7 @@ export function installDesktopApps(deps: {
     try {
       app.startAppShimServer({ name: host.serverName })
     } catch (error) {
-      logMain('app shim server failed to start; apps open in Jaz windows', error)
+      logMain('app shim server failed to start; apps open in Design Insaeit Agent windows', error)
       return false
     }
     const menu = Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }])

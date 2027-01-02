@@ -116,15 +116,15 @@ if (process.env.JAZ_UPDATER_TEST_CHILD === '1') {
     autoUpdater.emit('update-downloaded', { version: '0.0.159' })
     const pending = []
     terminate = (options, reason) => {
-      expect(options).toEqual({ timeoutMs: 5_000, forceTimeoutMs: 1_000 })
+      expect(options).toEqual({ timeoutMs: 20_000, forceTimeoutMs: 1_000 })
       expect(reason).toBe('install_update')
       return new Promise((resolve, reject) => pending.push({ resolve, reject }))
     }
     let installs = 0
     autoUpdater.quitAndInstall = () => { installs += 1 }
     const subframe = { ...trusted, senderFrame: { ...mainFrame } }
-    expect(() => install(subframe)).toThrow('trusted Jaz window')
-    expect(() => getStatus(subframe)).toThrow('trusted Jaz window')
+    expect(() => install(subframe)).toThrow('trusted Design Insaeit Agent window')
+    expect(() => getStatus(subframe)).toThrow('trusted Design Insaeit Agent window')
     expect(pending).toHaveLength(0)
     expect(install()).toEqual({ ok: true })
     expect(getStatus()).toEqual({ state: 'installing', version: '0.0.159' })

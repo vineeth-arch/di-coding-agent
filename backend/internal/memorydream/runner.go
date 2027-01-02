@@ -47,7 +47,7 @@ func (r *Runner) RunDream(ctx context.Context, req jazmem.DreamRequest) (report 
 		return jazmem.DreamReport{}, fmt.Errorf("memory agent is not configured")
 	}
 	if agent == acp.AgentJaz {
-		return jazmem.DreamReport{}, fmt.Errorf("built-in Jaz cannot be used as the memory agent yet")
+		return jazmem.DreamReport{}, fmt.Errorf("the built-in agent cannot be used as the memory agent yet")
 	}
 	agentDefaults, err := agentsettings.LoadAgentDefaults(r.Store)
 	if errors.Is(err, storage.ErrSettingNotFound) {

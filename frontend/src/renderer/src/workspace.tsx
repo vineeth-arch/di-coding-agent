@@ -10,6 +10,7 @@ import { DesktopNotifications } from '@/components/notifications/DesktopNotifica
 import { QuickDictatePill } from '@/components/assistant/QuickDictatePill'
 import { VoiceOverlay } from '@/components/session/VoiceOverlay'
 import { PermissionGuide } from '@/components/settings/PermissionGuide'
+import { ErrorBoundary, RouteError } from '@/components/status/ErrorScreen'
 import { installFileDropGuard } from './components/ui/FileDrop'
 import { TooltipLayer } from '@/components/ui/Tooltip'
 import { installKeyboardFocus } from '@/lib/dom/keyboardFocus'
@@ -41,7 +42,7 @@ if (floating) {
 
 // Packaged builds load from file:// and use hash history for app routes.
 const history = window.location.protocol === 'file:' ? createHashHistory() : createBrowserHistory()
-const router = createRouter({ routeTree, defaultPreload: 'intent', history: createWorkspaceHistory(history) })
+const router = createRouter({ routeTree, defaultPreload: 'intent', defaultErrorComponent: RouteError, history: createWorkspaceHistory(history) })
 
 declare module '@tanstack/react-router' {
   interface Register {
@@ -62,11 +63,13 @@ const surfaces: Partial<Record<WindowKind, ReactNode>> = {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      {clientRuntime.windowKind === 'main' ? <DesktopNotifications /> : null}
-      {surfaces[clientRuntime.windowKind] ?? <App router={router} />}
-      {floating ? null : <TooltipLayer />}
-      {clientRuntime.windowKind === 'main' ? <ClaudeConfigPanel /> : null}
-    </QueryClientProvider>
+    <ErrorBoundary level="app">
+      <QueryClientProvider client={queryClient}>
+        {clientRuntime.windowKind === 'main' ? <DesktopNotifications /> : null}
+        {surfaces[clientRuntime.windowKind] ?? <App router={router} />}
+        {floating ? null : <TooltipLayer />}
+        {clientRuntime.windowKind === 'main' ? <ClaudeConfigPanel /> : null}
+      </QueryClientProvider>
+    </ErrorBoundary>
   </StrictMode>,
 )

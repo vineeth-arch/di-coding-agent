@@ -94,7 +94,7 @@ export async function assertUntrustedProfileCaller(root: string): Promise<void> 
   const untrusted = new BrowserWindow({ show: false, webPreferences: { preload: join(root, 'preload.js'), sandbox: true, contextIsolation: true } })
   try {
     await untrusted.loadURL('data:text/html,<title>Untrusted import caller</title>')
-    const rejected = await untrusted.webContents.executeJavaScript("window.jaz.browserProfiles.list().then(() => false, error => error.message.includes('Browser imports must be started from Jaz.'))")
+    const rejected = await untrusted.webContents.executeJavaScript("window.jaz.browserProfiles.list().then(() => false, error => error.message.includes('Browser imports must be started from Design Insaeit Agent.'))")
     assert.equal(rejected, true)
   } finally {
     untrusted.destroy()

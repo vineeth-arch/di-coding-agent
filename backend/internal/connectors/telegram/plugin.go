@@ -36,7 +36,7 @@ func Plugin() integrations.Plugin {
 		},
 		Auth: []integrations.AuthOption{{
 			Kind:        integrations.AuthKindSession,
-			Description: "Scan a Telegram login QR code to connect this Jaz instance.",
+			Description: "Scan a Telegram login QR code to connect Design Insaeit Agent.",
 		}},
 		Capabilities: []integrations.Capability{
 			integrations.CapabilitySync,
@@ -46,7 +46,7 @@ func Plugin() integrations.Plugin {
 		Tools:        chatTools(),
 		Skills:       telegramSkills(),
 		ConnectionNotes: []string{
-			"Jaz stores raw Telegram contacts and messages under the configured Jaz ingest root.",
+			"Design Insaeit Agent stores raw Telegram contacts and messages under its configured ingest root.",
 			"Message sends are direct actions from the selected connected account.",
 		},
 		Implementation: integrations.Implementation{

@@ -31,6 +31,7 @@ func (s *Server) acpSpawnRequest(ctx context.Context, req sessionsapi.CreateRequ
 	}
 	spawn := acp.SpawnRequest{
 		PureMode:                 req.PureMode,
+		Supervised:               req.Supervised,
 		ACPAgent:                 strings.TrimSpace(req.Agent),
 		Slug:                     req.Slug,
 		Title:                    req.Title,

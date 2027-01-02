@@ -139,7 +139,7 @@ export function installClaudeVoice(options?: { origin?: string; preload?: string
     if (!entry || entry.bridge.window.isDestroyed()) {
       const parent = BrowserWindow.fromWebContents(event.sender)
       if (!parent) {
-        throw new Error('Claude voice requires a Jaz window.')
+        throw new Error('Claude voice requires a Design Insaeit Agent window.')
       }
       const calls = new Set<string>()
       const sender: WebContents = event.sender

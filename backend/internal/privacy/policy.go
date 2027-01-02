@@ -20,7 +20,7 @@ const (
 	// LimitationText is the user-facing caveat shown wherever Private Mode is described.
 	LimitationText = "Private Mode blocks remote models and remote MCP servers at launch and connect. It can't stop a local tool or CLI from making its own network calls. Turning it on doesn't close connections or stop agents that are already running. CLI agents such as Codex or Claude may still contact their own services for sign-in and model lists."
 
-	stdioWarning = "stdio MCP servers run as local processes that may make their own network calls; Jaz can't firewall third-party processes."
+	stdioWarning = "stdio MCP servers run as local processes that may make their own network calls; Design Insaeit Agent can't firewall third-party processes."
 )
 
 // Policy is the persisted Private Mode state.

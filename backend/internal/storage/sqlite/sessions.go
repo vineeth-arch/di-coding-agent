@@ -6,6 +6,7 @@ import (
 
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -42,6 +43,7 @@ func (s *Store) newSessionLocked(input storage.CreateSession) (storage.Session, 
 		TitleLocked:     input.TitleLocked,
 		ParentID:        input.ParentID,
 		SpaceID:         input.SpaceID,
+		Supervised:      input.Supervised,
 		Status:          storage.StatusIdle,
 		Runtime:         firstNonEmpty(input.Runtime, storage.RuntimeACP),
 		RuntimeRef:      input.RuntimeRef,
@@ -55,6 +57,13 @@ func (s *Store) newSessionLocked(input storage.CreateSession) (storage.Session, 
 		CreatedAt:       now,
 		UpdatedAt:       now,
 		LastAttentionAt: now,
+	}
+	if session.ParentID != "" && !session.Supervised {
+		parent, err := s.loadSession(session.ParentID)
+		if err != nil && !errors.Is(err, storage.ErrSessionNotFound) {
+			return storage.Session{}, err
+		}
+		session.Supervised = parent.Supervised
 	}
 	if session.Slug == "" {
 		session.Slug = defaultSlug(session)
@@ -78,6 +87,11 @@ func (s *Store) insertNewSessionLocked(session storage.Session, commitment int64
 	}
 	if err := recordPendingSends(ctx, tx, session.ID, session.QueuedMessages...); err != nil {
 		return err
+	}
+	if session.Supervised {
+		if err := threaddb.New(tx).SuperviseThread(ctx, session.ID); err != nil {
+			return err
+		}
 	}
 	if session.SpaceID != "" {
 		if err := threaddb.New(tx).SetThreadSpace(ctx, threaddb.SetThreadSpaceParams{
@@ -635,6 +649,8 @@ func sessionFromDB(row threaddb.Thread) (storage.Session, error) {
 		Archived:               row.Archived != 0,
 		Pinned:                 row.Pinned != 0,
 		UserMark:               row.UserMark,
+		SnoozedUntil:           row.SnoozedUntilMs,
+		Supervised:             row.Supervised != 0,
 		CreatedAt:              msToTime(row.CreatedAtMs),
 		UpdatedAt:              msToTime(row.UpdatedAtMs),
 		LastAttentionAt:        msToTime(row.LastAttentionAtMs),

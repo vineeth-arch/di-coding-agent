@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/gluonfield/jaz/backend/internal/acp"
+	"github.com/gluonfield/jaz/backend/internal/chatimport"
+	"github.com/gluonfield/jaz/backend/internal/compare"
 	"github.com/gluonfield/jaz/backend/internal/devstudio"
 	"github.com/gluonfield/jaz/backend/internal/diops"
 	"github.com/gluonfield/jaz/backend/internal/failover"
@@ -28,14 +30,18 @@ import (
 	"github.com/gluonfield/jaz/backend/internal/memoryservice"
 	"github.com/gluonfield/jaz/backend/internal/modelcatalog"
 	"github.com/gluonfield/jaz/backend/internal/projects"
+	"github.com/gluonfield/jaz/backend/internal/projectscripts"
 	"github.com/gluonfield/jaz/backend/internal/provider"
 	"github.com/gluonfield/jaz/backend/internal/providershub"
+	"github.com/gluonfield/jaz/backend/internal/prwatch"
 	"github.com/gluonfield/jaz/backend/internal/quota"
 	"github.com/gluonfield/jaz/backend/internal/registry"
 	"github.com/gluonfield/jaz/backend/internal/runtimefiles"
 	"github.com/gluonfield/jaz/backend/internal/server"
 	sqlitestore "github.com/gluonfield/jaz/backend/internal/storage/sqlite"
 	usagecore "github.com/gluonfield/jaz/backend/internal/usage"
+	"github.com/gluonfield/jaz/backend/internal/voice"
+	mistralvoice "github.com/gluonfield/jaz/backend/internal/voice/mistral"
 	"go.uber.org/fx"
 )
 
@@ -50,6 +56,7 @@ type diCodingDeps struct {
 	Usage        usagecore.Service
 	Projects     *projects.Service `optional:"true"`
 	Privacy      *privacy.Service  `optional:"true"`
+	Lifecycle    fx.Lifecycle      `optional:"true"`
 }
 
 type DIModuleServices struct {
@@ -63,6 +70,10 @@ type DIModuleServices struct {
 	Projects       *projects.Service
 	Privacy        *privacy.Service
 	DevStudio      *devstudio.Service
+	PRWatch        *prwatch.Service
+	ProjectScripts *projectscripts.Service
+	ChatImport     *chatimport.Service
+	Compare        *compare.Service
 	ACP            *acp.Manager
 	Store          *sqlitestore.Store
 	// Ops is bound to the HTTP server in cmd/jaz/serve.go once it exists.
@@ -158,6 +169,12 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 	ops := &diops.Late{}
 	reg.SetRuntime(deps.Store, ops)
 	ds.SetOps(ops)
+	watch := prwatch.NewService(deps.Store, ops)
+	scripts := projectscripts.NewService(deps.Store, deps.Layout.Root)
+	if deps.Lifecycle != nil {
+		deps.Lifecycle.Append(fx.StartStopHook(watch.Start, watch.Stop))
+		deps.Lifecycle.Append(fx.StartStopHook(scripts.Start, scripts.Stop))
+	}
 	return &DIModuleServices{
 		Store:          deps.Store,
 		Ops:            ops,
@@ -171,6 +188,10 @@ func NewDIModuleServices(deps diCodingDeps) *DIModuleServices {
 		Projects:       deps.Projects,
 		Privacy:        deps.Privacy,
 		DevStudio:      ds,
+		PRWatch:        watch,
+		ProjectScripts: scripts,
+		ChatImport:     chatimport.NewService(home, deps.Store),
+		Compare:        compare.NewService(deps.Store, deps.Layout.Root),
 		ACP:            deps.ACP,
 	}
 }
@@ -208,7 +229,7 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		},
 	}
 
-	return server.Routes{
+	routes := server.Routes{
 		{Pattern: "GET /v1/di/providers", Handler: http.HandlerFunc(ph.List)},
 		{Pattern: "POST /v1/di/providers/{id}/test", Handler: http.HandlerFunc(ph.TestConnection)},
 		{Pattern: "PUT /v1/di/providers/{id}/policy", Handler: http.HandlerFunc(ph.SetPolicy)},
@@ -219,6 +240,8 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "GET /v1/di/failover/policy", Handler: http.HandlerFunc(fh.GetPolicy)},
 		{Pattern: "PUT /v1/di/failover/policy", Handler: http.HandlerFunc(fh.SavePolicy)},
 		{Pattern: "POST /v1/di/failover/handoff", Handler: http.HandlerFunc(fh.Handoff)},
+		{Pattern: "GET /v1/di/failover/waits/{session}", Handler: http.HandlerFunc(fh.GetWait)},
+		{Pattern: "DELETE /v1/di/failover/waits/{session}", Handler: http.HandlerFunc(fh.CancelWait)},
 		{Pattern: "GET /v1/di/checkpoints/{session}", Handler: http.HandlerFunc(fh.GetCheckpoint)},
 		{Pattern: "GET /v1/di/checkpoints/{session}/export", Handler: http.HandlerFunc(fh.ExportCheckpoint)},
 		{Pattern: "POST /v1/di/checkpoints/{session}/fork", Handler: http.HandlerFunc(fh.ForkCheckpoint)},
@@ -256,6 +279,10 @@ func diCodingRoutes(di *DIModuleServices) server.Routes {
 		{Pattern: "PUT /v1/di/devstudio/repo", Handler: http.HandlerFunc(dh.SetRepo)},
 		{Pattern: "POST /v1/di/agents/stop-all", Handler: http.HandlerFunc(dh.StopAllAgents)},
 	}
+	routes = append(routes, prWatchRoutes(di)...)
+	routes = append(routes, projectScriptRoutes(di)...)
+	routes = append(routes, chatImportRoutes(di)...)
+	return append(routes, compareRoutes(di)...)
 }
 
 func decisionStore(store *sqlitestore.Store) *memoryservice.DecisionStore {
@@ -275,8 +302,30 @@ func NewPrivacy(layout runtimefiles.Layout) *privacy.Service {
 	return p
 }
 
-// ConfigurePrivacy enforces Private Mode at agent launch and MCP connect.
-func ConfigurePrivacy(manager *acp.Manager, mcp *mcpruntime.Manager, p *privacy.Service) {
+// gatePaidVoice puts Mistral speech behind its own paid API switch.
+func gatePaidVoice(hub *providershub.Service, clients ...any) {
+	for _, c := range clients {
+		client, ok := c.(*mistralvoice.Client)
+		if !ok {
+			continue
+		}
+		hub.AddPaidService("mistral", "Mistral voice")
+		client.SetSpendGate(func(baseURL string) error {
+			if provider.BaseURLIsLoopback(baseURL) {
+				return nil
+			}
+			return hub.RequirePaidAPI("mistral", "Mistral voice")
+		})
+	}
+}
+
+// ConfigurePrivacy enforces the paid API switch at agent launch and voice, and Private
+// Mode at agent launch and MCP connect.
+func ConfigurePrivacy(manager *acp.Manager, mcp *mcpruntime.Manager, p *privacy.Service, di *DIModuleServices, stt voice.STT, tts voice.TTS) {
+	if di != nil && di.ProvidersHub != nil {
+		manager.SetLaunchPolicy(di.ProvidersHub)
+		gatePaidVoice(di.ProvidersHub, stt, tts)
+	}
 	if p == nil {
 		return
 	}

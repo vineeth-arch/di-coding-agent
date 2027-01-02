@@ -9,6 +9,7 @@ export function defineCloudEnv(mode: string): Record<string, string> {
     'import.meta.env.VITE_JAZ_LOCAL_ENABLED': JSON.stringify(localEnabled),
     __JAZ_BUILD_CLOUD_URL__: JSON.stringify(cloudUrl),
     __JAZ_BUILD_LOCAL_ENABLED__: JSON.stringify(localEnabled),
+    __DEV_BACKEND__: JSON.stringify(mode === 'development'),
   }
 }
 
