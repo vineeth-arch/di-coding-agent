@@ -1,0 +1,91 @@
+{
+  "base": "main",
+  "goesLive": "A release is made on the Mac with scripts/release-macos.sh, and installed copies then update themselves. Keep main releasable.",
+  "checks": [
+    {
+      "name": "go vet",
+      "run": "go vet ./...",
+      "quick": true,
+      "dir": "backend",
+      "minutes": 15,
+      "env": {
+        "GOPROXY": "off"
+      },
+      "blockedIf": "GOPROXY=off|cannot find module|no required module",
+      "fix": "Ask first, then run: cd backend && go mod download"
+    },
+    {
+      "name": "go tests",
+      "run": "go test ./...",
+      "dir": "backend",
+      "minutes": 25,
+      "env": {
+        "GOPROXY": "off"
+      },
+      "blockedIf": "GOPROXY=off|cannot find module|no required module",
+      "fix": "Ask first, then run: cd backend && go mod download"
+    },
+    {
+      "name": "types",
+      "run": "bun run typecheck",
+      "quick": true,
+      "dir": "frontend",
+      "needs": [
+        "node_modules"
+      ],
+      "fix": "Ask first, then run: bun install"
+    },
+    {
+      "name": "lint",
+      "run": "bun run lint",
+      "quick": true,
+      "dir": "frontend",
+      "needs": [
+        "node_modules"
+      ],
+      "fix": "Ask first, then run: bun install"
+    },
+    {
+      "name": "app tests",
+      "run": "bun test",
+      "dir": "frontend",
+      "needs": [
+        "node_modules"
+      ],
+      "fix": "Ask first, then run: bun install"
+    }
+  ],
+  "ignore": [
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "**/testdata/**",
+    "**/go.sum"
+  ],
+  "reminders": [
+    {
+      "when": [
+        "backend/**",
+        "frontend/**"
+      ],
+      "unless": [
+        "HANDOFF.md",
+        "BUILD_STATUS.md"
+      ],
+      "say": "HANDOFF.md and BUILD_STATUS.md are kept current at each milestone (AGENTS.md)."
+    },
+    {
+      "when": [
+        "protocol/**"
+      ],
+      "say": "protocol/ is generated. Change the Go types and run: go run ./cmd/protocolgen"
+    },
+    {
+      "when": [
+        "frontend/package.json"
+      ],
+      "say": "Never change productName or appId, or installed copies stop updating."
+    }
+  ]
+}
